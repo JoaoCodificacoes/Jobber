@@ -9,12 +9,12 @@ implementation starts.
 | Decision | Choice |
 |---|---|
 | Hosting | Cloudflare free plan: Workers, Queues, D1, R2, Vectorize, Durable Objects, Browser Rendering |
-| AI | Workers AI only (no Claude, no AI Gateway, no paid models). Small model for bulk, strongest model for drafts. Pluggable interface. |
+| AI | Workers AI as free default + BYOK adapters (user's own OpenAI/Anthropic/Mistral API keys, encrypted per-user). Consumer-subscription OAuth (Claude.ai / ChatGPT / Codex CLI) is client-locked to first-party apps and its ToS forbids third-party use — not buildable on. Per-profile provider choice; fit+extract defaults to the free model, drafts prefer the strongest available provider. |
 | CV | HTML template + cv-facts substitution → PDF via Browser Rendering, **regenerated on demand** (no R2; drafts store HTML in D1). LaTeX archived. |
 | Coverage | Every European country, tiered digest; no role dropped for location |
 | Rescoring | Content-hash skip |
 | Auth | Clerk free tier; **internal user identity is `users.id`**, Clerk is only a provider mapping (`users.clerk_user_id`) — swappable without data migration. Public target-list page stays public and personal-fact-free. |
-| Rate limiting | Workers RL binding per route class + DO per-profile daily AI budget |
+| UI | Chat-first: the digest, NL search, and drafting are a conversation; each turn shows the parsed structured intent for confirmation before acting |
 | Existing code | worker/ prototype kept as reference; scraper stays discovery/reference |
 | Applications | Draft/prefill only. User presses Submit. |
 
@@ -124,12 +124,45 @@ repost_hash = sha256(title ‖ country ‖ city ‖ level ‖ normalized_descrip
   descriptions for known jobs entirely.
 - Repost detection: same `repost_hash`, new URL → flag in digest as "repost", no rescore.
 
-## 5. AI layer (Workers AI only)
+## 5. AI layer (providers: Workers AI default, BYOK optional)
 
-**Scoring is two-dimensional — fit AND opportunity quality.** The Graphcore case
+**No consumer-subscription OAuth.** Claude.ai / ChatGPT / Codex-CLI device flows
+authorize only their first-party client_ids; third-party apps cannot register, and
+reusing CLI tokens violates provider ToS. The legitimate paid path is each user's own
+API key (BYOK), stored encrypted per-user, used against the provider's API.
+
+```
+providers: workers-ai (free default, always available)
+           byok:anthropic, byok:openai, byok:mistral (per-profile choice)
+step→provider: fit+extract → free default (bulk, cheap)
+               drafts/answers → strongest configured provider, fallback to default
+```
+
+**Fit is computed, never labeled.** The target list's "Strong fit" is human judgment
+of a specific CV; the engine derives it per person:
+
+- Profile gains a derived **experience model**: CV parsed once into structured
+  capabilities (skills, domains, level signal, sourced metrics via the cv-facts gate).
+- Job extraction produces the demand side (hard/soft requirements).
+- `fit` = semantic + requirement match between the two (Vectorize embeddings +
+  scoring model). "Supplier payouts on Stripe Connect" in one person's CV makes
+  Stripe Money Movement a 90 for them and a 40 for a checkout-only engineer —
+  same engine, different person, different ranking.
+- **Every fit score is explainable**: the digest shows which CV facts matched which
+  requirements. No black-box numbers.
+
+**Two-dimensional scoring: fit AND opportunity quality.** The Graphcore case
 from the target list is the test: fit-perfect junior role (AI chips, Europe, graduate
 intake) that is still a weak opportunity (bottom-of-market pay, acquired, drifting).
 Fit alone would rank it next to Stripe Dublin; the quality dimension demotes it.
+
+**Chat-first UX.** The UI is a conversation, not pages:
+- "what's new today" → digest; "junior payouts roles in Dublin" → structured filter,
+  parsed and shown back ("parsed as: roles=[payouts], level=[junior], country=[IE]"),
+  then applied on confirm — never applied silently.
+- "draft an application for the Stripe one" → draft flow, preview in-chat, PDF on demand.
+- Each turn is auditable: the parsed intent and action are stored with the message.
+  Auth/rate limits from §7 apply to the chat endpoint exactly as before.
 
 The AI call produces **one combined record** (single call, halves cost):
 
@@ -209,10 +242,7 @@ serve it; nothing public changes):
 
 | Route | Auth | RL class |
 |---|---|---|
-| `GET /digest` | Clerk JWT | READ |
-| `GET /digest/:date` | Clerk JWT | READ |
-| `POST /search` (NL) | Clerk JWT | STRICT (10/min) + DO budget |
-| `POST /draft/:job_hash` | Clerk JWT + profile ownership | STRICT + DO budget |
+| `POST /chat` (all user turns; digest/search/draft are intents) | Clerk JWT | STRICT (10/min) + DO budget |
 | `GET /drafts/:id.pdf` | Clerk JWT + ownership | READ |
 | `POST /run/trigger` (manual scrape) | Clerk JWT + admin flag | STRICT |
 | scrape/cron/queue | no HTTP surface | — |
