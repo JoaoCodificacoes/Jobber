@@ -6,6 +6,9 @@ export interface DigestRow {
   country: string | null;
   level: string | null;
   url: string;
+  fit?: number | null;
+  quality?: number | null;
+  quality_flags?: string | null;
 }
 
 const TIER_LABEL: Record<string, string> = {
@@ -26,7 +29,8 @@ export function renderMarkdown(rows: DigestRow[], sinceLabel: string): string {
         .filter(Boolean)
         .join(", ");
       const level = r.level === "senior" ? " [senior]" : "";
-      lines.push(`- **${r.company}** — [${r.title}](${r.url})${level} · ${loc}`);
+      const score = r.fit != null ? ` (fit ${r.fit}${r.quality != null ? `/q ${r.quality}` : ""}${r.quality_flags ? " " + r.quality_flags : ""})` : "";
+      lines.push(`- **${r.company}** — [${r.title}](${r.url})${level}${score} · ${loc}`);
     }
     lines.push("");
   }

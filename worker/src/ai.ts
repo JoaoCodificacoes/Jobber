@@ -1,0 +1,101 @@
+// Workers AI scoring (DESIGN.md §5). Small model, one call does fit+quality+extract.
+// Cost principle: defaults stay inside the free Neuron quota; the consumer
+// caps scores per batch so a flood of new jobs cannot burn the daily budget.
+
+const MODEL = "@cf/meta/llama-3.1-8b-instruct";
+
+export interface ProfileConfig {
+  query: string;
+  roles: string[];
+  levels: string[];
+  exclude_levels: string[];
+  tiers: string[];
+  dealbreakers: string[];
+}
+
+export const DEFAULT_PROFILE: ProfileConfig = {
+  query: "payments / fintech engineering roles (billing, payouts, money movement, ledgers), junior or new grad",
+  roles: ["payments", "billing", "payouts", "money movement", "ledger", "fintech", "psp", "checkout"],
+  levels: ["junior", "new grad", "graduate", "entry level", "early career", "mid"],
+  exclude_levels: ["senior", "staff", "principal", "lead", "manager", "director"],
+  tiers: ["A", "B", "C"],
+  dealbreakers: ["US-only location", "security clearance required", "internship-only"],
+};
+
+export interface ScoreRecord {
+  fit: number;
+  quality: number;
+  pay_hint: { currency: string; range: [number, number]; basis: "est" | "posted" | "unknown" };
+  quality_flags: string[];
+  hard_requirements: string[];
+  soft_requirements: string[];
+  red_flags: string[];
+  company_notes: string;
+}
+
+function extractJson(text: string): ScoreRecord | null {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) return null;
+  try {
+    return JSON.parse(text.slice(start, end + 1)) as ScoreRecord;
+  } catch {
+    return null;
+  }
+}
+
+const SYSTEM = `You score job fit AND opportunity quality for a job seeker. Return STRICT JSON only, no prose, matching exactly:
+{"fit":0-100,"quality":0-100,"pay_hint":{"currency":"EUR","range":[0,0],"basis":"est|posted|unknown"},"quality_flags":[],"hard_requirements":[],"soft_requirements":[],"red_flags":[],"company_notes":""}
+- fit: how well the role matches the seeker's profile query and level
+- quality: is this role worth applying to (pay level vs market, company strength, growth)
+- quality_flags from: ["pay-below-floor","below-market-pay","recent-layoffs","acquired","frozen-board","weak-growth"]
+- Use only information present in the job data; mark unknowns as "unknown"`;
+
+export async function scoreJob(
+  ai: Ai,
+  profile: ProfileConfig,
+  job: { title: string; location: string; description?: string; company: string }
+): Promise<ScoreRecord | null> {
+  const user = `Profile: ${JSON.stringify({
+    query: profile.query,
+    levels: profile.levels,
+    exclude_levels: profile.exclude_levels,
+    dealbreakers: profile.dealbreakers,
+  })}
+
+Job:
+- company: ${job.company}
+- title: ${job.title}
+- location: ${job.location}
+${job.description ? `- description:\n${job.description}` : "- description: (not available; judge from title and location only)"}`;
+
+  try {
+    const res = (await ai.run(MODEL, {
+      messages: [
+        { role: "system", content: SYSTEM },
+        { role: "user", content: user },
+      ],
+      temperature: 0,
+      max_tokens: 600,
+    } as Parameters<Ai["run"]>[1])) as { response?: string };
+
+    const text = res?.response ?? "";
+    const parsed = extractJson(text);
+    if (!parsed) return null;
+    return {
+      fit: Math.max(0, Math.min(100, Math.round(parsed.fit ?? 0))),
+      quality: Math.max(0, Math.min(100, Math.round(parsed.quality ?? 0))),
+      pay_hint: parsed.pay_hint ?? { currency: "EUR", range: [0, 0], basis: "unknown" },
+      quality_flags: Array.isArray(parsed.quality_flags) ? parsed.quality_flags : [],
+      hard_requirements: Array.isArray(parsed.hard_requirements) ? parsed.hard_requirements : [],
+      soft_requirements: Array.isArray(parsed.soft_requirements) ? parsed.soft_requirements : [],
+      red_flags: Array.isArray(parsed.red_flags) ? parsed.red_flags : [],
+      company_notes: typeof parsed.company_notes === "string" ? parsed.company_notes.slice(0, 300) : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Budget: cap on scoring calls per queue message (per board per run).
+export const MAX_SCORES_PER_BATCH = 40;

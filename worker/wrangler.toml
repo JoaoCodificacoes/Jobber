@@ -26,3 +26,7 @@ database_id = "1d2ff688-1d6f-4d89-ab07-0dc96a3257f6" # cf d1 create jobber — p
 # R2 intentionally omitted: v1 has no heavy boards (all four measured boards
 # have light endpoints) and PDFs are regenerated on demand by Browser Rendering.
 # Re-add the raw-archive binding only if a >1 MB board is onboarded (DESIGN.md §9).
+
+# Workers AI (free tier): scoring/extraction only; drafts in a later step
+[ai]
+binding = "AI"

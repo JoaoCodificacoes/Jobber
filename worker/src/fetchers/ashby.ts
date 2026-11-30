@@ -18,6 +18,8 @@ interface AshbyJob {
   location?: string | null;
   secondaryLocations?: AshbySecondary[];
   jobUrl?: string;
+  department?: string | null;
+  descriptionPlain?: string;
 }
 
 // Ashby posting API: ~0.14 MB, measured 0.5 ms CPU (HANDOFF.md).
@@ -43,6 +45,9 @@ export async function fetchAshby(opts: FetchOptions): Promise<RawJob[]> {
       title: j.title,
       locationText: parts.join("; "),
       url: j.jobUrl ?? `https://jobs.ashbyhq.com/${opts.slug}/${j.id}`,
+      description: j.descriptionPlain
+        ? j.descriptionPlain.slice(0, 5000)
+        : (j.department ? `[${j.department}]` : undefined),
     };
   });
 }

@@ -5,7 +5,39 @@ import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { persistJob } from "./jobs.js";
 import { normalizeRaw } from "./normalize.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
-import type { Env, ScrapeMessage } from "./types.js";
+import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, scoreJob } from "./ai.js";
+import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
+
+async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob; company: string }[]): Promise<number> {
+  let scored = 0;
+  for (const { job, raw, company } of newJobs) {
+    if (scored >= MAX_SCORES_PER_BATCH) break;
+    if (job.level === "senior") continue; // profile excludes senior; digest keeps them unfiltered
+    const rec = await scoreJob(env.AI, DEFAULT_PROFILE, {
+      title: job.title,
+      location: job.locationText,
+      description: raw.description,
+      company,
+    });
+    if (!rec) continue;
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
+       VALUES (?, 1, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        job.repostHash,
+        rec.fit,
+        rec.quality,
+        JSON.stringify(rec.quality_flags),
+        JSON.stringify(rec),
+        "llama-3.1-8b",
+        Math.floor(Date.now() / 1000)
+      )
+      .run();
+    scored += 1;
+  }
+  return scored;
+}
 
 interface CompanyRow {
   id: number;
@@ -82,6 +114,7 @@ async function processCompany(env: Env, companyId: number): Promise<string> {
   const nowSec = Math.floor(Date.now() / 1000);
   const counts = { seen: 0, newCount: 0, updated: 0 };
   let droppedNonEu = 0;
+  const newJobs: { job: NormalizedJob; raw: RawJob; company: string }[] = [];
 
   for (const raw of rawJobs) {
     const job = await normalizeRaw(company.board_type, company.slug, raw);
@@ -89,10 +122,13 @@ async function processCompany(env: Env, companyId: number): Promise<string> {
       droppedNonEu += 1;
       continue;
     }
-    await persistJob(env.DB, job, nowSec, counts);
+    const isNew = await persistJob(env.DB, job, nowSec, counts);
+    if (isNew) newJobs.push({ job, raw, company: company.name });
   }
 
-  return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped`;
+  const scored = await scoreNewJobs(env, newJobs);
+
+  return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped, ${scored} scored`;
 }
 
 async function buildDigest(env: Env): Promise<string> {
@@ -102,11 +138,13 @@ async function buildDigest(env: Env): Promise<string> {
   const since = last?.started_at ?? 0;
 
   const { results } = await env.DB.prepare(
-    `SELECT j.tier, c.name AS company, j.title, j.city, j.country, j.level, j.url
+    `SELECT j.tier, c.name AS company, j.title, j.city, j.country, j.level, j.url,
+            s.fit, s.quality, s.quality_flags
      FROM jobs j
      JOIN companies c ON c.board_type || ':' || c.slug = j.board
+     LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
      WHERE j.first_seen > ?
-     ORDER BY j.tier, c.name`
+     ORDER BY j.tier, (s.fit IS NULL), (s.fit ?? 0) DESC, c.name`
   )
     .bind(since)
     .all<DigestRow>();

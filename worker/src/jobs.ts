@@ -14,7 +14,7 @@ export async function persistJob(
   job: NormalizedJob,
   nowSec: number,
   result: { seen: number; newCount: number; updated: number }
-): Promise<void> {
+): Promise<boolean> {
   const existing = await db
     .prepare("SELECT repost_hash FROM jobs WHERE board = ? AND job_id = ?")
     .bind(job.board, job.jobId)
@@ -34,6 +34,7 @@ export async function persistJob(
       .run();
     result.seen += 1;
     if (hashChanged) result.updated += 1;
+    return false;
   } else {
     await db
       .prepare(
@@ -48,5 +49,6 @@ export async function persistJob(
       .run();
     result.seen += 1;
     result.newCount += 1;
+    return true;
   }
 }
