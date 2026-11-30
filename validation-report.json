@@ -1,0 +1,374 @@
+{
+  "at": "2026-11-30T22:57:41.919Z",
+  "active": 39,
+  "errors": 0,
+  "fetchedTotal": 4812,
+  "euTotal": 1506,
+  "tiers": {
+    "A": 42,
+    "B": 614,
+    "C": 850
+  },
+  "levels": {
+    "junior": 56,
+    "mid": 654,
+    "senior": 796
+  },
+  "emptyBoards": [
+    "HashiCorp (smartrecruiters:hashicorp)",
+    "Shopify (smartrecruiters:shopify)"
+  ],
+  "results": [
+    {
+      "name": "Docker",
+      "board": "ashby",
+      "slug": "docker",
+      "fetched": 43,
+      "eu": 12,
+      "nonEu": 31,
+      "error": null
+    },
+    {
+      "name": "Palantir",
+      "board": "lever",
+      "slug": "palantir",
+      "fetched": 299,
+      "eu": 49,
+      "nonEu": 250,
+      "error": null
+    },
+    {
+      "name": "Sentry",
+      "board": "ashby",
+      "slug": "sentry",
+      "fetched": 40,
+      "eu": 4,
+      "nonEu": 36,
+      "error": null
+    },
+    {
+      "name": "ElevenLabs",
+      "board": "ashby",
+      "slug": "elevenlabs",
+      "fetched": 106,
+      "eu": 57,
+      "nonEu": 49,
+      "error": null
+    },
+    {
+      "name": "ClickHouse",
+      "board": "ashby",
+      "slug": "clickhouse",
+      "fetched": 208,
+      "eu": 63,
+      "nonEu": 145,
+      "error": null
+    },
+    {
+      "name": "Paddle",
+      "board": "ashby",
+      "slug": "paddle",
+      "fetched": 13,
+      "eu": 12,
+      "nonEu": 1,
+      "error": null
+    },
+    {
+      "name": "Mollie",
+      "board": "ashby",
+      "slug": "mollie",
+      "fetched": 48,
+      "eu": 47,
+      "nonEu": 1,
+      "error": null
+    },
+    {
+      "name": "Supabase",
+      "board": "ashby",
+      "slug": "supabase",
+      "fetched": 82,
+      "eu": 6,
+      "nonEu": 76,
+      "error": null
+    },
+    {
+      "name": "Cohere",
+      "board": "ashby",
+      "slug": "cohere",
+      "fetched": 118,
+      "eu": 40,
+      "nonEu": 78,
+      "error": null
+    },
+    {
+      "name": "Phantom",
+      "board": "ashby",
+      "slug": "phantom",
+      "fetched": 16,
+      "eu": 0,
+      "nonEu": 16,
+      "error": null
+    },
+    {
+      "name": "Poolside",
+      "board": "ashby",
+      "slug": "poolside",
+      "fetched": 4,
+      "eu": 4,
+      "nonEu": 0,
+      "error": null
+    },
+    {
+      "name": "Spotify",
+      "board": "lever",
+      "slug": "spotify",
+      "fetched": 102,
+      "eu": 51,
+      "nonEu": 51,
+      "error": null
+    },
+    {
+      "name": "DeepL",
+      "board": "ashby",
+      "slug": "deepl",
+      "fetched": 10,
+      "eu": 7,
+      "nonEu": 3,
+      "error": null
+    },
+    {
+      "name": "Alan",
+      "board": "ashby",
+      "slug": "alan",
+      "fetched": 142,
+      "eu": 124,
+      "nonEu": 18,
+      "error": null
+    },
+    {
+      "name": "Snowflake",
+      "board": "ashby",
+      "slug": "snowflake",
+      "fetched": 386,
+      "eu": 97,
+      "nonEu": 289,
+      "error": null
+    },
+    {
+      "name": "Doctolib",
+      "board": "ashby",
+      "slug": "doctolib",
+      "fetched": 150,
+      "eu": 131,
+      "nonEu": 19,
+      "error": null
+    },
+    {
+      "name": "Airwallex",
+      "board": "ashby",
+      "slug": "airwallex",
+      "fetched": 503,
+      "eu": 110,
+      "nonEu": 393,
+      "error": null
+    },
+    {
+      "name": "Too Good To Go",
+      "board": "ashby",
+      "slug": "toogoodtogo",
+      "fetched": 66,
+      "eu": 45,
+      "nonEu": 21,
+      "error": null
+    },
+    {
+      "name": "Sardine",
+      "board": "ashby",
+      "slug": "sardine",
+      "fetched": 40,
+      "eu": 6,
+      "nonEu": 34,
+      "error": null
+    },
+    {
+      "name": "Quantexa",
+      "board": "ashby",
+      "slug": "quantexa",
+      "fetched": 57,
+      "eu": 37,
+      "nonEu": 20,
+      "error": null
+    },
+    {
+      "name": "Formance",
+      "board": "ashby",
+      "slug": "formance",
+      "fetched": 4,
+      "eu": 0,
+      "nonEu": 4,
+      "error": null
+    },
+    {
+      "name": "Legora",
+      "board": "ashby",
+      "slug": "legora",
+      "fetched": 332,
+      "eu": 143,
+      "nonEu": 189,
+      "error": null
+    },
+    {
+      "name": "Antithesis",
+      "board": "ashby",
+      "slug": "antithesis",
+      "fetched": 19,
+      "eu": 14,
+      "nonEu": 5,
+      "error": null
+    },
+    {
+      "name": "Mistral AI",
+      "board": "ashby",
+      "slug": "mistral.ai",
+      "fetched": 270,
+      "eu": 204,
+      "nonEu": 66,
+      "error": null
+    },
+    {
+      "name": "Wayve",
+      "board": "ashby",
+      "slug": "wayve",
+      "fetched": 152,
+      "eu": 61,
+      "nonEu": 91,
+      "error": null
+    },
+    {
+      "name": "Cursor",
+      "board": "ashby",
+      "slug": "cursor",
+      "fetched": 85,
+      "eu": 2,
+      "nonEu": 83,
+      "error": null
+    },
+    {
+      "name": "OpenAI",
+      "board": "ashby",
+      "slug": "openai",
+      "fetched": 868,
+      "eu": 89,
+      "nonEu": 779,
+      "error": null
+    },
+    {
+      "name": "Fluidstack",
+      "board": "ashby",
+      "slug": "fluidstack",
+      "fetched": 239,
+      "eu": 4,
+      "nonEu": 235,
+      "error": null
+    },
+    {
+      "name": "Etched",
+      "board": "ashby",
+      "slug": "etched",
+      "fetched": 117,
+      "eu": 0,
+      "nonEu": 117,
+      "error": null
+    },
+    {
+      "name": "MatX",
+      "board": "ashby",
+      "slug": "matx",
+      "fetched": 39,
+      "eu": 0,
+      "nonEu": 39,
+      "error": null
+    },
+    {
+      "name": "Keyrock",
+      "board": "ashby",
+      "slug": "keyrock",
+      "fetched": 11,
+      "eu": 11,
+      "nonEu": 0,
+      "error": null
+    },
+    {
+      "name": "Voleon",
+      "board": "ashby",
+      "slug": "voleon",
+      "fetched": 62,
+      "eu": 10,
+      "nonEu": 52,
+      "error": null
+    },
+    {
+      "name": "Quadrature",
+      "board": "ashby",
+      "slug": "quadrature",
+      "fetched": 1,
+      "eu": 0,
+      "nonEu": 1,
+      "error": null
+    },
+    {
+      "name": "TrueLayer",
+      "board": "ashby",
+      "slug": "truelayer",
+      "fetched": 5,
+      "eu": 5,
+      "nonEu": 0,
+      "error": null
+    },
+    {
+      "name": "Pleo",
+      "board": "ashby",
+      "slug": "pleo",
+      "fetched": 26,
+      "eu": 26,
+      "nonEu": 0,
+      "error": null
+    },
+    {
+      "name": "HashiCorp",
+      "board": "smartrecruiters",
+      "slug": "hashicorp",
+      "fetched": 0,
+      "eu": 0,
+      "nonEu": 0,
+      "error": null
+    },
+    {
+      "name": "Uber",
+      "board": "smartrecruiters",
+      "slug": "uber",
+      "fetched": 1,
+      "eu": 0,
+      "nonEu": 1,
+      "error": null
+    },
+    {
+      "name": "Shopify",
+      "board": "smartrecruiters",
+      "slug": "shopify",
+      "fetched": 0,
+      "eu": 0,
+      "nonEu": 0,
+      "error": null
+    },
+    {
+      "name": "Perplexity",
+      "board": "ashby",
+      "slug": "perplexity",
+      "fetched": 148,
+      "eu": 35,
+      "nonEu": 113,
+      "error": null
+    }
+  ]
+}
