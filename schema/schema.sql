@@ -49,11 +49,20 @@ CREATE TABLE IF NOT EXISTS drafts (
   created_at    INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS users (
+  id            INTEGER PRIMARY KEY,
+  clerk_user_id TEXT NOT NULL UNIQUE,         -- auth provider mapping; internal identity is users.id
+  display_name  TEXT,
+  is_admin      INTEGER NOT NULL DEFAULT 0,
+  created_at    INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS profiles (
   id            INTEGER PRIMARY KEY,
-  clerk_user_id TEXT NOT NULL UNIQUE,
+  user_id       INTEGER NOT NULL REFERENCES users(id),
   config_json   TEXT NOT NULL DEFAULT '{}'  -- query, roles, levels, exclude_levels, tiers, dealbreakers, cv_facts_ref, answers_ref
 );
+CREATE INDEX IF NOT EXISTS idx_profiles_user ON profiles(user_id);
 
 CREATE TABLE IF NOT EXISTS runs (
   id         INTEGER PRIMARY KEY,

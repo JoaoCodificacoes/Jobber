@@ -21,7 +21,6 @@ export interface ScrapeMessage {
 interface Env {
   SCRAPE_QUEUE: Queue<ScrapeMessage>;
   DB: D1Database;
-  RAW: R2Bucket;
 }
 
 export default {

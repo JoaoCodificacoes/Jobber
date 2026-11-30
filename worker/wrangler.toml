@@ -22,6 +22,6 @@ binding = "DB"
 database_name = "jobber"
 database_id = "TODO_CREATE_ON_DEPLOY" # cf d1 create jobber  (PR #2 wires the real id)
 
-[[r2_buckets]]
-binding = "RAW"
-bucket_name = "jobber-raw-archive" # 90-day lifecycle rule set on deploy
+# R2 intentionally omitted: v1 has no heavy boards (all four measured boards
+# have light endpoints) and PDFs are regenerated on demand by Browser Rendering.
+# Re-add the raw-archive binding only if a >1 MB board is onboarded (DESIGN.md §9).

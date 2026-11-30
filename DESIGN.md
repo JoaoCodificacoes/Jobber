@@ -10,10 +10,10 @@ implementation starts.
 |---|---|
 | Hosting | Cloudflare free plan: Workers, Queues, D1, R2, Vectorize, Durable Objects, Browser Rendering |
 | AI | Workers AI only (no Claude, no AI Gateway, no paid models). Small model for bulk, strongest model for drafts. Pluggable interface. |
-| CV | HTML template + cv-facts substitution → PDF via Browser Rendering. LaTeX archived. |
+| CV | HTML template + cv-facts substitution → PDF via Browser Rendering, **regenerated on demand** (no R2; drafts store HTML in D1). LaTeX archived. |
 | Coverage | Every European country, tiered digest; no role dropped for location |
 | Rescoring | Content-hash skip |
-| Auth | Clerk free tier; public target-list page stays public and personal-fact-free |
+| Auth | Clerk free tier; **internal user identity is `users.id`**, Clerk is only a provider mapping (`users.clerk_user_id`) — swappable without data migration. Public target-list page stays public and personal-fact-free. |
 | Rate limiting | Workers RL binding per route class + DO per-profile daily AI budget |
 | Existing code | worker/ prototype kept as reference; scraper stays discovery/reference |
 | Applications | Draft/prefill only. User presses Submit. |
@@ -22,7 +22,7 @@ implementation starts.
 
 ```
 cron 04:00 UTC ─► enqueue 1 msg/company (≈250 msgs, ~750 queue ops)
-queue consumer (batch=5) ─► per company: fetch light endpoint (or R2-range fallback)
+queue consumer (batch=5) ─► per company: fetch light endpoint (or optional R2-range fallback for heavy boards)
   └► normalize → country/city/tier → content hash → D1 upsert
        ├─ hash seen  → UPDATE last_seen (+url if changed); done, no AI
        └─ hash new   → tier+level+dealbreaker pass?
@@ -62,7 +62,7 @@ Per board type, the exact light endpoint (all measured, in HANDOFF.md):
 | SmartRecruiters | 100/page | 0.7 MB | |
 | Workable / Workday / Atlassian / JSON-API | as in scraper | small | |
 | browser-only sites | NOT in worker v1; scraper stays source, links-only in D1 | — | |
-| heavy feeds (any board we add that's >1 MB) | R2 archive path | raw bytes streamed to R2, then ~300 KB ranges parsed by `indexOf` job-object markers | ~3 ms/range |
+| heavy feeds (any board we add that's >1 MB) | **optional, deferred**: R2 archive path if ever needed; v1 onboards no heavy boards | ~3 ms/range |
 
 **R2 archive path (user's tested idea, formalized):**
 1. `fetch()` with streaming body → pipe to `PUT /raw/{board}/{yyyy-mm-dd}.json` in R2
@@ -150,8 +150,9 @@ at a configurable daily cap regardless of rate-limit state.
 - Facts gating: single module `facts.ts` is the ONLY reader of `cv-facts.json`; drafts,
   answers, and PDFs get facts exclusively through it. Public routes cannot reach it.
 - PDF: Browser Rendering `page.setContent(html)` → `page.pdf({format:'A4',
-  printBackground:true, preferCSSPageSize:true})` → R2 `drafts/{id}.pdf`. 2–5 s each;
-  free 10 min/day ⇒ ~120+ CVs/day ceiling; DO budget cap set far below.
+  printBackground:true, preferCSSPageSize:true})` **regenerated on demand when the
+  user requests it** — drafts store only HTML in D1; no object storage. 2–5 s per
+  render; free 10 min/day ⇒ ~120+ renders/day ceiling; DO budget cap set far below.
 - ATS-safety: Chromium `page.pdf()` emits selectable text; fonts limited to a small
   embedded set; no multi-column layouts in template (single-column for ATS parse).
 
@@ -171,8 +172,9 @@ serve it; nothing public changes):
 | `POST /run/trigger` (manual scrape) | Clerk JWT + admin flag | STRICT |
 | scrape/cron/queue | no HTTP surface | — |
 
-Middleware: verify Clerk JWT via cached JWKS (Cache API), `clerk_user_id → profiles.id`,
-every query scoped `profile_id = :current`. Rate-limit bindings `RL_READ` (120/min),
+Middleware: verify Clerk JWT via cached JWKS (Cache API), `clerk_user_id → users.id →
+profiles.id`; every query scoped `profile_id = :current`. User identity is `users.id`
+(internal); Clerk is replaceable without touching scores/drafts/profiles data. Rate-limit bindings `RL_READ` (120/min),
 `RL_STRICT` (10/min) applied in middleware by route class; DO `BudgetGuard` per profile
 tracks daily AI spend (Neurons estimated per call) and returns 429 with reset time.
 
@@ -195,7 +197,9 @@ Secrets: `CLOUDFLARE_API_TOKEN` (GitHub repo secret, for Actions deploy), Clerk 
 
 ## 9. Lifecycle / growth
 
-- R2 raw: 90-day lifecycle. R2 drafts/pdfs: keep (tiny).
+- **R2: not used in v1.** Raw-archive fallback (300 KB ranges, ~3 ms) is documented but
+  only added if a heavy board is onboarded. PDFs are regenerated on demand. Free
+  footprint in v1: D1 + Vectorize + Queues + Browser Rendering + Workers AI.
 - D1: ~200 new jobs/day → 70k rows/year; fine. Scores only for passers.
 - Vectorize: index per new passer; delete when job URL dies (link check detects) —
   Vectorize free tier 100k vectors, ample.
