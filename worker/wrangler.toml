@@ -1,0 +1,28 @@
+name = "jobber"
+main = "src/index.ts"
+compatibility_date = "2026-05-03" # max supported by local Wrangler 4.86; revisit on first deploy
+account_id = "fc5a8e8e2638cc3800104d7a41b0fb00"
+
+# Step 1 skeleton: cron (1 of 5 free triggers) enqueues one message per company.
+[triggers]
+crons = ["0 4 * * *"]
+
+[[queues.producers]]
+binding = "SCRAPE_QUEUE"
+queue = "job-scrape"
+
+[[queues.consumers]]
+queue = "job-scrape"
+max_batch_size = 1 # heavyweight boards: one feed parse per invocation (10 ms CPU cap)
+max_batch_timeout = 10
+max_retries = 2
+dead_letter_queue = "job-scrape-dlq"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jobber"
+database_id = "1d2ff688-1d6f-4d89-ab07-0dc96a3257f6" # cf d1 create jobber — provisioned 2026-11-30
+
+# R2 intentionally omitted: v1 has no heavy boards (all four measured boards
+# have light endpoints) and PDFs are regenerated on demand by Browser Rendering.
+# Re-add the raw-archive binding only if a >1 MB board is onboarded (DESIGN.md §9).

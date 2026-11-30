@@ -1,0 +1,15 @@
+{
+  "name": "jobber",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "wrangler": "^4.86.0",
+    "@cloudflare/workers-types": "^5.20261129.1"
+  }
+}

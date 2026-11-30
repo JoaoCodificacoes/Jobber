@@ -1,0 +1,1246 @@
+{
+  "companies": [
+    {
+      "name": "Stripe",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Docker",
+      "active": true,
+      "slug": "docker",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 43,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Anduril",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Palantir",
+      "active": true,
+      "slug": "palantir",
+      "board_type": "lever",
+      "verified": {
+        "jobs": 299,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Databricks",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Deliveroo",
+      "active": true,
+      "slug": "deliveroo",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Scale AI",
+      "active": true,
+      "slug": "scaleai",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Affirm",
+      "active": true,
+      "slug": "affirm",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Sentry",
+      "active": true,
+      "slug": "sentry",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 40,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Squarepoint",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Canonical",
+      "active": true,
+      "slug": "canonical",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Amazon",
+      "active": true,
+      "board_type": "json-api",
+      "notes": "search page ignores location; search.json honors normalized_country_code[]"
+    },
+    {
+      "name": "Revolut",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "403 to plain HTTP; careers via live feed"
+    },
+    {
+      "name": "Booking.com",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "false 'closed' on plain HTTP link checks"
+    },
+    {
+      "name": "IMC Trading",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Jump Trading",
+      "active": true,
+      "slug": "jumptrading",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Graphcore",
+      "active": true,
+      "slug": "graphcore",
+      "board_type": "greenhouse",
+      "notes": "job-boards.greenhouse.io/graphcore confirmed in target list"
+    },
+    {
+      "name": "Hudson River Trading",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "HRT 403s plain HTTP; re-check headless"
+    },
+    {
+      "name": "Jane Street",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Five Rings",
+      "active": true,
+      "slug": "fiveringsllc",
+      "board_type": "greenhouse",
+      "notes": "HANDOFF slug mapping"
+    },
+    {
+      "name": "Cloudflare",
+      "active": true,
+      "slug": "cloudflare",
+      "board_type": "greenhouse",
+      "notes": "city lives in /offices"
+    },
+    {
+      "name": "ElevenLabs",
+      "active": true,
+      "slug": "elevenlabs",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 106,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "ClickHouse",
+      "active": true,
+      "slug": "clickhouse",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 208,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Paddle",
+      "active": true,
+      "slug": "paddle",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 13,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Riskified",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "DataLinks",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Mollie",
+      "active": true,
+      "slug": "mollie",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 48,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Supabase",
+      "active": true,
+      "slug": "supabase",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 82,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Cohere",
+      "active": true,
+      "slug": "cohere",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 119,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Brave",
+      "active": true,
+      "slug": "brave",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "GitLab",
+      "active": true,
+      "slug": "gitlab",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Phantom",
+      "active": true,
+      "slug": "phantom",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 16,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Elastic",
+      "active": true,
+      "slug": "elastic",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Poolside",
+      "active": true,
+      "slug": "poolside",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 4,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Discord",
+      "active": true,
+      "slug": "discordinternational",
+      "board_type": "greenhouse",
+      "notes": "Lisbon roles on discordinternational, not discord"
+    },
+    {
+      "name": "Datadog",
+      "active": true,
+      "slug": "datadog",
+      "board_type": "greenhouse",
+      "notes": "city in offices"
+    },
+    {
+      "name": "MongoDB",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Microsoft",
+      "active": true,
+      "board_type": "json-api",
+      "notes": "incl. Mojang/Minecraft; all Minecraft roles currently Redmond"
+    },
+    {
+      "name": "CrowdStrike",
+      "active": true,
+      "board_type": "workday",
+      "notes": "Workday JSON search; multi-location needs detail calls"
+    },
+    {
+      "name": "xAI",
+      "active": true,
+      "slug": "xai",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Spotify",
+      "active": true,
+      "slug": "spotify",
+      "board_type": "lever",
+      "verified": {
+        "jobs": 101,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Robinhood",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Proton",
+      "active": true,
+      "slug": "proton",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "DeepL",
+      "active": true,
+      "slug": "deepl",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 10,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Monzo",
+      "active": true,
+      "slug": "monzo",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Isomorphic Labs",
+      "active": true,
+      "slug": "isomorphiclabs",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Figma",
+      "active": true,
+      "slug": "figma",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Vercel",
+      "active": true,
+      "slug": "vercel",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Adyen",
+      "active": true,
+      "slug": "adyen",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "SumUp",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Alan",
+      "active": true,
+      "slug": "alan",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 142,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Snowflake",
+      "active": true,
+      "slug": "snowflake",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 382,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Trade Republic",
+      "active": true,
+      "slug": "traderepublicbank",
+      "board_type": "greenhouse",
+      "notes": "HANDOFF slug mapping; blocks link checks"
+    },
+    {
+      "name": "TheFork",
+      "active": true,
+      "slug": "thefork",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Doctolib",
+      "active": true,
+      "slug": "doctolib",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 150,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Helsing",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "site blocks automated checks; role from live feed"
+    },
+    {
+      "name": "GetYourGuide",
+      "active": true,
+      "slug": "getyourguide",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Airwallex",
+      "active": true,
+      "slug": "airwallex",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 503,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Too Good To Go",
+      "active": true,
+      "slug": "toogoodtogo",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 66,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Autumn",
+      "active": true,
+      "slug": "autumn",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 1,
+        "at": "2026-11-30"
+      },
+      "needsVerify": "generic slug: confirm this is the right company"
+    },
+    {
+      "name": "Polar",
+      "active": true,
+      "slug": "polar",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 3,
+        "at": "2026-11-30"
+      },
+      "needsVerify": "generic slug: confirm this is the right company"
+    },
+    {
+      "name": "Alguna",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Sardine",
+      "active": true,
+      "slug": "sardine",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 40,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Quantexa",
+      "active": true,
+      "slug": "quantexa",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 57,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Capi Money",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Formance",
+      "active": true,
+      "slug": "formance",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 4,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Rain",
+      "active": true,
+      "slug": "rain",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 46,
+        "at": "2026-11-30"
+      },
+      "needsVerify": "generic slug: confirm this is the right company"
+    },
+    {
+      "name": "Balance",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Granola",
+      "active": true,
+      "slug": "granola",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 21,
+        "at": "2026-11-30"
+      },
+      "needsVerify": "generic slug: confirm this is the right company"
+    },
+    {
+      "name": "Legora",
+      "active": true,
+      "slug": "legora",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 332,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "PhysicsX",
+      "active": true,
+      "slug": "physicsx",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Enode",
+      "active": true,
+      "slug": "enode",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 6,
+        "at": "2026-11-30"
+      },
+      "needsVerify": "generic slug: confirm this is the right company"
+    },
+    {
+      "name": "BVNK",
+      "active": true,
+      "slug": "bvnk",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "H Company",
+      "active": true,
+      "slug": "hcompany",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 26,
+        "at": "2026-11-30"
+      },
+      "needsVerify": "generic slug: confirm this is the right company"
+    },
+    {
+      "name": "Antithesis",
+      "active": true,
+      "slug": "antithesis",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 19,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Mistral AI",
+      "active": true,
+      "slug": "mistral.ai",
+      "board_type": "ashby",
+      "notes": "Ashby slug has a dot"
+    },
+    {
+      "name": "Wayve",
+      "active": true,
+      "slug": "wayve",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 152,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Cursor",
+      "active": true,
+      "slug": "cursor",
+      "board_type": "ashby",
+      "notes": "Ashby job pages 404; send people to cursor.com/careers; role in feed but direct link dead"
+    },
+    {
+      "name": "OpenAI",
+      "active": true,
+      "slug": "openai",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 871,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Anthropic",
+      "active": true,
+      "slug": "anthropic",
+      "board_type": "greenhouse"
+    },
+    {
+      "name": "Riot Games",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "PlayStation",
+      "active": true,
+      "slug": "sonyinteractiveentertainmentglobal",
+      "board_type": "greenhouse",
+      "notes": "HANDOFF slug mapping"
+    },
+    {
+      "name": "Scopely",
+      "active": true,
+      "slug": "scopely",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Larian Studios",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Ubisoft",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Epic Games",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "site blocks checks per target list"
+    },
+    {
+      "name": "Nebius",
+      "active": true,
+      "slug": "nebius",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Runpod",
+      "active": true,
+      "slug": "runpod",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 22,
+        "at": "2026-11-30"
+      },
+      "needsVerify": "generic slug: confirm this is the right company"
+    },
+    {
+      "name": "Lumai",
+      "active": true,
+      "slug": "lumai",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 8,
+        "at": "2026-11-30"
+      },
+      "needsVerify": "generic slug: confirm this is the right company"
+    },
+    {
+      "name": "Together AI",
+      "active": true,
+      "slug": "togetherai",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Fluidstack",
+      "active": true,
+      "slug": "fluidstack",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 241,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Fractile",
+      "active": true,
+      "slug": "fractile",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 20,
+        "at": "2026-11-30"
+      },
+      "needsVerify": "generic slug: confirm this is the right company"
+    },
+    {
+      "name": "Etched",
+      "active": true,
+      "slug": "etched",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 117,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "MatX",
+      "active": true,
+      "slug": "matx",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 39,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Point72",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Keyrock",
+      "active": true,
+      "slug": "keyrock",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 11,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Atto Trading",
+      "active": true,
+      "slug": "attotrading",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Voleon",
+      "active": true,
+      "slug": "voleon",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 62,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Optiver",
+      "active": true,
+      "slug": "optiver",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Quadrature",
+      "active": true,
+      "slug": "quadrature",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 1,
+        "at": "2026-11-30"
+      }
+    },
+    {
+      "name": "Da Vinci",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "XTX Markets",
+      "active": true,
+      "slug": "xtxmarketstechnologies",
+      "board_type": "greenhouse",
+      "notes": "HANDOFF slug mapping"
+    },
+    {
+      "name": "G-Research",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "browser.py JSON/headless in scraper"
+    },
+    {
+      "name": "JetBrains",
+      "active": true,
+      "board_type": "json-api",
+      "notes": "static JSON; only 2 roles worldwide (hiring freeze) — auto-deactivate on empty"
+    },
+    {
+      "name": "Atlassian",
+      "active": true,
+      "board_type": "atlassian",
+      "notes": "no European junior roles today"
+    },
+    {
+      "name": "Google",
+      "active": true,
+      "board_type": "json-api",
+      "notes": "prefilled searches; browser.py in scraper"
+    },
+    {
+      "name": "Meta",
+      "active": true,
+      "board_type": "json-api",
+      "notes": "browser.py in scraper"
+    },
+    {
+      "name": "Apple",
+      "active": true,
+      "board_type": "json-api",
+      "notes": "browser.py in scraper"
+    },
+    {
+      "name": "Netflix",
+      "active": true,
+      "board_type": "json-api",
+      "notes": "browser.py JSON"
+    },
+    {
+      "name": "Bloomberg",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "browser.py in scraper"
+    },
+    {
+      "name": "Snap",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "browser.py in scraper"
+    },
+    {
+      "name": "bunq",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "browser.py in scraper"
+    },
+    {
+      "name": "TikTok",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "browser.py in scraper"
+    },
+    {
+      "name": "Vinted",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "browser.py in scraper"
+    },
+    {
+      "name": "Wise",
+      "active": true,
+      "slug": "wise",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Checkout.com",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no public job feed"
+    },
+    {
+      "name": "TradingView",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no public job feed"
+    },
+    {
+      "name": "Accertify",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no public job feed"
+    },
+    {
+      "name": "Xsolla",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "engineering mostly Baku/Serbia/Montreal"
+    },
+    {
+      "name": "King",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "no job feed on own site"
+    },
+    {
+      "name": "Mojang",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "part of Microsoft Gaming; roles via Microsoft API"
+    },
+    {
+      "name": "Obsidian",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "careers page 404s; no roles"
+    },
+    {
+      "name": "Volvo Group",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "Lisbon digital hub; no software role at last check"
+    },
+    {
+      "name": "Volkswagen Digital Solutions",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "Lisbon software company"
+    },
+    {
+      "name": "Sword Health",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "only Greece role at last check"
+    },
+    {
+      "name": "Grafana Labs",
+      "active": true,
+      "slug": "grafanalabs",
+      "board_type": "greenhouse",
+      "notes": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Tesla",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "cannot scrape (HANDOFF)"
+    },
+    {
+      "name": "SIG Susquehanna",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "cannot scrape (HANDOFF)"
+    },
+    {
+      "name": "Two Sigma",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "cannot scrape (HANDOFF)"
+    },
+    {
+      "name": "Klarna",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "cannot scrape (HANDOFF)"
+    },
+    {
+      "name": "Millennium",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "cannot scrape (HANDOFF)"
+    },
+    {
+      "name": "Maven",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "cannot scrape (HANDOFF)"
+    },
+    {
+      "name": "DRW",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "cannot scrape (HANDOFF)"
+    },
+    {
+      "name": "Bolt",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "cannot scrape (HANDOFF)"
+    },
+    {
+      "name": "Glovo",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "cannot scrape (HANDOFF)"
+    },
+    {
+      "name": "LinkedIn",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "cannot scrape; never use own session (JobSpy note)"
+    },
+    {
+      "name": "GoCardless",
+      "active": true,
+      "slug": "gocardless",
+      "board_type": "greenhouse",
+      "notes": "recurring payments/payouts infra, London; API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "TrueLayer",
+      "active": true,
+      "slug": "truelayer",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 5,
+        "at": "2026-11-30"
+      },
+      "notes": "open-banking payments, London"
+    },
+    {
+      "name": "Modulr",
+      "active": true,
+      "board_type": "greenhouse",
+      "notes": "embedded payments, London; no url provided and no slug matched; API probe blocked from this egress (404); board page exists — verify feed from CI/Worker",
+      "slug": "modulrfinance",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Flow Traders",
+      "active": true,
+      "slug": "flowtraders",
+      "board_type": "greenhouse",
+      "notes": "Amsterdam market maker; API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Payhawk",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "spend management, Sofia/London; no url provided and no slug matched; jobs present in HTML; may still be usable headless",
+      "slug": "payhawk"
+    },
+    {
+      "name": "Pleo",
+      "active": true,
+      "slug": "pleo",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 26,
+        "at": "2026-11-30"
+      },
+      "notes": "spend management, Copenhagen"
+    },
+    {
+      "name": "Moss",
+      "active": true,
+      "slug": "moss",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 33,
+        "at": "2026-11-30"
+      },
+      "needsVerify": "generic slug: confirm this is the right company",
+      "notes": "spend management, Berlin"
+    },
+    {
+      "name": "Bitpanda",
+      "active": true,
+      "slug": "bitpanda",
+      "board_type": "greenhouse",
+      "notes": "Vienna fintech; API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "N26",
+      "active": true,
+      "board_type": "greenhouse",
+      "notes": "Berlin neobank; no url provided and no slug matched; API probe blocked from this egress (404); board page exists — verify feed from CI/Worker",
+      "slug": "n26",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Raisin",
+      "active": true,
+      "slug": "raisin",
+      "board_type": "greenhouse",
+      "notes": "Berlin savings marketplace; API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Coinbase",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "remote EU payments/crypto rails; no url provided and no slug matched; 403 to plain HTTP (HRT/Revolut/Epic pattern)",
+      "slug": "coinbase"
+    },
+    {
+      "name": "Feedzai",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "Portuguese payments fraud/AI, Coimbra/Lisbon - tier A; no url provided and no slug matched; jobs present in HTML; may still be usable headless",
+      "slug": "feedzai"
+    },
+    {
+      "name": "Qube Research & Technologies",
+      "active": true,
+      "board_type": "greenhouse",
+      "notes": "quant, London/Amsterdam; no url provided and no slug matched; API probe blocked from this egress (404); board page exists — verify feed from CI/Worker",
+      "slug": "quberesearchandtechnologies",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Citadel Securities",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "London, reach tier; no url provided and no slug matched; 403 to plain HTTP (HRT/Revolut/Epic pattern)",
+      "slug": "citadelsecurities"
+    },
+    {
+      "name": "DE Shaw",
+      "active": true,
+      "board_type": "needs-browser",
+      "notes": "London, reach tier; no url provided and no slug matched; jobs present in HTML; may still be usable headless",
+      "slug": "deshawgroup"
+    },
+    {
+      "name": "HashiCorp",
+      "active": true,
+      "board_type": "smartrecruiters",
+      "notes": "remote EMEA; no url provided and no slug matched; API probe blocked from this egress (404); board page exists — verify feed from CI/Worker",
+      "slug": "hashicorp",
+      "needsVerify": "possible SPA-shell false positive: confirm this SmartRecruiters company is the right one"
+    },
+    {
+      "name": "Nvidia",
+      "active": true,
+      "board_type": "workday",
+      "notes": "Workday JSON search per HANDOFF; multi-location needs detail calls; Workday JSON search per HANDOFF; multi-location needs detail calls"
+    },
+    {
+      "name": "Uber",
+      "active": true,
+      "slug": "uber",
+      "board_type": "smartrecruiters",
+      "verified": {
+        "jobs": 1,
+        "at": "2026-11-30"
+      },
+      "notes": "Amsterdam engineering hub"
+    },
+    {
+      "name": "Shopify",
+      "active": true,
+      "board_type": "smartrecruiters",
+      "notes": "remote Europe; no url provided and no slug matched; API probe blocked from this egress (404); board page exists — verify feed from CI/Worker",
+      "slug": "shopify",
+      "needsVerify": "possible SPA-shell false positive: confirm this SmartRecruiters company is the right one"
+    },
+    {
+      "name": "Hugging Face",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "AI, remote Europe openings; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Perplexity",
+      "active": true,
+      "slug": "perplexity",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 148,
+        "at": "2026-11-30"
+      },
+      "notes": "AI search, remote Europe openings"
+    }
+  ]
+}

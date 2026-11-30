@@ -1,0 +1,47 @@
+{
+  "$schema": "./config.schema.md",
+  "companies": [
+    {
+      "name": "Mistral AI",
+      "board_type": "ashby",
+      "slug": "mistral.ai",
+      "active": true,
+      "notes": "Ashby slug is mistral.ai with a dot"
+    },
+    {
+      "name": "Cloudflare",
+      "board_type": "greenhouse",
+      "slug": "cloudflare",
+      "active": true,
+      "config": {
+        "fetchOffices": true,
+        "notes": "city only in /offices"
+      }
+    },
+    {
+      "name": "Discord",
+      "board_type": "greenhouse",
+      "slug": "discordinternational",
+      "active": true,
+      "notes": "Lisbon roles on separate board, not 'discord'"
+    },
+    {
+      "name": "Amazon",
+      "board_type": "json-api",
+      "slug": "amazon",
+      "active": true,
+      "config": {
+        "endpoint": "https://www.amazon.jobs/en/search.json",
+        "params": { "normalized_country_code[]": "every country listed in DESIGN.md §3" },
+        "notes": "search page ignores location; only search.json honors country filters"
+      }
+    },
+    {
+      "name": "Tesla",
+      "board_type": "links-only",
+      "slug": "tesla",
+      "active": true,
+      "notes": "cannot scrape; careers link only, never in digest as a match"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+name: CI
+on:
+  push:
+  pull_request:
+    paths:
+      - "worker/**"
+      - ".github/workflows/ci.yml"
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run typecheck
+      # Validates config + bundling without touching the account (no secrets needed).
+      - run: npx wrangler deploy --dry-run --outdir dist
