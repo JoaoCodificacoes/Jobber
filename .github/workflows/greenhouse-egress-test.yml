@@ -1,0 +1,18 @@
+name: Greenhouse egress test
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/greenhouse-egress-test.yml"
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for slug in n26 adyen cloudflare graphcore deliveroo; do
+            code=$(curl -s -o /tmp/out.json -w "%{http_code}" "https://boards-api.greenhouse.io/v0/boards/$slug/jobs?content=false")
+            size=$(wc -c < /tmp/out.json)
+            jobs=$(grep -o '"id"' /tmp/out.json | wc -l)
+            echo "$slug -> HTTP $code, $size bytes, ~$jobs job ids"
+          done
