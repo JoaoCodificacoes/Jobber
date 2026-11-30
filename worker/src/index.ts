@@ -18,6 +18,7 @@ interface CompanyRow {
 type Fetcher = (opts: {
   slug: string;
   config?: Record<string, unknown>;
+  proxy?: { scrapingantApiKey?: string; scraperApiKey?: string };
 }) => Promise<{ externalId: string; title: string; locationText: string; url: string }[]>;
 
 const FETCHERS: Record<string, Fetcher> = {
@@ -65,7 +66,14 @@ async function processCompany(env: Env, companyId: number): Promise<string> {
     config = {};
   }
 
-  const rawJobs = await fetcher({ slug: company.slug, config });
+  const rawJobs = await fetcher({
+    slug: company.slug,
+    config,
+    proxy: {
+      scrapingantApiKey: env.SCRAPINGANT_API_KEY,
+      scraperApiKey: env.SCRAPER_API_KEY,
+    },
+  });
   const nowSec = Math.floor(Date.now() / 1000);
   const counts = { seen: 0, newCount: 0, updated: 0 };
   let droppedNonEu = 0;

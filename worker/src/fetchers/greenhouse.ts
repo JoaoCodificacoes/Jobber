@@ -1,10 +1,11 @@
 import type { RawJob } from "../types.js";
 
-const UA = "jobber/0.2 (+https://github.com/JoaoCodificacoes/Jobber)";
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64 x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 export interface FetchOptions {
   slug: string;
   config?: { fetchOffices?: boolean };
+  proxy?: { scrapingantApiKey?: string; scraperApiKey?: string };
 }
 
 interface GHJob {
@@ -15,37 +16,63 @@ interface GHJob {
   offices?: { name?: string }[];
 }
 
+// boards-api.greenhouse.io blocks ALL datacenter egress (verified from
+// Cloudflare Workers, GitHub Actions/Azure, and sandbox IPs: 404 shell).
+// Greenhouse boards therefore route through a residential proxy when a key
+// is configured (ScrapingAnt browser=false = 1 credit/req, ~42 boards/day;
+// pattern proven in the user's hsn-scraper). Without a key: direct fetch,
+// expected to fail with a clear error in the runs audit.
+function proxied(target: string, proxy?: FetchOptions["proxy"]): string {
+  if (proxy?.scrapingantApiKey) {
+    return `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(target)}&x-api-key=${proxy.scrapingantApiKey}&browser=false`;
+  }
+  if (proxy?.scraperApiKey) {
+    return `http://api.scraperapi.com?api_key=${proxy.scraperApiKey}&url=${encodeURIComponent(target)}`;
+  }
+  return target;
+}
+
+async function ghFetch(
+  url: string,
+  proxy?: FetchOptions["proxy"]
+): Promise<{ ok: boolean; status: number; json?: unknown }> {
+  const res = await fetch(proxied(url, proxy), { headers: { "user-agent": UA, accept: "application/json" } });
+  if (!res.ok) return { ok: false, status: res.status };
+  const text = await res.text();
+  try {
+    return { ok: true, status: res.status, json: JSON.parse(text) };
+  } catch {
+    return { ok: false, status: 502 };
+  }
+}
+
 // Greenhouse board API without content: ~0.5 MB, measured 1.4 ms CPU.
 // Boards that hide the city in offices (Cloudflare, Datadog) need the
 // /offices call — config.fetchOffices (measured 3.9 ms total).
 export async function fetchGreenhouse(opts: FetchOptions): Promise<RawJob[]> {
-  const res = await fetch(
+  const jobsRes = await ghFetch(
     `https://boards-api.greenhouse.io/v0/boards/${opts.slug}/jobs?content=false`,
-    { headers: { "user-agent": UA, accept: "application/json" } }
+    opts.proxy
   );
-  if (!res.ok) throw new Error(`greenhouse ${opts.slug}: HTTP ${res.status}`);
-  const json = (await res.json()) as { jobs?: GHJob[] };
+  if (!jobsRes.ok) throw new Error(`greenhouse ${opts.slug}: HTTP ${jobsRes.status} (datacenter-egress blocked; needs residential proxy)`);
+  const json = jobsRes.json as { jobs?: GHJob[] };
 
-  let officeByJob: Map<string, string> | null = null;
+  let officeNames: string[] = [];
   if (opts.config?.fetchOffices && json.jobs?.length) {
-    const officeRes = await fetch(
+    const officesRes = await ghFetch(
       `https://boards-api.greenhouse.io/v0/boards/${opts.slug}/offices`,
-      { headers: { "user-agent": UA, accept: "application/json" } }
+      opts.proxy
     );
-    if (officeRes.ok) {
-      const officesJson = (await officeRes.json()) as {
-        offices?: { name?: string; child_offices?: { name?: string }[] }[];
-      };
-      const names = (officesJson.offices ?? []).map((o) => o.name).filter(Boolean) as string[];
-      officeByJob = new Map(names.map((n) => [n.toLowerCase(), n]));
+    if (officesRes.ok) {
+      const officesJson = officesRes.json as { offices?: { name?: string }[] };
+      officeNames = (officesJson.offices ?? []).map((o) => o.name ?? "").filter(Boolean);
     }
   }
 
   return (json.jobs ?? []).map((j) => {
     let location = j.location?.name ?? "";
-    if (officeByJob && officeByJob.size > 0 && !location.trim()) {
-      const joined = (j.offices ?? []).map((o) => o.name ?? "").filter(Boolean).join(", ");
-      location = joined || location;
+    if (officeNames.length > 0 && !location.trim()) {
+      location = (j.offices ?? []).map((o) => o.name ?? "").filter(Boolean).join(", ");
     }
     return {
       externalId: String(j.id),
