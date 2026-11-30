@@ -84,3 +84,11 @@ CREATE TABLE IF NOT EXISTS link_checks (
   checked_at INTEGER NOT NULL,
   PRIMARY KEY (job_hash, url, checked_at)
 );
+
+-- Step 2: digest storage (added to production D1 via migration on deploy)
+CREATE TABLE IF NOT EXISTS digests (
+  id         INTEGER PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  since      INTEGER NOT NULL,
+  markdown   TEXT NOT NULL
+);

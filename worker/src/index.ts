@@ -1,31 +1,115 @@
-/**
- * Jobber — Step 1 skeleton (PR #1).
- * Scope: cron → queue wiring + `runs` audit rows. No fetching, no AI.
- * Fetch/normalize/hash land in PR #2 (digest); AI in PR #3.
- */
+import { fetchAshby } from "./fetchers/ashby.js";
+import { fetchGreenhouse } from "./fetchers/greenhouse.js";
+import { fetchLever } from "./fetchers/lever.js";
+import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
+import { persistJob } from "./jobs.js";
+import { normalizeRaw } from "./normalize.js";
+import { renderMarkdown, type DigestRow } from "./digest.js";
+import type { Env, ScrapeMessage } from "./types.js";
 
-export interface CompanyRow {
+interface CompanyRow {
   id: number;
   name: string;
   board_type: string;
   slug: string;
   config_json: string;
-  active: 0 | 1;
 }
 
-export interface ScrapeMessage {
-  type: "company" | "digest";
-  companyId?: number;
+type Fetcher = (opts: {
+  slug: string;
+  config?: Record<string, unknown>;
+}) => Promise<{ externalId: string; title: string; locationText: string; url: string }[]>;
+
+const FETCHERS: Record<string, Fetcher> = {
+  ashby: fetchAshby as Fetcher,
+  greenhouse: fetchGreenhouse as Fetcher,
+  lever: fetchLever as Fetcher,
+  smartrecruiters: fetchSmartrecruiters as Fetcher,
+};
+
+async function recordRun(
+  db: D1Database,
+  kind: string,
+  fields: { companies?: number; messages?: number; bytes?: number; notes?: string }
+): Promise<void> {
+  await db
+    .prepare(
+      "INSERT INTO runs (started_at, kind, companies, messages, bytes, notes) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    .bind(
+      Math.floor(Date.now() / 1000),
+      kind,
+      fields.companies ?? 0,
+      fields.messages ?? 0,
+      fields.bytes ?? 0,
+      fields.notes ?? ""
+    )
+    .run();
 }
 
-interface Env {
-  SCRAPE_QUEUE: Queue<ScrapeMessage>;
-  DB: D1Database;
+async function processCompany(env: Env, companyId: number): Promise<string> {
+  const company = await env.DB.prepare(
+    "SELECT id, name, board_type, slug, config_json FROM companies WHERE id = ?"
+  )
+    .bind(companyId)
+    .first<CompanyRow>();
+  if (!company) return `company ${companyId}: not found`;
+
+  const fetcher = FETCHERS[company.board_type];
+  if (!fetcher) return `${company.name}: board_type ${company.board_type} not fetchable yet`;
+
+  let config: Record<string, unknown> = {};
+  try {
+    config = JSON.parse(company.config_json || "{}");
+  } catch {
+    config = {};
+  }
+
+  const rawJobs = await fetcher({ slug: company.slug, config });
+  const nowSec = Math.floor(Date.now() / 1000);
+  const counts = { seen: 0, newCount: 0, updated: 0 };
+  let droppedNonEu = 0;
+
+  for (const raw of rawJobs) {
+    const job = await normalizeRaw(company.board_type, company.slug, raw);
+    if (!job) {
+      droppedNonEu += 1;
+      continue;
+    }
+    await persistJob(env.DB, job, nowSec, counts);
+  }
+
+  return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped`;
+}
+
+async function buildDigest(env: Env): Promise<string> {
+  const last = await env.DB.prepare(
+    "SELECT started_at FROM runs WHERE kind = 'digest' ORDER BY started_at DESC LIMIT 1"
+  ).first<{ started_at: number }>();
+  const since = last?.started_at ?? 0;
+
+  const { results } = await env.DB.prepare(
+    `SELECT j.tier, c.name AS company, j.title, j.city, j.country, j.level, j.url
+     FROM jobs j
+     JOIN companies c ON c.board_type || ':' || c.slug = j.board
+     WHERE j.first_seen > ?
+     ORDER BY j.tier, c.name`
+  )
+    .bind(since)
+    .all<DigestRow>();
+
+  const markdown = renderMarkdown(results ?? [], last ? "last digest" : "the beginning");
+  await env.DB.prepare(
+    "INSERT INTO digests (created_at, since, markdown) VALUES (?, ?, ?)"
+  )
+    .bind(Math.floor(Date.now() / 1000), since, markdown)
+    .run();
+  await recordRun(env.DB, "digest", { notes: `digest: ${(results ?? []).length} new roles` });
+  return markdown;
 }
 
 export default {
-  /** Cron (04:00 UTC daily): enqueue one message per active company, then a digest sentinel. */
-  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
     const startedAt = Math.floor(Date.now() / 1000);
     const { results } = await env.DB.prepare(
       "SELECT id FROM companies WHERE active = 1"
@@ -37,51 +121,56 @@ export default {
     if (messages.length > 0) {
       await env.SCRAPE_QUEUE.sendBatch(messages);
     }
-    // FIFO is best-effort; digest is computed from last_seen > last_digest_at,
-    // so ordering does not matter for correctness.
     await env.SCRAPE_QUEUE.send({ type: "digest" } satisfies ScrapeMessage);
 
-    await env.DB.prepare(
-      "INSERT INTO runs (started_at, kind, companies, messages, bytes, notes) VALUES (?, ?, ?, ?, ?, ?)"
-    )
-      .bind(
-        startedAt,
-        "cron",
-        messages.length,
-        messages.length + 1,
-        0,
-        "skeleton: enqueue only"
-      )
-      .run();
+    await recordRun(env.DB, "cron", {
+      companies: messages.length,
+      messages: messages.length + 1,
+      notes: "enqueued",
+    });
+    void startedAt;
   },
 
-  /** Queue consumer: Step 1 processes nothing; each batch is audited only. */
   async queue(batch: MessageBatch<ScrapeMessage>, env: Env): Promise<void> {
-    const startedAt = Math.floor(Date.now() / 1000);
-    let companies = 0;
-    let digests = 0;
     for (const message of batch.messages) {
-      if (message.body.type === "company") {
-        companies += 1;
-        // PR #2: fetch light endpoint, normalize, content-hash, D1 upsert.
-        message.ack();
-      } else {
-        digests += 1;
-        // PR #2: render digest for jobs with last_seen > last digest run.
-        message.ack();
+      try {
+        if (message.body.type === "company") {
+          const note = await processCompany(env, message.body.companyId!);
+          await recordRun(env.DB, "queue-batch", { companies: 1, notes: note });
+          message.ack();
+        } else {
+          const markdown = await buildDigest(env);
+          await recordRun(env.DB, "queue-batch", {
+            messages: 1,
+            notes: `digest built: ${markdown.length} bytes`,
+          });
+          message.ack();
+        }
+      } catch (err) {
+        // Retry (max_retries=2) then DLQ; visible via queue depth in future digest.
+        message.retry();
+        await recordRun(env.DB, "queue-batch", {
+          notes: `ERROR ${String(err).slice(0, 200)}`,
+        });
       }
     }
-    await env.DB.prepare(
-      "INSERT INTO runs (started_at, kind, companies, messages, bytes, notes) VALUES (?, ?, ?, ?, ?, ?)"
-    )
-      .bind(
-        startedAt,
-        "queue-batch",
-        companies,
-        companies + digests,
-        0,
-        `skeleton: acked only; digests=${digests}`
-      )
-      .run();
+  },
+
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/digest") {
+      const token = url.searchParams.get("token") ?? request.headers.get("authorization")?.replace(/^Bearer /, "");
+      if (!env.DIGEST_TOKEN || token !== env.DIGEST_TOKEN) {
+        return new Response("not found", { status: 404 });
+      }
+      const latest = await env.DB.prepare(
+        "SELECT markdown FROM digests ORDER BY created_at DESC LIMIT 1"
+      ).first<{ markdown: string }>();
+      if (!latest) return new Response("no digest yet — cron runs 04:00 UTC daily", { status: 200 });
+      return new Response(latest.markdown, {
+        headers: { "content-type": "text/markdown; charset=utf-8" },
+      });
+    }
+    return new Response("not found", { status: 404 });
   },
 };
