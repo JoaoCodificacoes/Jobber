@@ -2,7 +2,8 @@
 // Cost principle: defaults stay inside the free Neuron quota; the consumer
 // caps scores per batch so a flood of new jobs cannot burn the daily budget.
 
-const MODEL = "@cf/meta/llama-3.1-8b-instruct";
+// Catalog-verified 2026-11-30 via cf ai models list; 3.1-8b no longer exists.
+const MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct";
 
 export interface ProfileConfig {
   query: string;
@@ -55,7 +56,7 @@ export async function scoreJob(
   ai: Ai,
   profile: ProfileConfig,
   job: { title: string; location: string; description?: string; company: string }
-): Promise<ScoreRecord | null> {
+): Promise<{ ok: true; record: ScoreRecord } | { ok: false; error: string }> {
   const user = `Profile: ${JSON.stringify({
     query: profile.query,
     levels: profile.levels,
@@ -70,19 +71,23 @@ Job:
 ${job.description ? `- description:\n${job.description}` : "- description: (not available; judge from title and location only)"}`;
 
   try {
-    const res = (await ai.run(MODEL, {
+    const run = ai.run as unknown as (
+      model: string,
+      inputs: Record<string, unknown>
+    ) => Promise<{ response?: string }>;
+    const res = await run(MODEL, {
       messages: [
         { role: "system", content: SYSTEM },
         { role: "user", content: user },
       ],
       temperature: 0,
       max_tokens: 600,
-    } as Parameters<Ai["run"]>[1])) as { response?: string };
+    });
 
     const text = res?.response ?? "";
     const parsed = extractJson(text);
-    if (!parsed) return null;
-    return {
+    if (!parsed) return { ok: false, error: `unparseable: ${text.slice(0, 80)}` };
+    return { ok: true, record: {
       fit: Math.max(0, Math.min(100, Math.round(parsed.fit ?? 0))),
       quality: Math.max(0, Math.min(100, Math.round(parsed.quality ?? 0))),
       pay_hint: parsed.pay_hint ?? { currency: "EUR", range: [0, 0], basis: "unknown" },
@@ -91,9 +96,9 @@ ${job.description ? `- description:\n${job.description}` : "- description: (not 
       soft_requirements: Array.isArray(parsed.soft_requirements) ? parsed.soft_requirements : [],
       red_flags: Array.isArray(parsed.red_flags) ? parsed.red_flags : [],
       company_notes: typeof parsed.company_notes === "string" ? parsed.company_notes.slice(0, 300) : "",
-    };
-  } catch {
-    return null;
+    } };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 120) };
   }
 }
 

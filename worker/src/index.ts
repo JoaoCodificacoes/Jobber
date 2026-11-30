@@ -8,18 +8,23 @@ import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, scoreJob } from "./ai.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
 
-async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob; company: string }[]): Promise<number> {
+async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob; company: string }[]): Promise<{ scored: number; errors: string[] }> {
   let scored = 0;
+  const scoreErrors: string[] = [];
   for (const { job, raw, company } of newJobs) {
     if (scored >= MAX_SCORES_PER_BATCH) break;
     if (job.level === "senior") continue; // profile excludes senior; digest keeps them unfiltered
-    const rec = await scoreJob(env.AI, DEFAULT_PROFILE, {
+    const res = await scoreJob(env.AI, DEFAULT_PROFILE, {
       title: job.title,
       location: job.locationText,
       description: raw.description,
       company,
     });
-    if (!rec) continue;
+    if (!res.ok) {
+      scoreErrors.push(`${job.title.slice(0, 40)}: ${res.error}`);
+      continue;
+    }
+    const rec = res.record;
     await env.DB.prepare(
       `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
        VALUES (?, 1, ?, ?, ?, ?, ?, ?)`
@@ -36,7 +41,7 @@ async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob
       .run();
     scored += 1;
   }
-  return scored;
+  return { scored, errors: scoreErrors };
 }
 
 interface CompanyRow {
@@ -126,9 +131,10 @@ async function processCompany(env: Env, companyId: number): Promise<string> {
     if (isNew) newJobs.push({ job, raw, company: company.name });
   }
 
-  const scored = await scoreNewJobs(env, newJobs);
+  const { scored, errors } = await scoreNewJobs(env, newJobs);
+  const errNote = errors.length > 0 ? `; ${errors.length} score errors: ${errors.slice(0, 2).join(" | ").slice(0, 120)}` : "";
 
-  return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped, ${scored} scored`;
+  return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped, ${scored} scored${errNote}`;
 }
 
 async function buildDigest(env: Env): Promise<string> {
