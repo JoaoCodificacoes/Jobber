@@ -93,7 +93,7 @@ const FEED_PROBES = {
 
 function slugCandidates(name, url, slug) {
   const cands = [];
-  if (slug) cands.push(slug);
+  if (slug) cands.push(...slug.split("|").map((s) => s.trim()).filter(Boolean));
   if (url) {
     // Known board URL shapes — extract the slug directly from the path.
     let m = url.match(/boards\.greenhouse\.io\/([a-z0-9_.-]+)/i);
@@ -125,10 +125,12 @@ async function likelyFeedWhenApiBlocked(board, slug) {
   const r = await tryFetch(BOARD_PAGE_PROBES[board](slug), { headers: { accept: "text/html" } });
   if (r.status !== 200) return null;
   // SPA shells return 200 for nonexistent companies — require real job content.
+  // Greenhouse board pages are React SPAs: no href job links, but a real board
+  // serves >50KB of embedded app state vs ~12KB for the 404 shell.
   const jobLinks = r.text.match(/href="[^"]*\/job[^"\?]*/gi)?.length ?? 0;
   const jobish = r.text.match(/job|position|opening|vacanc/i)?.length ?? 0;
-  if (jobLinks >= 1 || jobish >= 3)
-    return { type: `feed:${board}`, jobs: null, note: `API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker` };
+  if (jobLinks >= 1 || jobish >= 3 || r.text.length > 50000)
+    return { type: `feed:${board}`, jobs: null, note: `API probe blocked from this egress (404); board page exists — verify feed from CI/Worker` };
   return null;
 }
 

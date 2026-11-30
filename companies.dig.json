@@ -1,0 +1,15 @@
+{
+  "companies": [
+    { "name": "Form3", "board_type": "discover", "slug": "form3|form3tech", "url": "https://www.form3.tech/careers", "notes": "payments platform-as-a-service, London/remote" },
+    { "name": "Modulr", "board_type": "discover", "slug": "modulr|modulrfinance", "url": "https://www.modulr.com/careers", "notes": "embedded payments, London" },
+    { "name": "Payhawk", "board_type": "discover", "slug": "payhawk", "url": "https://payhawk.com/careers", "notes": "spend management, Sofia/London" },
+    { "name": "N26", "board_type": "discover", "slug": "n26|n26germany", "url": "https://n26.com/en/careers", "notes": "Berlin neobank" },
+    { "name": "Coinbase", "board_type": "discover", "slug": "coinbase", "url": "https://www.coinbase.com/careers", "notes": "remote EU payments/crypto rails; board page 403s datacenter egress" },
+    { "name": "Feedzai", "board_type": "discover", "slug": "feedzai", "url": "https://www.feedzai.com/careers", "notes": "Portuguese payments fraud/AI, Coimbra/Lisbon - tier A" },
+    { "name": "Qube Research & Technologies", "board_type": "discover", "slug": "quberesearchandtechnologies|qube-rt", "url": "https://www.qube-rt.com/careers", "notes": "quant, London/Amsterdam" },
+    { "name": "Citadel Securities", "board_type": "discover", "slug": "citadelsecurities|citadel", "url": "https://www.citadelsecurities.com/careers", "notes": "London, reach tier" },
+    { "name": "DE Shaw", "board_type": "discover", "slug": "deshawgroup|deshaw", "url": "https://www.deshaw.com/careers", "notes": "London, reach tier" },
+    { "name": "HashiCorp", "board_type": "discover", "slug": "hashicorp|hashicorpinc", "url": "https://www.hashicorp.com/careers", "notes": "remote EMEA" },
+    { "name": "Shopify", "board_type": "discover", "slug": "shopify", "url": "https://www.shopify.com/careers", "notes": "remote Europe" }
+  ]
+}

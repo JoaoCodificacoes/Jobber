@@ -1078,8 +1078,9 @@
       "name": "Form3",
       "active": true,
       "board_type": "links-only",
-      "notes": "payments platform-as-a-service, London/remote; no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "notes": "payments platform-as-a-service, London/remote; no url provided and no slug matched; fetch status 200",
+      "slug": "form3",
+      "needsVerify": "careers page 200 but no job content detected; likely JS app — classify with URL + headless"
     },
     {
       "name": "TrueLayer",
@@ -1095,9 +1096,10 @@
     {
       "name": "Modulr",
       "active": true,
-      "board_type": "links-only",
-      "notes": "embedded payments, London; no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "board_type": "greenhouse",
+      "notes": "embedded payments, London; no url provided and no slug matched; API probe blocked from this egress (404); board page exists — verify feed from CI/Worker",
+      "slug": "modulrfinance",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
     },
     {
       "name": "Flow Traders",
@@ -1110,9 +1112,9 @@
     {
       "name": "Payhawk",
       "active": true,
-      "board_type": "links-only",
-      "notes": "spend management, Sofia/London; no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "board_type": "needs-browser",
+      "notes": "spend management, Sofia/London; no url provided and no slug matched; jobs present in HTML; may still be usable headless",
+      "slug": "payhawk"
     },
     {
       "name": "Pleo",
@@ -1148,9 +1150,10 @@
     {
       "name": "N26",
       "active": true,
-      "board_type": "links-only",
-      "notes": "Berlin neobank; no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "board_type": "greenhouse",
+      "notes": "Berlin neobank; no url provided and no slug matched; API probe blocked from this egress (404); board page exists — verify feed from CI/Worker",
+      "slug": "n26",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
     },
     {
       "name": "Raisin",
@@ -1163,44 +1166,46 @@
     {
       "name": "Coinbase",
       "active": true,
-      "board_type": "links-only",
-      "notes": "remote EU payments/crypto rails; no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "board_type": "needs-browser",
+      "notes": "remote EU payments/crypto rails; no url provided and no slug matched; 403 to plain HTTP (HRT/Revolut/Epic pattern)",
+      "slug": "coinbase"
     },
     {
       "name": "Feedzai",
       "active": true,
-      "board_type": "links-only",
-      "notes": "Portuguese payments fraud/AI, Coimbra/Lisbon - tier A; no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "board_type": "needs-browser",
+      "notes": "Portuguese payments fraud/AI, Coimbra/Lisbon - tier A; no url provided and no slug matched; jobs present in HTML; may still be usable headless",
+      "slug": "feedzai"
     },
     {
       "name": "Qube Research & Technologies",
       "active": true,
-      "board_type": "links-only",
-      "notes": "quant, London/Amsterdam; no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "board_type": "greenhouse",
+      "notes": "quant, London/Amsterdam; no url provided and no slug matched; API probe blocked from this egress (404); board page exists — verify feed from CI/Worker",
+      "slug": "quberesearchandtechnologies",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
     },
     {
       "name": "Citadel Securities",
       "active": true,
-      "board_type": "links-only",
-      "notes": "London, reach tier; no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "board_type": "needs-browser",
+      "notes": "London, reach tier; no url provided and no slug matched; 403 to plain HTTP (HRT/Revolut/Epic pattern)",
+      "slug": "citadelsecurities"
     },
     {
       "name": "DE Shaw",
       "active": true,
-      "board_type": "links-only",
-      "notes": "London, reach tier; no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "board_type": "needs-browser",
+      "notes": "London, reach tier; no url provided and no slug matched; jobs present in HTML; may still be usable headless",
+      "slug": "deshawgroup"
     },
     {
       "name": "HashiCorp",
       "active": true,
-      "board_type": "links-only",
-      "notes": "remote EMEA; no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "board_type": "smartrecruiters",
+      "notes": "remote EMEA; no url provided and no slug matched; API probe blocked from this egress (404); board page exists — verify feed from CI/Worker",
+      "slug": "hashicorp",
+      "needsVerify": "possible SPA-shell false positive: confirm this SmartRecruiters company is the right one"
     },
     {
       "name": "Nvidia",
@@ -1222,9 +1227,10 @@
     {
       "name": "Shopify",
       "active": true,
-      "board_type": "links-only",
-      "notes": "remote Europe; no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "board_type": "smartrecruiters",
+      "notes": "remote Europe; no url provided and no slug matched; API probe blocked from this egress (404); board page exists — verify feed from CI/Worker",
+      "slug": "shopify",
+      "needsVerify": "possible SPA-shell false positive: confirm this SmartRecruiters company is the right one"
     },
     {
       "name": "Hugging Face",
