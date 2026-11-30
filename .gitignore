@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+dist/
+.env
+.env.*
+*.log
+.DS_Store
+__pycache__/
+.venv/
+results.md
+results.csv

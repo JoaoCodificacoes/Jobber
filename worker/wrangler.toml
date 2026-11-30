@@ -1,0 +1,27 @@
+name = "jobber"
+main = "src/index.ts"
+compatibility_date = "2026-05-03" # max supported by local Wrangler 4.86; revisit on first deploy
+
+# Step 1 skeleton: cron (1 of 5 free triggers) enqueues one message per company.
+[triggers]
+crons = ["0 4 * * *"]
+
+[[queues.producers]]
+binding = "SCRAPE_QUEUE"
+queue = "job-scrape"
+
+[[queues.consumers]]
+queue = "job-scrape"
+max_batch_size = 1 # heavyweight boards: one feed parse per invocation (10 ms CPU cap)
+max_batch_timeout = 10
+max_retries = 2
+dead_letter_queue = "job-scrape-dlq"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jobber"
+database_id = "TODO_CREATE_ON_DEPLOY" # cf d1 create jobber  (PR #2 wires the real id)
+
+[[r2_buckets]]
+binding = "RAW"
+bucket_name = "jobber-raw-archive" # 90-day lifecycle rule set on deploy
