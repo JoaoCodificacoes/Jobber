@@ -6,11 +6,6 @@
       "notes": "recurring payments/payouts infra, London"
     },
     {
-      "name": "Form3",
-      "board_type": "discover",
-      "notes": "payments platform-as-a-service, London/remote"
-    },
-    {
       "name": "TrueLayer",
       "board_type": "discover",
       "notes": "open-banking payments, London"

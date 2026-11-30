@@ -1075,14 +1075,6 @@
       "needsVerify": "egress-blocked: confirm feed from CI/local"
     },
     {
-      "name": "Form3",
-      "active": true,
-      "board_type": "links-only",
-      "notes": "payments platform-as-a-service, London/remote; no url provided and no slug matched; fetch status 200",
-      "slug": "form3",
-      "needsVerify": "careers page 200 but no job content detected; likely JS app — classify with URL + headless"
-    },
-    {
       "name": "TrueLayer",
       "active": true,
       "slug": "truelayer",

@@ -1391,14 +1391,6 @@
     }
   },
   {
-    "name": "Form3",
-    "url": null,
-    "slug": null,
-    "type": "links-only",
-    "jobs": null,
-    "note": "no url provided and no slug matched"
-  },
-  {
     "name": "TrueLayer",
     "url": null,
     "slug": "truelayer",
