@@ -1,0 +1,114 @@
+{
+  "companies": [
+    {
+      "name": "GoCardless",
+      "board_type": "discover",
+      "notes": "recurring payments/payouts infra, London"
+    },
+    {
+      "name": "Form3",
+      "board_type": "discover",
+      "notes": "payments platform-as-a-service, London/remote"
+    },
+    {
+      "name": "TrueLayer",
+      "board_type": "discover",
+      "notes": "open-banking payments, London"
+    },
+    {
+      "name": "Modulr",
+      "board_type": "discover",
+      "notes": "embedded payments, London"
+    },
+    {
+      "name": "Flow Traders",
+      "board_type": "discover",
+      "notes": "Amsterdam market maker"
+    },
+    {
+      "name": "Payhawk",
+      "board_type": "discover",
+      "notes": "spend management, Sofia/London"
+    },
+    {
+      "name": "Pleo",
+      "board_type": "discover",
+      "notes": "spend management, Copenhagen"
+    },
+    {
+      "name": "Moss",
+      "board_type": "discover",
+      "notes": "spend management, Berlin"
+    },
+    {
+      "name": "Bitpanda",
+      "board_type": "discover",
+      "notes": "Vienna fintech"
+    },
+    {
+      "name": "N26",
+      "board_type": "discover",
+      "notes": "Berlin neobank"
+    },
+    {
+      "name": "Raisin",
+      "board_type": "discover",
+      "notes": "Berlin savings marketplace"
+    },
+    {
+      "name": "Coinbase",
+      "board_type": "discover",
+      "notes": "remote EU payments/crypto rails"
+    },
+    {
+      "name": "Feedzai",
+      "board_type": "discover",
+      "notes": "Portuguese payments fraud/AI, Coimbra/Lisbon - tier A"
+    },
+    {
+      "name": "Qube Research & Technologies",
+      "board_type": "discover",
+      "notes": "quant, London/Amsterdam"
+    },
+    {
+      "name": "Citadel Securities",
+      "board_type": "discover",
+      "notes": "London, reach tier"
+    },
+    {
+      "name": "DE Shaw",
+      "board_type": "discover",
+      "notes": "London, reach tier"
+    },
+    {
+      "name": "HashiCorp",
+      "board_type": "discover",
+      "notes": "remote EMEA"
+    },
+    {
+      "name": "Nvidia",
+      "board_type": "workday",
+      "notes": "Workday JSON search per HANDOFF; multi-location needs detail calls"
+    },
+    {
+      "name": "Uber",
+      "board_type": "discover",
+      "notes": "Amsterdam engineering hub"
+    },
+    {
+      "name": "Shopify",
+      "board_type": "discover",
+      "notes": "remote Europe"
+    },
+    {
+      "name": "Hugging Face",
+      "board_type": "discover",
+      "notes": "AI, remote Europe openings"
+    },
+    {
+      "name": "Perplexity",
+      "board_type": "discover",
+      "notes": "AI search, remote Europe openings"
+    }
+  ]
+}

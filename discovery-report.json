@@ -1376,5 +1376,221 @@
     "jobs": null,
     "note": "cannot scrape; never use own session (JobSpy note)",
     "seeded": true
+  },
+  {
+    "name": "GoCardless",
+    "url": null,
+    "slug": "gocardless",
+    "type": "feed:greenhouse",
+    "jobs": null,
+    "note": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+    "proven": {
+      "board": "greenhouse",
+      "slug": "gocardless",
+      "caveat": true
+    }
+  },
+  {
+    "name": "Form3",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "TrueLayer",
+    "url": null,
+    "slug": "truelayer",
+    "type": "feed:ashby",
+    "jobs": 5,
+    "note": null,
+    "proven": {
+      "board": "ashby",
+      "slug": "truelayer"
+    }
+  },
+  {
+    "name": "Modulr",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "Flow Traders",
+    "url": null,
+    "slug": "flowtraders",
+    "type": "feed:greenhouse",
+    "jobs": null,
+    "note": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+    "proven": {
+      "board": "greenhouse",
+      "slug": "flowtraders",
+      "caveat": true
+    }
+  },
+  {
+    "name": "Payhawk",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "Pleo",
+    "url": null,
+    "slug": "pleo",
+    "type": "feed:ashby",
+    "jobs": 26,
+    "note": null,
+    "proven": {
+      "board": "ashby",
+      "slug": "pleo"
+    }
+  },
+  {
+    "name": "Moss",
+    "url": null,
+    "slug": "moss",
+    "type": "feed:ashby",
+    "jobs": 33,
+    "note": null,
+    "proven": {
+      "board": "ashby",
+      "slug": "moss"
+    }
+  },
+  {
+    "name": "Bitpanda",
+    "url": null,
+    "slug": "bitpanda",
+    "type": "feed:greenhouse",
+    "jobs": null,
+    "note": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+    "proven": {
+      "board": "greenhouse",
+      "slug": "bitpanda",
+      "caveat": true
+    }
+  },
+  {
+    "name": "N26",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "Raisin",
+    "url": null,
+    "slug": "raisin",
+    "type": "feed:greenhouse",
+    "jobs": null,
+    "note": "API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+    "proven": {
+      "board": "greenhouse",
+      "slug": "raisin",
+      "caveat": true
+    }
+  },
+  {
+    "name": "Coinbase",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "Feedzai",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "Qube Research & Technologies",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "Citadel Securities",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "DE Shaw",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "HashiCorp",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "Nvidia",
+    "slug": null,
+    "type": "workday",
+    "jobs": null,
+    "note": "Workday JSON search per HANDOFF; multi-location needs detail calls",
+    "seeded": true
+  },
+  {
+    "name": "Uber",
+    "url": null,
+    "slug": "uber",
+    "type": "feed:smartrecruiters",
+    "jobs": 1,
+    "note": null,
+    "proven": {
+      "board": "smartrecruiters",
+      "slug": "uber"
+    }
+  },
+  {
+    "name": "Shopify",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "Hugging Face",
+    "url": null,
+    "slug": null,
+    "type": "links-only",
+    "jobs": null,
+    "note": "no url provided and no slug matched"
+  },
+  {
+    "name": "Perplexity",
+    "url": null,
+    "slug": "perplexity",
+    "type": "feed:ashby",
+    "jobs": 148,
+    "note": null,
+    "proven": {
+      "board": "ashby",
+      "slug": "perplexity"
+    }
   }
 ]

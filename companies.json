@@ -1065,6 +1065,184 @@
       "active": true,
       "board_type": "links-only",
       "notes": "cannot scrape; never use own session (JobSpy note)"
+    },
+    {
+      "name": "GoCardless",
+      "active": true,
+      "slug": "gocardless",
+      "board_type": "greenhouse",
+      "notes": "recurring payments/payouts infra, London; API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Form3",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "payments platform-as-a-service, London/remote; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "TrueLayer",
+      "active": true,
+      "slug": "truelayer",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 5,
+        "at": "2026-11-30"
+      },
+      "notes": "open-banking payments, London"
+    },
+    {
+      "name": "Modulr",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "embedded payments, London; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Flow Traders",
+      "active": true,
+      "slug": "flowtraders",
+      "board_type": "greenhouse",
+      "notes": "Amsterdam market maker; API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Payhawk",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "spend management, Sofia/London; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Pleo",
+      "active": true,
+      "slug": "pleo",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 26,
+        "at": "2026-11-30"
+      },
+      "notes": "spend management, Copenhagen"
+    },
+    {
+      "name": "Moss",
+      "active": true,
+      "slug": "moss",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 33,
+        "at": "2026-11-30"
+      },
+      "needsVerify": "generic slug: confirm this is the right company",
+      "notes": "spend management, Berlin"
+    },
+    {
+      "name": "Bitpanda",
+      "active": true,
+      "slug": "bitpanda",
+      "board_type": "greenhouse",
+      "notes": "Vienna fintech; API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "N26",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "Berlin neobank; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Raisin",
+      "active": true,
+      "slug": "raisin",
+      "board_type": "greenhouse",
+      "notes": "Berlin savings marketplace; API probe blocked from this egress (404); board page shows jobs — verify feed from CI/Worker",
+      "needsVerify": "egress-blocked: confirm feed from CI/local"
+    },
+    {
+      "name": "Coinbase",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "remote EU payments/crypto rails; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Feedzai",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "Portuguese payments fraud/AI, Coimbra/Lisbon - tier A; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Qube Research & Technologies",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "quant, London/Amsterdam; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Citadel Securities",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "London, reach tier; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "DE Shaw",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "London, reach tier; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "HashiCorp",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "remote EMEA; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Nvidia",
+      "active": true,
+      "board_type": "workday",
+      "notes": "Workday JSON search per HANDOFF; multi-location needs detail calls; Workday JSON search per HANDOFF; multi-location needs detail calls"
+    },
+    {
+      "name": "Uber",
+      "active": true,
+      "slug": "uber",
+      "board_type": "smartrecruiters",
+      "verified": {
+        "jobs": 1,
+        "at": "2026-11-30"
+      },
+      "notes": "Amsterdam engineering hub"
+    },
+    {
+      "name": "Shopify",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "remote Europe; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Hugging Face",
+      "active": true,
+      "board_type": "links-only",
+      "notes": "AI, remote Europe openings; no url provided and no slug matched",
+      "needsVerify": "add careers URL to classify properly"
+    },
+    {
+      "name": "Perplexity",
+      "active": true,
+      "slug": "perplexity",
+      "board_type": "ashby",
+      "verified": {
+        "jobs": 148,
+        "at": "2026-11-30"
+      },
+      "notes": "AI search, remote Europe openings"
     }
   ]
 }
