@@ -212,8 +212,25 @@ basis and never presents an estimate as a published figure.
 | draft (CV wording, answers) | strongest available (e.g. llama-3.3-70b class) | ≈3–5 | bulk of budget |
 | embeddings (Vectorize) | embedding model of matching dims | per new job | ~small |
 
-Total realistic: well under 10k Neurons/day. DO budget guard hard-stops draft generation
-at a configurable daily cap regardless of rate-limit state.
+Total realistic: well under 10k Neurons/day. But the free quota is the budget — so it is
+guarded explicitly, not assumed:
+
+**Neuron frugality (design invariants):**
+- Hash-skip: spend scales with *new roles*, not with the ~1,100-job daily scan.
+- Filters before AI: tier/level/dealbreaker rejects cost zero Neurons.
+- Small model for bulk (scoring/parsing/embeddings); strong model only on explicit drafts.
+- Embeddings only for passers (Vectorize insert costs Neurons — the forgotten consumer).
+
+**DO budget guard = a configured ceiling, default 2,000 Neurons/day (20% of quota),
+with a degradation ladder — the cap never breaks the pipeline:**
+1. warning note in digest at 80%
+2. drafts stop first (most expensive, least time-critical; jobs stay in D1)
+3. embeddings stop next (search degrades to keyword-only; scoring unaffected)
+4. scoring stops last; new jobs queue as score_pending, scored at quota reset
+5. digest and search never need AI — they always work
+
+Every runs row records estimated Neurons spent, so the dashboard estimate can be
+calibrated against real usage after the first weeks.
 
 **Prompts (v1 spec, to be tuned in Step 3):**
 - `score`: system = "You score job fit AND opportunity quality. Return strict JSON:
