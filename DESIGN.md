@@ -52,6 +52,12 @@ free, which is good enough — digest renders "new since last digest" from D1 by
 
 ## 2. Fetch layer
 
+**The company list (companies.json) is the core config** — see `config.schema.md`.
+Adding a company is a JSON edit + PR, never a code change; all board quirks
+(fetchOffices, special slugs, endpoint params, multi-location detail calls) are
+config values, not fetcher branches. D1's `companies` table is a git-projection,
+re-imported on change, never hand-edited.
+
 Per board type, the exact light endpoint (all measured, in HANDOFF.md):
 
 | Board | Endpoint | Payload | CPU |
