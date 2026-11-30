@@ -129,7 +129,15 @@ repost_hash = sha256(title ‖ country ‖ city ‖ level ‖ normalized_descrip
 **No consumer-subscription OAuth.** Claude.ai / ChatGPT / Codex-CLI device flows
 authorize only their first-party client_ids; third-party apps cannot register, and
 reusing CLI tokens violates provider ToS. The legitimate paid path is each user's own
-API key (BYOK), stored encrypted per-user, used against the provider's API.
+API key (BYOK), used against the provider's official API.
+
+**BYOK mechanics:** user pastes their own provider API key once (chat settings);
+it is stored encrypted per-user (WebCrypto AES-GCM; master key is a Worker secret,
+never in D1 plaintext), decrypted only in memory at call time, never logged or echoed.
+Used exclusively for that user's drafts/answers; scoring always stays on the free
+default so bulk never burns user money. If no key is configured or the call fails,
+drafts fall back to the free model with a note in the reply stating which provider
+produced it. Usage bills to the user's own provider account (a draft costs cents).
 
 ```
 providers: workers-ai (free default, always available)
