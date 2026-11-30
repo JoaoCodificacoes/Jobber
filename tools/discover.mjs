@@ -193,6 +193,12 @@ async function main() {
     const { companies } = JSON.parse(await readFile(args[1], "utf8"));
     const report = [];
     for (const c of companies) {
+      // Pre-typed entries (HANDOFF knowledge) are recorded as-is, not probed.
+      if (c.board_type && c.board_type !== "discover") {
+        report.push({ name: c.name, slug: c.slug ?? null, type: c.board_type, jobs: null, note: c.notes ?? null, seeded: true });
+        console.error(`= ${c.name.padEnd(28)} ${c.board_type} (seeded)`);
+        continue;
+      }
       const rec = await classifyCompany(c);
       report.push(rec);
       const flag = rec.type === "links-only" ? "✗" : rec.type.startsWith("feed:") ? "✓" : "△";
