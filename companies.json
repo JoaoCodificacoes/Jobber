@@ -649,10 +649,10 @@
     },
     {
       "name": "Cursor",
-      "active": true,
+      "active": false,
       "slug": "cursor",
       "board_type": "ashby",
-      "notes": "Ashby job pages 404; send people to cursor.com/careers; role in feed but direct link dead"
+      "notes": "Ashby board 404s from production (2026-11-30), matches HANDOFF: job pages 404; keep links-only to cursor.com/careers"
     },
     {
       "name": "OpenAI",

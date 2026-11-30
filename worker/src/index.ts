@@ -66,14 +66,19 @@ async function processCompany(env: Env, companyId: number): Promise<string> {
     config = {};
   }
 
-  const rawJobs = await fetcher({
-    slug: company.slug,
-    config,
-    proxy: {
-      scrapingantApiKey: env.SCRAPINGANT_API_KEY,
-      scraperApiKey: env.SCRAPER_API_KEY,
-    },
-  });
+  let rawJobs: Awaited<ReturnType<Fetcher>>;
+  try {
+    rawJobs = await fetcher({
+      slug: company.slug,
+      config,
+      proxy: {
+        scrapingantApiKey: env.SCRAPINGANT_API_KEY,
+        scraperApiKey: env.SCRAPER_API_KEY,
+      },
+    });
+  } catch (err) {
+    throw new Error(`${company.name} (${company.board_type}:${company.slug}): ${String(err instanceof Error ? err.message : err).slice(0, 120)}`);
+  }
   const nowSec = Math.floor(Date.now() / 1000);
   const counts = { seen: 0, newCount: 0, updated: 0 };
   let droppedNonEu = 0;
