@@ -31,10 +31,12 @@ CREATE INDEX IF NOT EXISTS idx_jobs_tier ON jobs(tier, last_seen);
 CREATE TABLE IF NOT EXISTS scores (
   job_hash       TEXT NOT NULL,
   profile_id     INTEGER NOT NULL,
-  score          INTEGER NOT NULL,
-  extracted_json TEXT NOT NULL,
+  fit            INTEGER NOT NULL,     -- role matches profile query + level
+  quality        INTEGER NOT NULL,     -- worth applying to at all (pay, company strength)
+  quality_flags  TEXT NOT NULL DEFAULT '[]',  -- e.g. ["pay-below-floor","acquired"]
+  extracted_json TEXT NOT NULL,         -- includes pay_hint{currency,range,basis}
   model          TEXT NOT NULL,
-  scored_at      INTEGER NOT NULL,
+  scored_at       INTEGER NOT NULL,
   PRIMARY KEY (job_hash, profile_id)
 );
 

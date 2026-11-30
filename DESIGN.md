@@ -126,6 +126,44 @@ repost_hash = sha256(title ‖ country ‖ city ‖ level ‖ normalized_descrip
 
 ## 5. AI layer (Workers AI only)
 
+**Scoring is two-dimensional — fit AND opportunity quality.** The Graphcore case
+from the target list is the test: fit-perfect junior role (AI chips, Europe, graduate
+intake) that is still a weak opportunity (bottom-of-market pay, acquired, drifting).
+Fit alone would rank it next to Stripe Dublin; the quality dimension demotes it.
+
+The AI call produces **one combined record** (single call, halves cost):
+
+```jsonc
+{
+  "fit": 0-100,              // role matches profile query + level?
+  "quality": 0-100,          // role worth applying to at all?
+  "pay_hint": { "currency": "GBP", "range": [45000, 55000],
+                "basis": "est | posted | unknown" },
+  "quality_flags": ["pay-below-floor", "recent-layoffs", "acquired"],
+  "company_notes": "strengths / risks",
+  "hard_requirements": [], "soft_requirements": [], "red_flags": []
+}
+```
+
+**Quality thresholds are profile config, currency-aware, never hardcoded:**
+
+```jsonc
+"quality": {
+  "pay_floor": { "A": 55000, "B": 60000, "C": 50000 },  // EUR-equivalent per tier
+  "penalize": ["below-market-pay", "recent-layoffs", "acquired-and-drifting"],
+  "hard_drop": []                                          // dealbreakers live separately
+}
+```
+
+**Below-floor roles are demoted, not dropped**: the digest has a collapsed
+"Low-pay / weak-signal" section at the bottom with quality_flags visible — the
+target list keeps a labeled Graphcore entry for the same reason: an unusually
+interesting problem at poor pay stays findable without polluting the main list.
+Only explicit profile dealbreakers hard-drop.
+
+Pay honesty: `pay_hint.basis` is always est/posted/unknown; the digest shows the
+basis and never presents an estimate as a published figure.
+
 | Step | Model class | Volume/day | Neuron budget |
 |---|---|---|---|
 | score+extract | small instruct (e.g. llama-3.1-8b-instruct class) | ≈5–20 new passers | ~10–40 |
@@ -137,9 +175,10 @@ Total realistic: well under 10k Neurons/day. DO budget guard hard-stops draft ge
 at a configurable daily cap regardless of rate-limit state.
 
 **Prompts (v1 spec, to be tuned in Step 3):**
-- `score`: system = "You score job fit. Return strict JSON: {score 0-100,
-  level_match, hard_requirements[], soft_requirements[], red_flags[], pay_hint?}".
-  User = profile query + job description. Temperature 0. Output must parse as JSON or
+- `score`: system = "You score job fit AND opportunity quality. Return strict JSON:
+  {fit 0-100, quality 0-100, pay_hint, quality_flags[], hard_requirements[],
+  soft_requirements[], red_flags[], company_notes}". User = profile query +
+  quality config + job description. Temperature 0. Output must parse as JSON or
   the run logs it, retries once, then marks job `score_error` — never silently dropped.
 - `extract`: same call, merged output (one AI call does score+extract — halves cost).
 - `draft`: system = "Rewrite CV facts into a job-targeted draft. Use ONLY facts present
