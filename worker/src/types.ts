@@ -1,0 +1,30 @@
+export interface RawJob {
+  externalId: string;
+  title: string;
+  locationText: string;
+  url: string;
+}
+
+export interface NormalizedJob {
+  board: string; // `${boardType}:${slug}`
+  jobId: string;
+  title: string;
+  locationText: string;
+  country: string | null; // ISO 3166-1 alpha-2 or "remote-eu"
+  city: string | null; // raw location text for now; proper extraction in Step 3
+  tier: "A" | "B" | "C" | null; // null = outside Europe -> dropped
+  level: "junior" | "mid" | "senior" | null;
+  url: string;
+  repostHash: string; // list-level hash; description re-hash lands with Step 3
+}
+
+export interface Env {
+  SCRAPE_QUEUE: Queue<ScrapeMessage>;
+  DB: D1Database;
+  DIGEST_TOKEN?: string;
+}
+
+export interface ScrapeMessage {
+  type: "company" | "digest";
+  companyId?: number;
+}

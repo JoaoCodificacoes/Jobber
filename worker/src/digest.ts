@@ -1,0 +1,42 @@
+export interface DigestRow {
+  tier: string;
+  company: string;
+  title: string;
+  city: string | null;
+  country: string | null;
+  level: string | null;
+  url: string;
+}
+
+const TIER_LABEL: Record<string, string> = {
+  A: "Tier A — Portugal / remote-Europe",
+  B: "Tier B — Dublin / London / Amsterdam",
+  C: "Tier C — rest of Europe",
+};
+
+export function renderMarkdown(rows: DigestRow[], sinceLabel: string): string {
+  const lines: string[] = [`# Jobber digest — new roles since ${sinceLabel}`, ""];
+  const tiers = ["A", "B", "C"];
+  for (const tier of tiers) {
+    const group = rows.filter((r) => r.tier === tier);
+    if (group.length === 0) continue;
+    lines.push(`## ${TIER_LABEL[tier]} (${group.length})`, "");
+    for (const r of group) {
+      const loc = [r.city, r.country === "remote-eu" ? "remote" : r.country]
+        .filter(Boolean)
+        .join(", ");
+      const level = r.level === "senior" ? " [senior]" : "";
+      lines.push(`- **${r.company}** — [${r.title}](${r.url})${level} · ${loc}`);
+    }
+    lines.push("");
+  }
+  const senior = rows.filter((r) => r.level === "senior").length;
+  if (rows.length === 0) lines.push("No new roles matched. Nothing was dropped silently; check `runs` for per-board details.");
+  else {
+    lines.push(
+      `Total new: ${rows.length}. Senior-labeled (kept, excluded from junior filter later): ${senior}.`,
+      "All links are board URLs from the live feeds at fetch time; Step 3 adds link checks."
+    );
+  }
+  return lines.join("\n");
+}
