@@ -80,8 +80,6 @@ ${job.description ? `- description:\n${job.description}` : "- description: (not 
         { role: "system", content: SYSTEM },
         { role: "user", content: user },
       ],
-      temperature: 0,
-      max_tokens: 600,
     });
 
     const text = res?.response ?? "";
