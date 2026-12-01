@@ -50,6 +50,9 @@ const SYSTEM = `You score job fit AND opportunity quality for a job seeker. Retu
 - fit: how well the role matches the seeker's profile query and level
 - quality: is this role worth applying to (pay level vs market, company strength, growth)
 - quality_flags from: ["pay-below-floor","below-market-pay","recent-layoffs","acquired","frozen-board","weak-growth"]
+- hard_requirements: EXTRACT up to 5 concrete requirements stated in the job description (e.g. "3+ years Java", "Kubernetes in production"). Empty ONLY if the description truly states none.
+- soft_requirements: up to 5 nice-to-haves from the description
+- red_flags: ONLY observations from the job data itself (e.g. "senior-only team", "on-site 5 days"). NEVER copy the seeker's dealbreakers into red_flags; a dealbreaker hit means lowering fit instead.
 - Use only information present in the job data; mark unknowns as "unknown"`;
 
 interface AiLike {
