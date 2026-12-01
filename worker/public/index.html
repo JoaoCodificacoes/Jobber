@@ -413,7 +413,8 @@ let clerkLoaded = false;
 let appRevealed = false;
 </script>
 <script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
-  onload="window.__clerkScriptOk=true" onerror="window.__clerkFailed=true"
+  onload="window.__clerkScriptOk=true"
+  onerror="(function(){var s=document.createElement('script');s.async=true;s.setAttribute('data-clerk-publishable-key','pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ');s.onload=function(){window.__clerkScriptOk=true};s.onerror=function(){window.__clerkFailed=true};s.src='https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.browser.js?r='+Date.now();document.body.appendChild(s);})()"
   src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>
 <script>
 const api = (path, opts) =>
@@ -916,7 +917,12 @@ document.querySelectorAll(".topnav a[data-view]").forEach(el =>
 
 // ---------- boot ----------
 q("#signout").addEventListener("click", signOut);
-q("#cover-signin").addEventListener("click", () => window.Clerk?.openSignIn?.());
+q("#cover-signin").addEventListener("click", async () => {
+  try {
+    if (window.Clerk?.load && !clerkLoaded) { clerkLoaded = true; await window.Clerk.load(); }
+    window.Clerk?.openSignIn?.();
+  } catch {}
+});
 
 window.addEventListener("clerk:ready", () => { if (!appRevealed) showCoverCard(); });
 
