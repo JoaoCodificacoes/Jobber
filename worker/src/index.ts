@@ -27,11 +27,11 @@ import {
 } from "./byok.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
 
-async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob; company: string }[]): Promise<{ scored: number; errors: string[] }> {
+async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob; company: string }[], budget: number): Promise<{ scored: number; errors: string[] }> {
   let scored = 0;
   const scoreErrors: string[] = [];
   for (const { job, raw, company } of newJobs) {
-    if (scored >= MAX_SCORES_PER_BATCH) break;
+    if (scored >= Math.min(MAX_SCORES_PER_BATCH, budget)) break;
     if (job.level === "senior") continue; // profile excludes senior; digest keeps them unfiltered
     const res = await scoreJob(env.AI, DEFAULT_PROFILE, {
       title: job.title,
@@ -157,17 +157,25 @@ async function processCompany(env: Env, companyId: number): Promise<string> {
 
   // Greenhouse: fetch real descriptions for the jobs we will score
   // (cap 20: subrequest headroom - list pages + descriptions + D1 stay under 50).
+  let descFetched = 0;
   if (company.board_type === "greenhouse") {
-    let fetched = 0;
     for (const nj of newJobs) {
-      if (fetched >= 20) break;
+      if (descFetched >= 20) break;
       if (nj.job.level === "senior" || nj.raw.description) continue;
       const desc = await fetchGreenhouseJobDescription(company.slug, nj.job.jobId);
-      if (desc) { nj.raw.description = desc; fetched++; }
+      if (desc) { nj.raw.description = desc; descFetched++; }
     }
   }
 
-  const { scored, errors } = await scoreNewJobs(env, newJobs);
+  // AI runs count as subrequests, so the free-tier 50/invocation cap must
+  // cover list pages + description fetches + scores. Estimate list requests
+  // per board type and give the rest to scoring.
+  const LIST_REQUESTS: Record<string, number> = {
+    google: 20, amazon: 5, workday: 10, netflix: 6, microsoft: 4,
+    greenhouse: 5, smartrecruiters: 5, ashby: 1, lever: 1,
+  };
+  const scoreBudget = Math.max(5, 44 - (LIST_REQUESTS[company.board_type] ?? 3) - descFetched);
+  const { scored, errors } = await scoreNewJobs(env, newJobs, scoreBudget);
   const errNote = errors.length > 0 ? `; ${errors.length} score errors: ${errors.slice(0, 2).join(" | ").slice(0, 120)}` : "";
 
   return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped, ${scored} scored${errNote}`;
