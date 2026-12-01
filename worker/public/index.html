@@ -176,6 +176,13 @@
       </div>
     </div>
     <div class="stats">
+      <div style="margin-left:auto;display:flex;align-items:center;gap:10px">
+        <span class="micro" id="whoami"></span>
+        <button class="btn" id="clerk-signin" style="display:none">Sign in</button>
+        <button class="btn" id="clerk-signout" style="display:none">Sign out</button>
+      </div>
+    </div>
+    <div class="stats">
       <div><span class="micro">tracked</span><b id="st-tracked">—</b></div>
       <div><span class="micro">applied</span><b id="st-applied">—</b></div>
       <div><span class="micro">interviewing</span><b id="st-interviewing">—</b></div>
@@ -213,7 +220,11 @@
 </div>
 
 <script>
-const TOKEN = localStorage.getItem("jobber_token");
+let TOKEN = localStorage.getItem("jobber_token");
+let clerkLoaded = false;</script>
+<script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
+  src="https://settled-crane-6668.clerk.accounts.dev/clerk.js?v=5"></script>
+<script>
 const api = (path, opts) =>
   fetch(path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN), opts)
     .then(r => r.ok ? r : Promise.reject(r));
@@ -231,6 +242,34 @@ function daysAgo(ts) {
   return d === 0 ? "today" : d === 1 ? "1d ago" : d + "d ago";
 }
 
+async function clerkAuth() {
+  if (TOKEN) return;
+  if (!window.Clerk?.load) return;
+  if (!clerkLoaded) {
+    await window.Clerk.load();
+    clerkLoaded = true;
+  }
+  if (window.Clerk.session) {
+    const jwt = await window.Clerk.session.getToken();
+    if (jwt) {
+      TOKEN = jwt;
+      localStorage.removeItem("jobber_token");
+      q("#whoami").textContent = "clerk: " + (window.Clerk.user?.username ?? window.Clerk.user?.firstName ?? "signed in");
+      q("#clerk-signout").style.display = "";
+      q("#clerk-signin").style.display = "none";
+      return true;
+    }
+  }
+  q("#clerk-signin").style.display = "";
+  return false;
+}
+window.addEventListener("clerk:ready", async () => {
+  document.querySelectorAll("nav a[data-view]").forEach(el => el.addEventListener("click", () => { state.view = el.dataset.view; render(); }));
+  q("#clerk-signin").addEventListener("click", () => window.Clerk.openSignIn());
+  q("#clerk-signout").addEventListener("click", async () => { await window.Clerk.signOut(); location.reload(); });
+  const ok = await clerkAuth();
+  if (ok || await clerkAuth()) { q("#app").style.display = ""; loadAll(); }
+});
 async function loadAll() {
   const [apps, jobs, digest] = await Promise.all([
     api("/applications").then(r => r.json()),
@@ -454,9 +493,17 @@ document.querySelectorAll("nav a[data-view]").forEach(el =>
 // ---------- boot ----------
 q("#today").textContent = new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 q("#last-run").textContent = "nightly scan 04:00 UTC";
-if (TOKEN) {
-  api("/jobs").then(loadAll).then(() => { q("#app").style.display = ""; }).catch(() => { localStorage.removeItem("jobber_token"); showGate(); });
-} else showGate();
+function boot() {
+  if (TOKEN) {
+    api("/jobs").then(loadAll).then(() => { q("#app").style.display = ""; }).catch(() => { localStorage.removeItem("jobber_token"); TOKEN = null; boot(); });
+  } else if (!window.Clerk?.load) {
+    showGate();
+  } else {
+    // wait for clerk:ready event; if no session after it, show the gate
+    setTimeout(() => { if (!q("#app").style.display) showGate(); }, 4000);
+  }
+}
+boot();
 function showGate() {
   q("#gate").style.display = "";
   q("#token-save").addEventListener("click", () => {

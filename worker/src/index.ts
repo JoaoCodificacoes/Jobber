@@ -348,8 +348,22 @@ export default {
         const tok = (await tokRes.json()) as { jwt?: string; errors?: unknown };
         if (!tok.jwt) return new Response(JSON.stringify({ step: "token", tok }, null, 2), { status: 502 });
         const verify = await verifyClerkTokenInternal(request, env, tok.jwt);
-        await recordRun(env.DB, "clerk-test", { notes: `e2e ${verify.ok ? "PASS" : "FAIL"} (user ${user.id})` });
+        await bapi(`/users/${user.id}`, { method: "DELETE" });
+        await recordRun(env.DB, "clerk-test", { notes: `e2e ${verify.ok ? "PASS" : "FAIL"} (user ${user.id}, deleted)` });
         return new Response(JSON.stringify({ jwt: tok.jwt.slice(0, 40) + "...", middleware: verify }, null, 2),
+          { headers: { "content-type": "application/json" } });
+      }
+      if (url.pathname === "/admin/clerk-cleanup" && request.method === "POST") {
+        const listRes = await bapi("/users?limit=100&email_address=[\"jobber-e2e-\"]");
+        const list = (await listRes.json()) as { data?: { id: string; email_addresses?: { email_address: string }[] }[] };
+        const targets = (list.data ?? []).filter(u =>
+          (u.email_addresses ?? []).some(e => e.email_address.startsWith("jobber-e2e-")));
+        let deleted = 0;
+        for (const u of targets) {
+          const d = await bapi(`/users/${u.id}`, { method: "DELETE" });
+          if (d.ok) deleted++;
+        }
+        return new Response(JSON.stringify({ found: targets.length, deleted }, null, 2),
           { headers: { "content-type": "application/json" } });
       }
       return new Response("not found", { status: 404 });
