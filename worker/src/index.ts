@@ -191,7 +191,7 @@ async function scoreCatchup(env: Env): Promise<number> {
      FROM jobs j
      LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
      WHERE s.job_hash IS NULL AND j.level != 'senior' AND j.tier IN ('A','B','C')
-     ORDER BY j.first_seen LIMIT 12`
+     ORDER BY j.first_seen LIMIT 25`
   ).all<{ repost_hash: string; title: string; city: string; country: string; board: string }>();
   if (!results?.length) return 0;
   let scored = 0;
