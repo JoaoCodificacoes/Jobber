@@ -19,6 +19,7 @@
     --tag-bg: #efede8;
     --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
     --ease-lift: cubic-bezier(0.7, 0, 0.2, 1);
+    --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { background: var(--paper); }
@@ -51,7 +52,7 @@
     50% { opacity: 0.35; }
   }
   @keyframes coverIn {
-    from { opacity: 0; transform: translateY(18px); }
+    from { opacity: 0; transform: translateY(22px) scale(0.96); }
     to { opacity: 1; transform: none; }
   }
 
@@ -61,50 +62,84 @@
     display: flex; align-items: center; justify-content: center;
     transition: transform 0.7s var(--ease-lift), opacity 0.7s var(--ease-lift);
     overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #cover::before, #cover::after, .cover-blob {
+    content: ""; position: absolute; border-radius: 50%; filter: blur(70px);
+    opacity: 0.55; will-change: transform;
   }
   #cover::before {
-    content: ""; position: absolute; inset: 0;
-    background-image: linear-gradient(var(--rule) 1px, transparent 1px),
-      linear-gradient(90deg, var(--rule) 1px, transparent 1px);
-    background-size: 48px 48px;
-    opacity: 0.45;
-    mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 30%, transparent 75%);
-    -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 30%, transparent 75%);
+    width: 46vmax; height: 46vmax; left: -12vmax; top: -14vmax;
+    background: radial-gradient(circle at 30% 30%, #b9e2cd, transparent 65%);
+    animation: blobDrift 18s ease-in-out infinite alternate;
+  }
+  #cover::after {
+    width: 40vmax; height: 40vmax; right: -10vmax; bottom: -12vmax;
+    background: radial-gradient(circle at 70% 70%, #f3d9c4, transparent 65%);
+    animation: blobDrift 22s ease-in-out infinite alternate-reverse;
+  }
+  .cover-blob {
+    width: 30vmax; height: 30vmax; left: 55%; top: 8%;
+    background: radial-gradient(circle at 50% 50%, #cfd9f2, transparent 65%);
+    animation: blobDrift 15s ease-in-out infinite alternate;
+  }
+  @keyframes blobDrift {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(6vmax, 4vmax, 0) scale(1.15); }
   }
   #cover.out { transform: translateY(-100%); opacity: 0.4; pointer-events: none; }
-  .cover-inner { position: relative; text-align: center; padding: 0 24px; max-width: 520px; }
+  .cover-inner { position: relative; text-align: center; padding: 0 24px; max-width: 420px; }
   .cover-mark {
-    font-size: clamp(64px, 14vw, 132px); letter-spacing: -0.03em; line-height: 1;
+    font-size: clamp(56px, 13vw, 118px); font-weight: 700;
+    letter-spacing: -0.045em; line-height: 1;
     display: inline-block;
   }
-  .cover-mark span { display: inline-block; animation: coverIn 0.7s var(--ease-out) both; }
+  .cover-mark span { display: inline-block; animation: coverIn 0.8s var(--ease-spring) both; }
   .cover-mark span:nth-child(1) { animation-delay: 0.05s; }
   .cover-mark span:nth-child(2) { animation-delay: 0.12s; }
   .cover-mark span:nth-child(3) { animation-delay: 0.19s; }
   .cover-mark span:nth-child(4) { animation-delay: 0.26s; }
   .cover-mark span:nth-child(5) { animation-delay: 0.33s; }
-  .cover-mark em { font-style: italic; color: var(--accent); }
-  .cover-mark .cursor {
-    display: inline-block; width: 0.08em; height: 0.72em; background: var(--accent);
-    margin-left: 0.06em; vertical-align: baseline;
-    animation: pulse 1s ease-in-out 5;
-  }
-  .cover-tag { margin-top: 14px; animation: coverIn 0.7s var(--ease-out) 0.55s both; }
-  .cover-rule { width: 64px; height: 2px; background: var(--rule-dark); margin: 26px auto;
-    animation: coverIn 0.7s var(--ease-out) 0.65s both; }
+  .cover-mark span:nth-child(6) { animation-delay: 0.4s; }
+  #cover-cta { margin-top: 44px; animation: coverIn 0.8s var(--ease-spring) 0.55s both; }
   #cover-card {
-    animation: coverIn 0.7s var(--ease-out) 0.8s both;
-    display: flex; flex-direction: column; gap: 14px; align-items: stretch;
+    animation: coverIn 0.8s var(--ease-spring) 0.7s both;
+    margin-top: 18px; display: flex; flex-direction: column; gap: 12px; align-items: stretch;
+    background: rgba(255,255,255,0.6); backdrop-filter: blur(20px) saturate(1.4);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+    border: 1px solid rgba(255,255,255,0.7); border-radius: 28px;
+    padding: 18px; box-shadow: 0 18px 40px rgba(26,25,23,0.08);
   }
   #cover-card[hidden] { display: none; }
-  .cover-or { text-align: center; }
+  #cover .btn {
+    border-radius: 999px; border: none; font-family: inherit;
+    font-size: 15px; letter-spacing: 0; text-transform: none; font-weight: 600;
+    padding: 15px 30px; min-height: 52px; color: var(--paper);
+    background: linear-gradient(180deg, var(--accent-2), var(--accent));
+    box-shadow: 0 10px 24px rgba(29,92,63,0.35), inset 0 1px 0 rgba(255,255,255,0.25);
+    transition: transform 0.25s var(--ease-spring), box-shadow 0.25s ease, filter 0.25s ease;
+  }
+  #cover .btn:hover { transform: translateY(-2px) scale(1.02); filter: brightness(1.06);
+    box-shadow: 0 14px 32px rgba(29,92,63,0.42), inset 0 1px 0 rgba(255,255,255,0.25); }
+  #cover .btn:active { transform: scale(0.97); }
+  #cover .btn:not(.primary) {
+    background: rgba(26,25,23,0.06); color: var(--ink); box-shadow: none;
+    border: 1px solid rgba(26,25,23,0.1); font-weight: 500;
+  }
+  #cover .btn:not(.primary):hover { background: rgba(26,25,23,0.1); filter: none; box-shadow: none; }
+  .cover-or { text-align: center; color: var(--ink-3); font-size: 13px; }
   .cover-token { display: flex; gap: 8px; }
   .cover-token input {
-    flex: 1; min-width: 0; padding: 12px 14px;
-    font-family: ui-monospace, Menlo, monospace; font-size: 13px;
-    border: 1px solid var(--rule-dark); background: #fff; outline: none;
+    flex: 1; min-width: 0; padding: 12px 18px; font-size: 14px;
+    border: 1px solid rgba(26,25,23,0.12); border-radius: 999px;
+    background: rgba(255,255,255,0.8); outline: none; font-family: inherit;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
   }
-  .cover-foot { margin-top: 34px; animation: coverIn 0.7s var(--ease-out) 0.95s both; }
+  .cover-token input:focus { border-color: var(--accent);
+    box-shadow: 0 0 0 4px rgba(29,92,63,0.12); }
+  #cover .micro { font-family: inherit; font-size: 12.5px; letter-spacing: 0.02em;
+    text-transform: none; }
 
   /* ============ app shell ============ */
   #app { max-width: 980px; margin: 0 auto; padding: 0 24px 120px; }
@@ -330,12 +365,13 @@
 <body>
 
 <div id="cover">
+  <div class="cover-blob" aria-hidden="true"></div>
   <div class="cover-inner">
-    <div class="cover-mark" aria-hidden="true"><span>J</span><span>o</span><span>b</span><span>b</span><span>e</span><span>r</span><em class="cursor"></em></div>
-    <div class="cover-tag micro">daily briefing &middot; europe &middot; payments &amp; fintech</div>
-    <div class="cover-rule"></div>
+    <div class="cover-mark" aria-hidden="true"><span>J</span><span>o</span><span>b</span><span>b</span><span>e</span><span>r</span></div>
+    <div id="cover-cta" hidden>
+      <button class="btn primary big" id="cover-signin">Find jobs &rarr;</button>
+    </div>
     <div id="cover-card" hidden>
-      <button class="btn primary big" id="cover-signin">Sign in with Clerk</button>
       <div class="cover-or micro">or</div>
       <div class="micro" id="clerk-status" style="color:var(--warn);display:none"></div>
       <button class="btn" id="clerk-retry" style="display:none">Retry loading Clerk</button>
@@ -345,7 +381,6 @@
       </div>
       <div class="micro" id="clerk-diag" style="color:var(--ink-3)"></div>
     </div>
-    <div class="cover-foot micro">private &mdash; jobber drafts and prefills; you press submit</div>
   </div>
 </div>
 
@@ -455,7 +490,7 @@ function revealApp() {
 
 function updateCoverCard() {
   const clerkAvailable = Boolean(window.Clerk?.load) && !window.__clerkFailed;
-  q("#cover-signin").style.display = clerkAvailable ? "" : "none";
+  q("#cover-cta").hidden = !clerkAvailable;
   q(".cover-or").style.display = clerkAvailable ? "" : "none";
   if (!clerkAvailable && document.activeElement === document.body) q("#token-input").focus();
 }
