@@ -137,6 +137,13 @@
     font-family: Georgia, serif; font-size: 13.5px; min-height: 70px; background: var(--paper); }
   #panel .flags-line { color: var(--warn); font-size: 12.5px; margin-top: 10px; }
 
+  /* ---------- BYOK AI keys ---------- */
+  .aikeys input, .aikeys select {
+    font-family: ui-monospace, Menlo, monospace; font-size: 12.5px;
+    border: 1px solid var(--rule-dark); padding: 6px 8px; background: var(--paper); color: var(--ink);
+  }
+  .aikeys select { text-transform: none; }
+
   /* ---------- command bar ---------- */
   #cmdk { position: fixed; z-index: 40; inset: 0; display: none;
     background: rgba(26,25,23,0.25); align-items: flex-start; justify-content: center; padding-top: 14vh; }
@@ -205,6 +212,7 @@
     <a data-view="pipeline" class="active">Pipeline</a>
     <a data-view="matches">New matches</a>
     <a data-view="digest">Digest</a>
+    <a data-view="aikeys">AI keys</a>
     <a id="cmdk-open" style="color:var(--accent)">⌘K — command</a>
   </nav>
 
@@ -308,6 +316,7 @@ function render() {
   const main = q("#main");
   if (state.view === "pipeline") renderPipeline(main);
   else if (state.view === "matches") renderMatches(main);
+  else if (state.view === "aikeys") renderAiKeys(main);
   else main.innerHTML = `<div class="section-title"><h2>Digest</h2><div class="rule"></div></div>
     <div class="digest">${esc(state.digest ?? "")}</div>`;
 }
@@ -375,6 +384,58 @@ function renderMatches(main) {
       render();
     }));
   bindRows();
+}
+
+// ---------- BYOK AI keys (DESIGN.md §5) ----------
+async function renderAiKeys(main) {
+  let data = null;
+  try { data = await api("/ai/providers").then(r => r.json()); } catch {}
+  const providers = data?.providers ?? [];
+  main.innerHTML = `
+    <div class="section-title"><h2>AI keys — your own provider</h2><div class="rule"></div></div>
+    <div class="aikeys">
+      <p class="micro" style="margin-bottom:16px">
+        Paste your own API key once; drafts use it (billed to your provider account, a draft costs cents).
+        The key is stored encrypted and used only for your drafts. Without a key, drafts use the free built-in model.
+        Scoring always stays on the free default.${data && !data.masterKeyConfigured ? "<br><b style="color:var(--warn)">worker secret BYOK_MASTER_KEY is not set — saving keys will fail until it is.</b>" : ""}
+      </p>
+      ${providers.length ? providers.map(p => `
+        <div class="row" style="cursor:default">
+          <div class="main">
+            <div class="title">${esc(p.label)}</div>
+            <div class="meta">${p.configured ? "key saved \u2713 drafts use this provider first" : "no key"}</div>
+          </div>
+          <div class="side"><button class="btn" data-remove="${esc(p.provider)}" ${p.configured ? "" : "disabled"}>Remove</button></div>
+        </div>`).join("") : `<div class="empty">Could not load providers — check the token.</div>`}
+      <div class="btnrow" style="margin-top:22px">
+        <select id="ai-provider" class="ai-select">
+          ${providers.map(p => `<option value="${esc(p.provider)}">${esc(p.label)}</option>`).join("")}
+        </select>
+        <input id="ai-key" type="password" placeholder="paste API key" autocomplete="off" style="flex:1;min-width:200px">
+        <button class="btn primary" id="ai-save">Save key</button>
+      </div>
+      <div class="micro" id="ai-status" style="margin-top:10px"></div>
+    </div>`;
+  const status = q("#ai-status");
+  q("#ai-save").addEventListener("click", async () => {
+    const provider = q("#ai-provider").value, apiKey = q("#ai-key").value.trim();
+    if (!apiKey) { status.textContent = "paste a key first"; return; }
+    status.textContent = "saving\u2026";
+    try {
+      await api("/ai/providers", { method: "PUT",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, apiKey }) });
+      q("#ai-key").value = "";
+      status.textContent = "saved \u2713";
+      renderAiKeys(main);
+    } catch (e) { status.textContent = "save failed — check the key and that BYOK_MASTER_KEY is set"; }
+  });
+  q("#ai-key").addEventListener("keydown", e => { if (e.key === "Enter") q("#ai-save").click(); });
+  main.querySelectorAll("[data-remove]").forEach(el =>
+    el.addEventListener("click", async () => {
+      if (!confirm("remove this key?")) return;
+      await api("/ai/providers/" + el.dataset.remove, { method: "DELETE" });
+      renderAiKeys(main);
+    }));
 }
 
 function rowApp(a) {

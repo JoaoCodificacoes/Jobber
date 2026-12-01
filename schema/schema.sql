@@ -112,3 +112,14 @@ CREATE TABLE IF NOT EXISTS application_events (
   status      TEXT NOT NULL,
   at          INTEGER NOT NULL
 );
+
+-- BYOK provider keys (DESIGN.md §5): user's own AI API keys, AES-GCM encrypted
+-- with the BYOK_MASTER_KEY worker secret; never stored or logged in plaintext.
+CREATE TABLE IF NOT EXISTS ai_providers (
+  id          INTEGER PRIMARY KEY,
+  profile_id  INTEGER NOT NULL,
+  provider    TEXT NOT NULL,                      -- anthropic|mistral|openai
+  key_b64     TEXT NOT NULL,                      -- base64(iv || AES-GCM ciphertext)
+  updated_at  INTEGER NOT NULL,
+  UNIQUE (profile_id, provider)
+);

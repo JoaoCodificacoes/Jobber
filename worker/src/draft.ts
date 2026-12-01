@@ -16,6 +16,20 @@ export interface DraftContext {
   description?: string;
 }
 
+const SYSTEM_PROMPT =
+  "You tailor a CV summary for one job. Use ONLY the facts given, whatever their shape. Never invent employers, metrics, tools, or experience. If a claim would need information not in the facts, write [UNSUPPORTED] instead of inventing. Output 3-4 sentences, no preamble, no markdown.";
+
+// Shared by the free Workers AI default and BYOK providers (byok.ts).
+export function buildPrompt(
+  facts: Record<string, unknown>,
+  job: DraftContext
+): { system: string; user: string } {
+  return {
+    system: SYSTEM_PROMPT,
+    user: `Job: ${job.title} at ${job.company} (${job.location})\n${job.description ? `Job description: ${job.description.slice(0, 2500)}` : ""}\n\nFacts:\n${JSON.stringify(facts)}`,
+  };
+}
+
 // Tailored summary; the AI may use ONLY the provided facts and must mark
 // anything it cannot source with [UNSUPPORTED] (DESIGN.md §5 prompt rule).
 // Works for any person: the prompt contains whatever facts exist, nothing
@@ -25,18 +39,11 @@ export async function tailorSummary(
   facts: Record<string, unknown>,
   job: DraftContext
 ): Promise<{ summary: string; unsupported: boolean }> {
-  const allowedFacts = JSON.stringify(facts);
+  const { system, user } = buildPrompt(facts, job);
   const res = await ai.run(MODEL, {
     messages: [
-      {
-        role: "system",
-        content:
-          "You tailor a CV summary for one job. Use ONLY the facts given, whatever their shape. Never invent employers, metrics, tools, or experience. If a claim would need information not in the facts, write [UNSUPPORTED] instead of inventing. Output 3-4 sentences, no preamble, no markdown.",
-      },
-      {
-        role: "user",
-        content: `Job: ${job.title} at ${job.company} (${job.location})\n${job.description ? `Job description: ${job.description.slice(0, 2500)}` : ""}\n\nFacts:\n${allowedFacts}`,
-      },
+      { role: "system", content: system },
+      { role: "user", content: user },
     ],
   });
   const text = res.response ?? res.choices?.[0]?.message?.content ?? "";
@@ -62,6 +69,7 @@ interface Entry {
   left: string;
   right?: string;
   sub?: string;
+  subRight?: string;
   bullets?: string[];
 }
 
@@ -77,25 +85,28 @@ export function normalizeFactsToSections(facts: Record<string, unknown>): {
     }
     return out;
   }
-  // Fallback: project common shapes (education, projects, experience) if present.
+  // Fallback: project common shapes (experience, education, projects) if present.
+  const sub = (e: Record<string, unknown>) =>
+    [e.company ?? e.employer, Array.isArray(e.stack) ? e.stack.join(", ") : e.stack]
+      .filter((x) => typeof x === "string" && x)
+      .join(" | ") || undefined;
   const project = (key: string, heading: string) => {
     const arr = facts[key] as Record<string, unknown>[] | undefined;
     if (!Array.isArray(arr)) return;
     out.push({
       heading,
       entries: arr.map((e) => ({
-        left: String(e.degree ?? e.name ?? e.role ?? e.title ?? ""),
+        left: String(e.role ?? e.title ?? e.degree ?? e.name ?? ""),
         right: typeof e.dates === "string" ? e.dates : undefined,
-        sub: [e.school ?? e.company ?? e.employer, e.location]
-          .filter((x) => typeof x === "string" && x)
-          .join(" · ") || undefined,
+        sub: key === "education" ? String(e.school ?? "") || undefined : sub(e),
+        subRight: [e.location].filter((x) => typeof x === "string" && x).join("") || undefined,
         bullets: Array.isArray(e.bullets) ? e.bullets.map(String) : undefined,
       })),
     });
   };
   project("experience", "Experience");
-  project("education", "Education");
   project("projects", "Projects");
+  project("education", "Education");
   return out;
 }
 
@@ -103,7 +114,7 @@ function renderSkills(facts: Record<string, unknown>): string {
   const skills = facts.skills as Record<string, string[]> | string[] | undefined;
   if (!skills) return "";
   if (Array.isArray(skills)) {
-    return `<p>${esc(skills.join(", "))}</p>`;
+    return `<p><strong>Languages:</strong> ${esc(skills.join(", "))}</p>`;
   }
   return Object.entries(skills)
     .filter(([, v]) => Array.isArray(v))
@@ -117,7 +128,8 @@ function renderSkills(facts: Record<string, unknown>): string {
 export function renderCvHtml(
   facts: Record<string, unknown> & { name?: string; contact?: Record<string, string> },
   job: DraftContext,
-  summary: string
+  summary: string,
+  opts?: { provider?: string }
 ): string {
   const name = String(facts.name ?? "CV");
   const contact = facts.contact ?? {};
@@ -125,24 +137,24 @@ export function renderCvHtml(
     .filter(Boolean)
     .map((c) => {
       const v = String(c);
-      const href = v.includes("@")
-        ? "mailto:" + v
-        : v.startsWith("http")
-          ? v
-          : "https://" + v;
-      return `<a href="${esc(href)}">${esc(v)}</a>`;
+      if (v.includes("@")) return `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
+      if (v.startsWith("http")) return `<a href="${esc(v)}">${esc(v.replace(/^https?:\/\/(www\.)?/, ""))}</a>`;
+      return esc(v);
     })
-    .join(" &middot; ");
+    .join(` <span class="sep">|</span> `);
 
   const sections = normalizeFactsToSections(facts)
     .filter((s) => s.entries.length > 0)
     .map((s) => {
       const entries = s.entries
         .map(
-          (e) => `<div class="entry"><div class="row"><strong>${esc(e.left)}</strong>${e.right ? `<span>${esc(e.right)}</span>` : ""}</div>${e.sub ? `<div class="sub">${esc(e.sub)}</div>` : ""}${e.bullets?.length ? `<ul>${e.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}</div>`
+          (e) => `<div class="subheading">
+<div class="row"><span class="hd-title">${esc(e.left)}</span><span class="hd-right">${esc(e.right ?? "")}</span></div>
+${e.sub || e.subRight ? `<div class="row hd-sub"><span>${esc(e.sub ?? "")}</span><span>${esc(e.subRight ?? "")}</span></div>` : ""}
+</div>${e.bullets?.length ? `<ul class="items">${e.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}`
         )
         .join("");
-      return `<h2>${esc(s.heading)}</h2>${entries}`;
+      return `<section><h2>${esc(s.heading)}</h2>${entries}</section>`;
     })
     .join("");
 
@@ -151,29 +163,46 @@ export function renderCvHtml(
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${esc(name)} - CV</title>
 <style>
-@page { size: A4; margin: 14mm 16mm; }
-body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 10.5pt; color: #111; line-height: 1.42; margin: 0; }
-h1 { font-size: 19pt; margin: 0 0 2pt; letter-spacing: 0.5pt; text-transform: uppercase; }
-.contact { font-size: 9pt; margin-bottom: 10pt; }
-.contact a { color: #111; text-decoration: none; }
-h2 { font-size: 11.5pt; text-transform: uppercase; letter-spacing: 1pt; border-bottom: 1.2pt solid #111; padding-bottom: 2pt; margin: 12pt 0 6pt; }
+/* Port of the user's LaTeX CV (article + titlesec + enumitem, Jake's-resume
+   layout): letter paper, 0.5in margins, Latin Modern-ish serif, small-caps
+   section headings with a full-width rule, two-line subheadings, itemize
+   bullets. */
+@page { size: letter; margin: 0.5in; }
+* { box-sizing: border-box; }
+body {
+  font-family: "Latin Modern Roman", "CMU Serif", "Computer Modern", Georgia, "Times New Roman", serif;
+  font-size: 10.5pt;
+  color: #000;
+  line-height: 1.35;
+  margin: 0;
+  text-align: left;
+}
+h1 { font-size: 22pt; font-weight: 700; font-variant: small-caps; letter-spacing: 0.5pt; text-align: center; margin: 0 0 4pt; }
+.contact { text-align: center; font-size: 9pt; margin: 0 0 8pt; }
+.contact a { color: #000; text-decoration: none; }
+.contact .sep { margin: 0 4pt; }
+h2 {
+  font-size: 13pt; font-weight: 700; font-variant: small-caps;
+  letter-spacing: 1pt; margin: 10pt 0 4pt;
+  border-bottom: 0.9pt solid #000; padding-bottom: 2pt;
+}
 p { margin: 3pt 0; }
-.entry { margin-bottom: 7pt; page-break-inside: avoid; }
-.row { display: flex; justify-content: space-between; gap: 12pt; }
-.sub { color: #444; font-style: italic; font-size: 9.5pt; }
-ul { margin: 3pt 0 0 0; padding-left: 14pt; }
-li { margin: 1.5pt 0; }
-.targeted { font-size: 8.5pt; color: #666; margin-top: 14pt; border-top: 0.5pt solid #ccc; padding-top: 4pt; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 12pt; width: 100%; }
+.subheading { margin: 2pt 0 3pt; page-break-inside: avoid; }
+.hd-title { font-weight: 700; font-size: 10.5pt; }
+.hd-right { font-size: 10.5pt; white-space: nowrap; }
+.hd-sub { font-style: italic; font-size: 9.5pt; color: #111; margin-top: 1pt; }
+ul.items { margin: 0 0 3pt 0; padding-left: 18pt; }
+li { margin: 1.5pt 0; font-size: 10pt; }
+section { page-break-inside: auto; }
+.draft-note { font-size: 8pt; color: #666; margin-top: 12pt; border-top: 0.5pt solid #999; padding-top: 3pt; }
 </style></head>
 <body>
 <h1>${esc(name)}</h1>
 ${contactLine ? `<div class="contact">${contactLine}</div>` : ""}
-
-<h2>Summary</h2>
-<p>${esc(summary)}</p>
+<section><h2>Summary</h2><p>${esc(summary)}</p></section>
 ${sections}
-${skills ? `<h2>Technical Skills</h2>${skills}` : ""}
-
-<p class="targeted">Tailored for: ${esc(job.title)} &mdash; ${esc(job.company)}. DRAFT: review every line before sending.</p>
+${skills ? `<section><h2>Technical Skills</h2>${skills}</section>` : ""}
+<p class="draft-note">Draft tailored for: ${esc(job.title)} &mdash; ${esc(job.company)}.${opts?.provider ? ` Written with ${esc(opts.provider)}.` : ""} DRAFT: review every line before sending.</p>
 </body></html>`;
 }

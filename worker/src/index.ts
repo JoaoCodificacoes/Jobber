@@ -14,6 +14,16 @@ import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
 import { loadFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
+import {
+  PROVIDERS,
+  decryptApiKey,
+  deleteProvider,
+  encryptApiKey,
+  isProviderId,
+  loadProviders,
+  saveProvider,
+  tailorSummaryByok,
+} from "./byok.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
 
 async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob; company: string }[]): Promise<{ scored: number; errors: string[] }> {
@@ -273,16 +283,33 @@ export default {
       if (!facts) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
       const ai = env.AI as unknown as Parameters<typeof tailorSummary>[0];
       const location = `${job.city ?? ""} ${job.country ?? ""}`.trim() || "Europe";
-      const { summary, unsupported } = await tailorSummary(ai, facts, {
-        company: job.company,
-        title: job.title,
-        location,
-      });
-      const html = renderCvHtml(facts, { company: job.company, title: job.title, location }, summary);
+      const draftCtx = { company: job.company, title: job.title, location };
+      // BYOK first (DESIGN.md §5): the user's own provider key, then fall back
+      // to the free Workers AI default on any failure.
+      let summary = "";
+      let unsupported = false;
+      let providerUsed = "workers-ai (free default)";
+      let byokError: string | null = null;
+      const byokRow = env.BYOK_MASTER_KEY
+        ? (await loadProviders(env.DB, 1))[0]
+        : undefined;
+      if (byokRow) {
+        try {
+          const apiKey = await decryptApiKey(env.BYOK_MASTER_KEY!, byokRow.key_b64);
+          ({ summary, unsupported } = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx));
+          providerUsed = PROVIDERS[byokRow.provider].label;
+        } catch (err) {
+          byokError = String(err instanceof Error ? err.message : err).slice(0, 120);
+        }
+      }
+      if (!summary) {
+        ({ summary, unsupported } = await tailorSummary(ai, facts, draftCtx));
+      }
+      const html = renderCvHtml(facts, draftCtx, summary, { provider: providerUsed });
       await env.DB.prepare(
         "INSERT INTO drafts (profile_id, job_hash, status, html, created_at) VALUES (1, ?, 'drafted', ?, ?)"
       ).bind(jobHash, html, Math.floor(Date.now() / 1000)).run();
-      await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title}${unsupported ? " (HAS [UNSUPPORTED] MARKS - facts missing)" : ""}` });
+      await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title} via ${providerUsed}${byokError ? ` (BYOK failed: ${byokError}; fell back)` : ""}${unsupported ? " (HAS [UNSUPPORTED] MARKS - facts missing)" : ""}` });
       if (wantPdf) {
         const browser = await (puppeteer as unknown as {
           launch(binding: unknown): Promise<{
@@ -303,6 +330,47 @@ export default {
       }
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
     }
+    // ---- BYOK AI providers (DESIGN.md §5; auth-gated, keys stored encrypted) ----
+    if (url.pathname === "/ai/providers" || url.pathname.startsWith("/ai/providers/")) {
+      const auth = await authorize(request, env, url.searchParams.get("token"));
+      if (!auth.ok) return new Response("not found", { status: 404 });
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+      if (request.method === "GET" && url.pathname === "/ai/providers") {
+        const rows = await loadProviders(env.DB, 1);
+        return json({
+          masterKeyConfigured: Boolean(env.BYOK_MASTER_KEY),
+          providers: Object.entries(PROVIDERS).map(([id, p]) => ({
+            provider: id,
+            label: p.label,
+            configured: rows.some((r) => r.provider === id),
+          })),
+        });
+      }
+
+      const delMatch = url.pathname.match(/^\/ai\/providers\/([a-z]+)$/);
+      if (request.method === "DELETE" && delMatch) {
+        if (!isProviderId(delMatch[1])) return json({ error: "unknown provider" }, 400);
+        await deleteProvider(env.DB, 1, delMatch[1]);
+        await recordRun(env.DB, "ai-settings", { notes: `removed ${delMatch[1]} key` });
+        return json({ ok: true });
+      }
+
+      if (request.method === "PUT" && url.pathname === "/ai/providers") {
+        const body = (await request.json().catch(() => ({}))) as { provider?: string; apiKey?: string };
+        if (!isProviderId(body.provider)) return json({ error: "unknown provider" }, 400);
+        if (!body.apiKey || body.apiKey.trim().length < 8) return json({ error: "apiKey required" }, 400);
+        if (!env.BYOK_MASTER_KEY) return json({ error: "BYOK_MASTER_KEY secret not set on worker" }, 503);
+        const keyB64 = await encryptApiKey(env.BYOK_MASTER_KEY, body.apiKey.trim());
+        await saveProvider(env.DB, 1, body.provider, keyB64);
+        await recordRun(env.DB, "ai-settings", { notes: `stored ${body.provider} key (encrypted)` });
+        return json({ ok: true });
+      }
+
+      return json({ error: "unsupported" }, 405);
+    }
+
     // ---- Clerk admin (config fix + e2e test; token-gated, sk stays server-side) ----
     if (url.pathname.startsWith("/admin/clerk")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));

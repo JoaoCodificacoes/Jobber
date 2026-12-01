@@ -1,0 +1,197 @@
+// BYOK: the user's own AI provider API key (DESIGN.md §5).
+// No consumer-subscription OAuth (Claude.ai/ChatGPT device flows are
+// first-party only); the legitimate paid path is each user's own API key
+// against the provider's official API.
+//
+// Keys are stored per-profile in D1, AES-GCM encrypted with the
+// BYOK_MASTER_KEY worker secret (never plaintext, never logged or echoed).
+// Decrypted only in memory at call time, used only for that user's drafts;
+// scoring always stays on the free Workers AI default.
+
+import { buildPrompt, type DraftContext } from "./draft.js";
+
+export type ProviderId = "anthropic" | "mistral" | "openai";
+
+export const PROVIDERS: Record<ProviderId, { label: string; model: string }> = {
+  anthropic: { label: "Anthropic (Claude)", model: "claude-sonnet-4-5" },
+  mistral: { label: "Mistral", model: "mistral-small-latest" },
+  openai: { label: "OpenAI", model: "gpt-4o-mini" },
+};
+
+export function isProviderId(v: unknown): v is ProviderId {
+  return v === "anthropic" || v === "mistral" || v === "openai";
+}
+
+// ---- AES-GCM at-rest encryption (WebCrypto, Workers-native) ---------------
+
+function bytesToB64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function b64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function masterKey(secret: string): Promise<CryptoKey> {
+  // Derive a stable AES-256 key from the secret (any length) via SHA-256.
+  const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+export async function encryptApiKey(secret: string, apiKey: string): Promise<string> {
+  const key = await masterKey(secret);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(
+    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(apiKey))
+  );
+  const out = new Uint8Array(iv.length + ct.length);
+  out.set(iv, 0);
+  out.set(ct, iv.length);
+  return bytesToB64(out);
+}
+
+export async function decryptApiKey(secret: string, stored: string): Promise<string> {
+  const key = await masterKey(secret);
+  const bytes = b64ToBytes(stored);
+  const iv = bytes.slice(0, 12);
+  const ct = bytes.slice(12);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+  return new TextDecoder().decode(plain);
+}
+
+// ---- D1 persistence --------------------------------------------------------
+
+export interface ProviderRow {
+  provider: ProviderId;
+  key_b64: string;
+}
+
+export async function loadProviders(db: D1Database, profileId: number): Promise<ProviderRow[]> {
+  const { results } = await db
+    .prepare("SELECT provider, key_b64 FROM ai_providers WHERE profile_id = ?")
+    .bind(profileId)
+    .all<{ provider: string; key_b64: string }>();
+  return (results ?? [])
+    .filter((r) => isProviderId(r.provider))
+    .map((r) => ({ provider: r.provider as ProviderId, key_b64: r.key_b64 }));
+}
+
+export async function saveProvider(
+  db: D1Database,
+  profileId: number,
+  provider: ProviderId,
+  keyB64: string
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO ai_providers (profile_id, provider, key_b64, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(profile_id, provider) DO UPDATE SET key_b64 = excluded.key_b64, updated_at = excluded.updated_at`
+    )
+    .bind(profileId, provider, keyB64, Math.floor(Date.now() / 1000))
+    .run();
+}
+
+export async function deleteProvider(
+  db: D1Database,
+  profileId: number,
+  provider: ProviderId
+): Promise<void> {
+  await db
+    .prepare("DELETE FROM ai_providers WHERE profile_id = ? AND provider = ?")
+    .bind(profileId, provider)
+    .run();
+}
+
+// ---- Provider calls ---------------------------------------------------------
+
+interface AnthropicResponse {
+  content?: { text?: string }[];
+}
+
+interface ChatCompletionsResponse {
+  choices?: { message?: { content?: string } }[];
+}
+
+async function callAnthropic(apiKey: string, system: string, user: string): Promise<string> {
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: PROVIDERS.anthropic.model,
+      max_tokens: 400,
+      system,
+      messages: [{ role: "user", content: user }],
+    }),
+  });
+  if (!res.ok) throw new Error(`anthropic: HTTP ${res.status} ${(await res.text()).slice(0, 120)}`);
+  const json = (await res.json()) as AnthropicResponse;
+  return (json.content ?? []).map((c) => c.text ?? "").join("").trim();
+}
+
+async function callOpenAiCompatible(
+  endpoint: string,
+  apiKey: string,
+  model: string,
+  system: string,
+  user: string
+): Promise<string> {
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 400,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error(`provider: HTTP ${res.status} ${(await res.text()).slice(0, 120)}`);
+  const json = (await res.json()) as ChatCompletionsResponse;
+  return (json.choices?.[0]?.message?.content ?? "").trim();
+}
+
+// Tailored summary via the user's own key; throws on any failure so the
+// caller can fall back to the free default (DESIGN.md §5).
+export async function tailorSummaryByok(
+  provider: ProviderId,
+  apiKey: string,
+  facts: Record<string, unknown>,
+  job: DraftContext
+): Promise<{ summary: string; unsupported: boolean }> {
+  const { system, user } = buildPrompt(facts, job);
+  const text =
+    provider === "anthropic"
+      ? await callAnthropic(apiKey, system, user)
+      : provider === "mistral"
+        ? await callOpenAiCompatible(
+            "https://api.mistral.ai/v1/chat/completions",
+            apiKey,
+            PROVIDERS.mistral.model,
+            system,
+            user
+          )
+        : await callOpenAiCompatible(
+            "https://api.openai.com/v1/chat/completions",
+            apiKey,
+            PROVIDERS.openai.model,
+            system,
+            user
+          );
+  const summary = text.trim().replace(/^["']|["']$/g, "");
+  if (!summary) throw new Error("empty response");
+  return { summary, unsupported: summary.includes("[UNSUPPORTED]") };
+}
