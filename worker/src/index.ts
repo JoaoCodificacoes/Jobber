@@ -1,5 +1,6 @@
 import { fetchAmazon } from "./fetchers/amazon.js";
 import { fetchAshby } from "./fetchers/ashby.js";
+import { fetchGoogle } from "./fetchers/google.js";
 import { fetchGreenhouse, fetchGreenhouseJobDescription } from "./fetchers/greenhouse.js";
 import { fetchLever } from "./fetchers/lever.js";
 import { fetchMicrosoft } from "./fetchers/microsoft.js";
@@ -79,6 +80,7 @@ type Fetcher = (opts: {
 const FETCHERS: Record<string, Fetcher> = {
   amazon: fetchAmazon as unknown as Fetcher,
   ashby: fetchAshby as Fetcher,
+  google: fetchGoogle as unknown as Fetcher,
   microsoft: fetchMicrosoft as unknown as Fetcher,
   netflix: fetchNetflix as unknown as Fetcher,
   workday: fetchWorkday as unknown as Fetcher,

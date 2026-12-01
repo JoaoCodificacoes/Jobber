@@ -883,20 +883,20 @@
     {
       "name": "Google",
       "active": true,
-      "board_type": "json-api",
-      "notes": "prefilled searches; browser.py in scraper"
+      "board_type": "google",
+      "notes": "SSR results pages: 10 EU cities x 2 pages; titles via aria-label, locations via place-icon span"
     },
     {
       "name": "Meta",
       "active": true,
-      "board_type": "json-api",
-      "notes": "browser.py in scraper"
+      "board_type": "needs-browser",
+      "notes": "metacareers GraphQL requires browser-side tokens"
     },
     {
       "name": "Apple",
       "active": true,
-      "board_type": "json-api",
-      "notes": "browser.py in scraper"
+      "board_type": "needs-browser",
+      "notes": "search API soft-blocks datacenter (200 with empty results); page is client-rendered"
     },
     {
       "name": "Netflix",
