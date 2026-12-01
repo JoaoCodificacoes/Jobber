@@ -74,28 +74,26 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
     return page.evaluate(async (reqInfo: { url: string; headers?: Record<string, string>; sawJobsXhr?: boolean; seenApi?: string[] }) => {
       const jobs: { externalId: string; title: string; locationText: string; url: string }[] = [];
       let total = Infinity;
-      for (let skip = 0; skip < 500 && jobs.length < total; skip += 100) {
-        const target = reqInfo.url.replace(/(%24skip|\$skip)=[0-9]+/, `skip=${skip}`).replace(/skip=[0-9]+/, `skip=${skip}`);
+      for (let start = 0; start < 1200 && jobs.length < total; start += 100) {
+        const target = reqInfo.url.replace(/start=[0-9]+/, `start=${start}`);
         const r = await fetch(target, {
           headers: { accept: "application/json", ...(reqInfo.headers ?? {}) },
         });
         if (!r.ok) throw new Error(`pcsx in-page HTTP ${r.status} for ${target.slice(0, 200)}`);
         const body: any = await r.json();
-        total = body.totalJobs ?? 0;
-        for (const p of body.jobPostings ?? []) {
+        const data = body.data ?? body;
+        const positions = data.positions ?? [];
+        total = data.count ?? data.total ?? body.totalJobs ?? positions.length;
+        for (const p of positions) {
+          const loc = p.locationsText ?? p.location ?? (p.locations ?? []).map((l: any) => l.name ?? l).filter(Boolean).join(", ") ?? "";
           jobs.push({
-            externalId: String(p.id ?? p.jobId ?? ""),
-            title: (p.title ?? "").trim(),
-            locationText: (p.locations ?? []).map((l: any) => l.name).filter(Boolean).join(", "),
-            url: p.jobPostingUrl ?? "",
+            externalId: String(p.id ?? p.displayJobId ?? ""),
+            title: (p.name ?? p.title ?? "").trim(),
+            locationText: String(loc).trim(),
+            url: p.canonicalPositionUrl ?? "",
           });
         }
-        if ((body.jobPostings ?? []).length === 0) break;
-      }
-      if (jobs.length === 0) {
-        const r2 = await fetch(reqInfo.url, { headers: { accept: "application/json", ...(reqInfo.headers ?? {}) } });
-        const t2 = await r2.text();
-        throw new Error(`pcsx 0 jobs; url=${reqInfo.url.slice(0, 250)}; body=${t2.slice(0, 200)}`);
+        if (positions.length === 0) break;
       }
       return jobs;
     }, { ...apiReq, headers: reqHeaders, sawJobsXhr, seenApi });
