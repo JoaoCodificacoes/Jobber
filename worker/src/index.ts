@@ -480,6 +480,20 @@ export default {
       return json({ error: "unsupported" }, 405);
     }
 
+    // ---- Browser-scrape relay (queue consumer self-fetches this so the
+    // browser session runs in a fetch context; token-gated) ----
+    if (url.pathname === "/admin/browser-scrape" && request.method === "POST") {
+      const auth = await authorize(request, env, url.searchParams.get("token"));
+      if (!auth.ok) return new Response("not found", { status: 404 });
+      const companyId = Number(url.searchParams.get("companyId"));
+      if (!Number.isFinite(companyId) || companyId <= 0) {
+        return new Response("bad companyId", { status: 400 });
+      }
+      const note = await processCompany(env, companyId, true);
+      return new Response(JSON.stringify({ ok: true, note }),
+        { headers: { "content-type": "application/json" } });
+    }
+
     // ---- Clerk admin (config fix + e2e test; token-gated, sk stays server-side) ----
     if (url.pathname.startsWith("/admin/clerk")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
@@ -497,15 +511,6 @@ export default {
         });
       const workerUrl = "https://jobber-pipeline.joao-david-ferreira14.workers.dev";
 
-      if (url.pathname === "/admin/browser-scrape" && request.method === "POST") {
-        const companyId = Number(url.searchParams.get("companyId"));
-        if (!Number.isFinite(companyId) || companyId <= 0) {
-          return new Response("bad companyId", { status: 400 });
-        }
-        const note = await processCompany(env, companyId, true);
-        return new Response(JSON.stringify({ ok: true, note }),
-          { headers: { "content-type": "application/json" } });
-      }
       if (url.pathname === "/admin/clerk" && request.method === "GET") {
         const r = await bapi("/instance");
         const j = (await r.json()) as Record<string, unknown>;
