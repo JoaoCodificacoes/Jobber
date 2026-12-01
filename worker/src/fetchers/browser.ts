@@ -40,30 +40,37 @@ async function withPage<T>(env: { BROWSER?: unknown }, fn: (page: Page) => Promi
 // ---- Microsoft: in-page pcsx call -------------------------------------------
 export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<RawJob[]> {
   const env = { BROWSER: opts.browser };
+  // In-page fetch from careers.microsoft.com is CORS-blocked, so instead we
+  // navigate the real Chrome straight to the pcsx JSON endpoint: the browser
+  // passes Microsoft's WAF (executes any JS challenge) and then receives the
+  // raw JSON body. One page of 100 per run; in-page fetches are free of
+  // Worker subrequest cost.
   return withPage(env, async (page) => {
-    await page.goto("https://careers.microsoft.com/v2/global/en/search.html", NAV);
-    await page.waitForSelector("body", WAIT);
-    return page.evaluate(async () => {
-      const jobs: { externalId: string; title: string; locationText: string; url: string }[] = [];
-      let total = Infinity;
-      for (let skip = 0; skip < 400 && jobs.length < total; skip += 100) {
-        const u = `https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&domain=careers.microsoft.com&%24top=100&%24skip=${skip}`;
-        const r = await fetch(u, { headers: { accept: "application/json" } });
-        if (!r.ok) throw new Error(`pcsx in-page HTTP ${r.status}`);
-        const body: any = await r.json();
-        total = body.totalJobs ?? 0;
-        for (const p of body.jobPostings ?? []) {
-          jobs.push({
-            externalId: String(p.id ?? p.jobId ?? ""),
-            title: (p.title ?? "").trim(),
-            locationText: (p.locations ?? []).map((l: any) => l.name).filter(Boolean).join(", "),
-            url: p.jobPostingUrl ?? "",
-          });
-        }
-        if ((body.jobPostings ?? []).length === 0) break;
+    const jobs: RawJob[] = [];
+    let total = Infinity;
+    for (let skip = 0; skip < 400 && jobs.length < total; skip += 100) {
+      const u = `https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&domain=careers.microsoft.com&%24top=100&%24skip=${skip}`;
+      await page.goto(u, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await page.waitForSelector("body", { timeout: 20000 });
+      const text: string = await page.evaluate(async () => {
+        const doc: any = (globalThis as any).document;
+        return doc.body?.innerText ?? doc.body?.textContent ?? "";
+      });
+      const jsonStart = text.indexOf("{");
+      if (jsonStart === -1) throw new Error("pcsx page: no JSON in body");
+      const body: any = JSON.parse(text.slice(jsonStart));
+      total = body.totalJobs ?? 0;
+      for (const p of body.jobPostings ?? []) {
+        jobs.push({
+          externalId: String(p.id ?? p.jobId ?? ""),
+          title: (p.title ?? "").trim(),
+          locationText: (p.locations ?? []).map((l: any) => l.name).filter(Boolean).join(", "),
+          url: p.jobPostingUrl ?? "",
+        });
       }
-      return jobs;
-    });
+      if ((body.jobPostings ?? []).length === 0) break;
+    }
+    return jobs;
   });
 }
 
