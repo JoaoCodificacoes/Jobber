@@ -128,15 +128,13 @@
     0%, 100% { box-shadow: 0 10px 24px rgba(29,92,63,0.35), 0 0 0 0 rgba(29,92,63,0.35), inset 0 1px 0 rgba(255,255,255,0.25); }
     50% { box-shadow: 0 12px 28px rgba(29,92,63,0.42), 0 0 0 14px rgba(29,92,63,0), inset 0 1px 0 rgba(255,255,255,0.25); }
   }
-  .cta-arrow { display: inline-block; margin-left: 2px; position: relative;
-    transition: transform 0.35s var(--ease-spring); }
-  #cover-cta .btn.primary:hover .cta-arrow { transform: translateX(7px); }
-  #cover-cta .btn.primary .cta-arrow::after {
-    content: "\u2192"; position: absolute; left: 0; top: 0; opacity: 0;
-    transform: translateX(-14px);
-    transition: transform 0.35s var(--ease-spring), opacity 0.25s ease;
-  }
-  #cover-cta .btn.primary:hover .cta-arrow::after { opacity: 1; transform: translateX(-14px); }
+  .cta-arrows { display: inline-block; position: relative; width: 1.1em; height: 1em;
+    margin-left: 6px; overflow: hidden; vertical-align: -0.1em; }
+  .cta-arrows i { position: absolute; left: 0; top: 0; font-style: normal; line-height: 1;
+    transition: transform 0.4s var(--ease-spring), opacity 0.3s ease; }
+  .cta-arrows i:nth-child(2) { transform: translateX(-110%); opacity: 0; }
+  #cover-cta .btn.primary:hover .cta-arrows i:nth-child(1) { transform: translateX(110%); opacity: 0; }
+  #cover-cta .btn.primary:hover .cta-arrows i:nth-child(2) { transform: none; opacity: 1; }
   #cover .btn:not(.primary) {
     background: rgba(26,25,23,0.06); color: var(--ink); box-shadow: none;
     border: 1px solid rgba(26,25,23,0.1); font-weight: 500;
@@ -374,7 +372,7 @@
   <div class="cover-inner">
     <div class="cover-mark" aria-hidden="true"><span>J</span><span>o</span><span>b</span><span>b</span><span>e</span><span>r</span></div>
     <div id="cover-cta" hidden>
-      <button class="btn primary big" id="cover-signin">Find jobs <span class="cta-arrow" aria-hidden="true">&rarr;</span></button>
+      <button class="btn primary big" id="cover-signin">Find jobs<span class="cta-arrows" aria-hidden="true"><i>&rarr;</i><i>&rarr;</i></span></button>
     </div>
   </div>
 </div>
