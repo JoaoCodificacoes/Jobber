@@ -62,7 +62,11 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
     if (pcsxUrls.length === 0) {
       const info: string = await page.evaluate(async () => {
         const doc: any = (globalThis as any).document;
-        return `${(globalThis as any).location?.href}\nbody: ${(doc.body?.innerText ?? "").slice(0, 200)}`;
+        const hrefs: string[] = [...doc.querySelectorAll("a[href]")]
+          .map((a: any) => a.getAttribute("href"))
+          .filter((h: string) => h && /job/i.test(h))
+          .slice(0, 10);
+        return `${(globalThis as any).location?.href}\njob-ish hrefs: ${hrefs.join(" | ")}\nbody: ${(doc.body?.innerText ?? "").replace(/\n+/g, " / ").slice(0, 400)}`;
       });
       throw new Error(`microsoft: no pcsx XHR; other api urls: ${apiUrls.slice(0, 6).join(" | ").slice(0, 300)}; ${info.slice(0, 200)}`);
     }
