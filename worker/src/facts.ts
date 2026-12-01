@@ -12,7 +12,7 @@ export interface CvFacts {
   [key: string]: unknown;
 }
 
-export async function loadFacts(db: D1Database, profileId: number): Promise<CvFacts | null> {
+export async function loadFacts(db: D1Database, profileId: number): Promise<Record<string, unknown> | null> {
   const row = await db
     .prepare("SELECT facts_json FROM facts WHERE profile_id = ?")
     .bind(profileId)

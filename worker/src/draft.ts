@@ -18,24 +18,20 @@ export interface DraftContext {
 
 // Tailored summary; the AI may use ONLY the provided facts and must mark
 // anything it cannot source with [UNSUPPORTED] (DESIGN.md §5 prompt rule).
+// Works for any person: the prompt contains whatever facts exist, nothing
+// is hardcoded about any individual.
 export async function tailorSummary(
   ai: AiLike,
-  facts: CvFacts,
+  facts: Record<string, unknown>,
   job: DraftContext
 ): Promise<{ summary: string; unsupported: boolean }> {
-  const allowedFacts = JSON.stringify({
-    summary_signal: facts.summary_signal,
-    skills: facts.skills,
-    projects: facts.projects,
-    education: facts.education,
-    level: facts.level,
-  });
+  const allowedFacts = JSON.stringify(facts);
   const res = await ai.run(MODEL, {
     messages: [
       {
         role: "system",
         content:
-          "You tailor a CV summary for one job. Use ONLY the facts given. Never invent employers, metrics, tools, or experience. If a claim would need information not in the facts, write [UNSUPPORTED] instead of inventing. Output 3-4 sentences, no preamble, no markdown.",
+          "You tailor a CV summary for one job. Use ONLY the facts given, whatever their shape. Never invent employers, metrics, tools, or experience. If a claim would need information not in the facts, write [UNSUPPORTED] instead of inventing. Output 3-4 sentences, no preamble, no markdown.",
       },
       {
         role: "user",
@@ -49,46 +45,111 @@ export async function tailorSummary(
 }
 
 function esc(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-// Single-column, ATS-parseable, print-CSS (DESIGN.md §6). Chromium renders
-// this to PDF on demand later; no storage of PDFs.
-export function renderCvHtml(facts: CvFacts, job: DraftContext, summary: string): string {
-  const contact = [
-    facts.contact.email,
-    facts.contact.phone,
-    facts.contact.linkedin,
-    facts.contact.github,
-    facts.contact.portfolio,
-  ]
-    .filter(Boolean)
-    .map((c) => `<a href="${esc(c.includes("@") ? "mailto:" + c : c.startsWith("http") ? c : "https://" + c)}">${esc(c)}</a>`)
-    .join(" &middot; ");
+// ---- Generic CV rendering -------------------------------------------------
+// The renderer knows nothing about any person. It renders whatever the facts
+// object contains:
+//   name, contact{} -> header
+//   summary_signal  -> optional baseline line (AI summary replaces it)
+//   sections: [ { heading, entries: [ { left, right, sub, bullets[] } ] } ]
+//   skills:  { Group: [..] } or [..] -> skills section (any groups)
+// Any CV shape can be projected into this: the extractor owns the mapping.
+// ---------------------------------------------------------------------------
 
-  const skills = Object.entries(facts.skills)
+interface Entry {
+  left: string;
+  right?: string;
+  sub?: string;
+  bullets?: string[];
+}
+
+export function normalizeFactsToSections(facts: Record<string, unknown>): {
+  heading: string;
+  entries: Entry[];
+}[] {
+  const out: { heading: string; entries: Entry[] }[] = [];
+  const explicit = facts.sections as { heading: string; entries: Entry[] }[] | undefined;
+  if (Array.isArray(explicit)) {
+    for (const s of explicit) {
+      if (s && Array.isArray(s.entries)) out.push({ heading: String(s.heading), entries: s.entries });
+    }
+    return out;
+  }
+  // Fallback: project common shapes (education, projects, experience) if present.
+  const project = (key: string, heading: string) => {
+    const arr = facts[key] as Record<string, unknown>[] | undefined;
+    if (!Array.isArray(arr)) return;
+    out.push({
+      heading,
+      entries: arr.map((e) => ({
+        left: String(e.degree ?? e.name ?? e.role ?? e.title ?? ""),
+        right: typeof e.dates === "string" ? e.dates : undefined,
+        sub: [e.school ?? e.company ?? e.employer, e.location]
+          .filter((x) => typeof x === "string" && x)
+          .join(" · ") || undefined,
+        bullets: Array.isArray(e.bullets) ? e.bullets.map(String) : undefined,
+      })),
+    });
+  };
+  project("experience", "Experience");
+  project("education", "Education");
+  project("projects", "Projects");
+  return out;
+}
+
+function renderSkills(facts: Record<string, unknown>): string {
+  const skills = facts.skills as Record<string, string[]> | string[] | undefined;
+  if (!skills) return "";
+  if (Array.isArray(skills)) {
+    return `<p>${esc(skills.join(", "))}</p>`;
+  }
+  return Object.entries(skills)
+    .filter(([, v]) => Array.isArray(v))
     .map(
       ([group, items]) =>
-        `<p><strong>${esc(group.replace(/_/g, " "))}:</strong> ${esc(items.join(", "))}</p>`
+        `<p><strong>${esc(group.replace(/_/g, " "))}:</strong> ${esc((items as string[]).join(", "))}</p>`
     )
+    .join("");
+}
+
+export function renderCvHtml(
+  facts: Record<string, unknown> & { name?: string; contact?: Record<string, string> },
+  job: DraftContext,
+  summary: string
+): string {
+  const name = String(facts.name ?? "CV");
+  const contact = facts.contact ?? {};
+  const contactLine = Object.values(contact)
+    .filter(Boolean)
+    .map((c) => {
+      const v = String(c);
+      const href = v.includes("@")
+        ? "mailto:" + v
+        : v.startsWith("http")
+          ? v
+          : "https://" + v;
+      return `<a href="${esc(href)}">${esc(v)}</a>`;
+    })
+    .join(" &middot; ");
+
+  const sections = normalizeFactsToSections(facts)
+    .filter((s) => s.entries.length > 0)
+    .map((s) => {
+      const entries = s.entries
+        .map(
+          (e) => `<div class="entry"><div class="row"><strong>${esc(e.left)}</strong>${e.right ? `<span>${esc(e.right)}</span>` : ""}</div>${e.sub ? `<div class="sub">${esc(e.sub)}</div>` : ""}${e.bullets?.length ? `<ul>${e.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}</div>`
+        )
+        .join("");
+      return `<h2>${esc(s.heading)}</h2>${entries}`;
+    })
     .join("");
 
-  const education = facts.education
-    .map(
-      (e) => `<div class="entry"><div class="row"><strong>${esc(e.degree)}</strong><span>${esc(e.dates)}</span></div><div class="row sub">${esc(e.school)}${e.location ? " &middot; " + esc(e.location) : ""}</div></div>`
-    )
-    .join("");
-
-  const projects = facts.projects
-    .map(
-      (p) => `<div class="entry"><div class="row"><strong>${esc(p.name)}</strong><span>${esc(p.stack.join(", "))}</span></div><ul>${p.bullets
-        .map((b) => `<li>${esc(b)}</li>`)
-        .join("")}</ul></div>`
-    )
-    .join("");
+  const skills = renderSkills(facts);
 
   return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>${esc(facts.name)} - CV</title>
+<html lang="en"><head><meta charset="utf-8"><title>${esc(name)} - CV</title>
 <style>
 @page { size: A4; margin: 14mm 16mm; }
 body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 10.5pt; color: #111; line-height: 1.42; margin: 0; }
@@ -105,20 +166,13 @@ li { margin: 1.5pt 0; }
 .targeted { font-size: 8.5pt; color: #666; margin-top: 14pt; border-top: 0.5pt solid #ccc; padding-top: 4pt; }
 </style></head>
 <body>
-<h1>${esc(facts.name)}</h1>
-<div class="contact">${contact} &middot; ${esc(facts.location.city)}</div>
+<h1>${esc(name)}</h1>
+${contactLine ? `<div class="contact">${contactLine}</div>` : ""}
 
 <h2>Summary</h2>
 <p>${esc(summary)}</p>
-
-<h2>Education</h2>
-${education}
-
-<h2>Projects</h2>
-${projects}
-
-<h2>Technical Skills</h2>
-${skills}
+${sections}
+${skills ? `<h2>Technical Skills</h2>${skills}` : ""}
 
 <p class="targeted">Tailored for: ${esc(job.title)} &mdash; ${esc(job.company)}. DRAFT: review every line before sending.</p>
 </body></html>`;
