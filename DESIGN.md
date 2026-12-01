@@ -279,7 +279,10 @@ profiles.id`; every query scoped `profile_id = :current`. User identity is `user
 tracks daily AI spend (Neurons estimated per call) and returns 429 with reset time.
 
 Secrets: `CLOUDFLARE_API_TOKEN` (GitHub repo secret, for Actions deploy), Clerk keys via
-`wrangler secret put`. Never in code, chat, or PRs.
+`wrangler secret put`. `BYOK_MASTER_KEY` (worker secret, any random string) is the
+AES-GCM master key for stored BYOK provider keys (§5) — run `wrangler secret put
+BYOK_MASTER_KEY` and apply `schema.sql`'s `ai_providers` table before first use.
+Never in code, chat, or PRs.
 
 ## 8. Verification & failure handling
 
