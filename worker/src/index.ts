@@ -219,6 +219,9 @@ export default {
 
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/" || url.pathname === "/index.html") {
+      return env.ASSETS.fetch(request);
+    }
     if (url.pathname.startsWith("/draft/")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) {
@@ -267,6 +270,105 @@ export default {
       }
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
     }
+    // ---- Application tracker API (auth-gated) ----
+    if (url.pathname === "/applications" || url.pathname.startsWith("/applications/")) {
+      const auth = await authorize(request, env, url.searchParams.get("token"));
+      if (!auth.ok) return new Response("not found", { status: 404 });
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+      const now = Math.floor(Date.now() / 1000);
+
+      if (request.method === "GET" && url.pathname === "/applications") {
+        const { results } = await env.DB.prepare(
+          `SELECT a.id, a.job_hash, a.status, a.notes, a.applied_at, a.updated_at,
+                  j.title, c.name AS company, j.tier, j.city, j.country, j.url,
+                  s.fit, s.quality
+           FROM applications a
+           JOIN jobs j ON j.repost_hash = a.job_hash
+           JOIN companies c ON c.board_type || ':' || c.slug = j.board
+           LEFT JOIN scores s ON s.job_hash = a.job_hash AND s.profile_id = 1
+           WHERE a.profile_id = 1
+           ORDER BY CASE a.status
+             WHEN 'interviewing' THEN 0 WHEN 'applied' THEN 1 WHEN 'drafted' THEN 2
+             WHEN 'interested' THEN 3 WHEN 'offer' THEN 4
+             WHEN 'rejected' THEN 5 WHEN 'withdrawn' THEN 6 END, a.updated_at DESC`
+        ).all<Record<string, unknown>>();
+        return json({ applications: results ?? [] });
+      }
+
+      const idMatch = url.pathname.match(/^\/applications\/(\d+)$/);
+      if (idMatch) {
+        const id = Number(idMatch[1]);
+        if (request.method === "PATCH") {
+          const body = (await request.json().catch(() => ({}))) as { status?: string; notes?: string };
+          const valid = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
+          if (body.status && !valid.includes(body.status)) {
+            return json({ error: "invalid status" }, );
+          }
+          await env.DB.prepare(
+            `UPDATE applications SET status = COALESCE(?, status), notes = COALESCE(?, notes),
+             applied_at = CASE WHEN ? = 'applied' AND applied_at IS NULL THEN ? ELSE applied_at END,
+             updated_at = ? WHERE id = ? AND profile_id = 1`
+          ).bind(body.status ?? null, body.notes ?? null, body.status ?? "", now, now, id).run();
+          if (body.status) {
+            await env.DB.prepare(
+              "INSERT INTO application_events (application_id, status, at) VALUES (?, ?, ?)"
+            ).bind(id, body.status, now).run();
+          }
+          await recordRun(env.DB, "application", { notes: `app ${id} -> ${body.status ?? "notes"}` });
+          return json({ ok: true });
+        }
+        return json({ error: "unsupported" });
+      }
+
+      if (request.method === "POST" && url.pathname === "/applications") {
+        const body = (await request.json().catch(() => ({}))) as { job_hash?: string; status?: string; notes?: string };
+        if (!body.job_hash) return json({ error: "job_hash required" });
+        const valid = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
+        const status = body.status && valid.includes(body.status) ? body.status : "interested";
+        await env.DB.prepare(
+          `INSERT INTO applications (profile_id, job_hash, status, notes, applied_at, updated_at)
+           VALUES (1, ?, ?, ?, ?, ?)
+           ON CONFLICT(profile_id, job_hash) DO UPDATE SET
+             status = excluded.status, notes = COALESCE(excluded.notes, applications.notes),
+             updated_at = excluded.updated_at`
+        ).bind(body.job_hash, status, body.notes ?? null, status === "applied" ? now : null, now).run();
+        const row = await env.DB.prepare(
+          "SELECT id FROM applications WHERE profile_id = 1 AND job_hash = ?"
+        ).bind(body.job_hash).first<{ id: number }>();
+        await env.DB.prepare(
+          "INSERT INTO application_events (application_id, status, at) VALUES (?, ?, ?)"
+        ).bind(row!.id, status, now).run();
+        await recordRun(env.DB, "application", { notes: `tracked ${body.job_hash.slice(0, 12)} -> ${status}` });
+        return json({ ok: true, id: row!.id });
+      }
+      return json({ error: "unsupported" });
+    }
+
+    // ---- Jobs list API for the UI (auth-gated, scored-first) ----
+    if (url.pathname === "/jobs") {
+      const auth = await authorize(request, env, url.searchParams.get("token"));
+      if (!auth.ok) return new Response("not found", { status: 404 });
+      const tier = url.searchParams.get("tier");
+      const level = url.searchParams.get("level");
+      const { results } = await env.DB.prepare(
+        `SELECT j.repost_hash, j.title, j.tier, j.level, j.city, j.country, j.url, j.first_seen,
+                c.name AS company, s.fit, s.quality, s.quality_flags,
+                a.id AS application_id, a.status AS application_status
+         FROM jobs j
+         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
+         LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
+         WHERE j.first_seen > ? ${tier ? "AND j.tier = ?" : ""} ${level === "junior" ? "AND j.level != 'senior'" : ""}
+         ORDER BY s.fit DESC NULLS LAST, j.first_seen DESC
+         LIMIT 300`
+      ).bind(...(tier ? [Math.floor(Date.now() / 1000) - 30 * 86400, tier] : [Math.floor(Date.now() / 1000) - 30 * 86400]))
+       .all<Record<string, unknown>>();
+      return new Response(JSON.stringify({ jobs: results ?? [] }), {
+        headers: { "content-type": "application/json" },
+      });
+    }
+
     if (url.pathname === "/digest") {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) {

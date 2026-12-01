@@ -92,3 +92,22 @@ CREATE TABLE IF NOT EXISTS digests (
   since      INTEGER NOT NULL,
   markdown   TEXT NOT NULL
 );
+
+-- Application tracker: the pipeline's ground truth (DESIGN.md step 6).
+-- One row per (profile, job); the user always presses Submit.
+CREATE TABLE IF NOT EXISTS applications (
+  id          INTEGER PRIMARY KEY,
+  profile_id  INTEGER NOT NULL,
+  job_hash    TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'interested',  -- interested|drafted|applied|interviewing|offer|rejected|withdrawn
+  notes       TEXT,
+  applied_at  INTEGER,
+  updated_at  INTEGER NOT NULL,
+  UNIQUE (profile_id, job_hash)
+);
+CREATE TABLE IF NOT EXISTS application_events (
+  id          INTEGER PRIMARY KEY,
+  application_id INTEGER NOT NULL REFERENCES applications(id),
+  status      TEXT NOT NULL,
+  at          INTEGER NOT NULL
+);

@@ -24,6 +24,7 @@ export interface Env {
   DB: D1Database;
   AI: Ai;
   BROWSER: import("@cloudflare/puppeteer").Browser;
+  ASSETS: { fetch(request: Request): Promise<Response> };
   DIGEST_TOKEN?: string;
   SCRAPINGANT_API_KEY?: string; // residential proxy for Greenhouse boards (datacenter-egress blocked)
   SCRAPER_API_KEY?: string;      // alternative: ScraperAPI
