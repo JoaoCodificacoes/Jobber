@@ -104,44 +104,26 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
 export async function fetchAppleWeb(opts: { browser?: unknown }): Promise<RawJob[]> {
   const env = { BROWSER: opts.browser };
   return withPage(env, async (page) => {
-    await page.goto("https://jobs.apple.com/en-us/search", NAV);
-    await page.waitForSelector("body", WAIT);
-    return page.evaluate(async () => {
-      const jobs: { externalId: string; title: string; locationText: string; url: string }[] = [];
-      let total = Infinity;
-      for (let p = 1; p <= 20 && jobs.length < total; p++) {
-        const body = { query: "", filters: {}, page: p, locale: "en-us", sort: "newest" };
-        const r = await fetch("/api/v1/search", {
-          method: "POST",
-          headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify(body),
-        });
-        if (!r.ok) throw new Error(`apple in-page HTTP ${r.status}`);
-        const j: any = await r.json();
-        const res = j.res ?? {};
-        total = res.totalRecords ?? 0;
-        for (const s of res.searchResults ?? []) {
-          const posting = s.postings?.[0] ?? s;
-          jobs.push({
-            externalId: String(posting.postingId ?? s.id ?? ""),
-            title: (posting.postingName ?? s.postingName ?? "").trim(),
-            locationText: (s.jobSummary?.locationsText ?? posting.locationsText ?? (s.jobLocations ?? []).map((l: any) => l.label).join(", ") ?? "").trim(),
-            url: `https://jobs.apple.com/en-us/posting/${posting.postingId ?? ""}`.replace(/\/$/, ""),
-          });
+    // Apple's search API serves an empty 200 even to a real (headless)
+    // Chrome, so scrape the rendered results page instead. Results are
+    // client-rendered; give each city a few seconds to paint before
+    // extracting detail links from the DOM.
+    const cities = ["Lisbon", "London", "Dublin", "Cork", "Munich", "Berlin", "Paris", "Amsterdam", "Barcelona", "Madrid", "Zurich", "Stockholm"];
+    const jobs: RawJob[] = [];
+    const seen = new Set<string>();
+    for (const city of cities) {
+      await page.goto(`https://jobs.apple.com/en-us/search/result?location=${encodeURIComponent(city)}`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await new Promise((r) => setTimeout(r, 8000));
+      const pageJobs: RawJob[] = await page.evaluate(domExtractor("/detail/"));
+      for (const j of pageJobs) {
+        if (!seen.has(j.externalId)) {
+          seen.add(j.externalId);
+          if (!j.locationText) j.locationText = city;
+          jobs.push(j);
         }
-        if ((res.searchResults ?? []).length === 0) break;
       }
-      if (jobs.length === 0) {
-        const r2 = await fetch("/api/v1/search", {
-          method: "POST",
-          headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ query: "software", filters: {}, page: 1, locale: "en-us", sort: "newest" }),
-        });
-        const t2 = await r2.text();
-        throw new Error(`apple 0 jobs; probe HTTP ${r2.status}; body=${t2.slice(0, 200)}`);
-      }
-      return jobs;
-    });
+    }
+    return jobs;
   });
 }
 
