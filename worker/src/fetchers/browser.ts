@@ -53,23 +53,33 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
     // Capture the jobs XHR the careers SPA itself makes and replay that exact
     // URL: Eightfold 403s plain fetches but answers the site's own request.
     const apiReq: { url: string } = { url: "https://apply.careers.microsoft.com/api/apply/v2/jobs?num=10&start=0" };
+    const seenApi: string[] = [];
+    const reqHeaders: Record<string, string> = {};
+    let sawJobsXhr = false;
     await page.setRequestInterception(true);
     page.on("request", (r: Request) => {
-      if (r.url().includes("/api/apply/v2/jobs")) apiReq.url = r.url();
+      if (r.url().includes("/api/")) {
+        seenApi.push(r.url());
+        if (r.url().includes("/api/apply/v2/jobs")) {
+          sawJobsXhr = true;
+          apiReq.url = r.url();
+          Object.assign(reqHeaders, r.headers());
+        }
+      }
       void r.continue();
     });
     await page.goto("https://apply.careers.microsoft.com/careers", { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForSelector("body", { timeout: 20000 });
     await new Promise((r) => setTimeout(r, 12000));
-    return page.evaluate(async (reqInfo: { url: string }) => {
+    return page.evaluate(async (reqInfo: { url: string; headers?: Record<string, string>; sawJobsXhr?: boolean; seenApi?: string[] }) => {
       const jobs: { externalId: string; title: string; locationText: string; url: string }[] = [];
       let total = Infinity;
       for (let start = 0; start < 500 && jobs.length < total; start += 100) {
         const target = start === 0 ? reqInfo.url : reqInfo.url.replace(/start=[0-9]+/, `start=${start}`).replace(/num=[0-9]+/, "num=100");
         const r = await fetch(target, {
-          headers: { accept: "application/json" },
+          headers: { accept: "application/json", ...(reqInfo.headers ?? {}) },
         });
-        if (!r.ok) throw new Error(`eightfold in-page HTTP ${r.status}`);
+        if (!r.ok) throw new Error(`eightfold in-page HTTP ${r.status} for ${target.slice(0, 150)}; xhrCaptured=${reqInfo.sawJobsXhr}; seen=${reqInfo.seenApi.slice(0, 4).join(" | ").slice(0, 250)}`);
         const body: any = await r.json();
         total = body.count ?? 0;
         for (const p of body.positions ?? []) {
@@ -83,7 +93,7 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
         if ((body.positions ?? []).length === 0) break;
       }
       return jobs;
-    }, apiReq);
+    }, { ...apiReq, headers: reqHeaders, sawJobsXhr, seenApi });
   });
 }
 
