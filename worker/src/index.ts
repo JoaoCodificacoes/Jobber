@@ -228,6 +228,38 @@ export default {
         headers: { "content-type": "text/markdown; charset=utf-8" },
       });
     }
+    if (url.pathname === "/ai-test") {
+      const token = url.searchParams.get("token") ?? "";
+      if (!env.DIGEST_TOKEN || token !== env.DIGEST_TOKEN) {
+        return new Response("not found", { status: 404 });
+      }
+      const run = env.AI.run as unknown as (
+        model: string,
+        inputs: Record<string, unknown>
+      ) => Promise<{ response?: string }>;
+      const out: Record<string, string> = {};
+      for (const model of [
+        "@cf/mistralai/mistral-small-3.1-24b-instruct",
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "@cf/openai/gpt-oss-20b",
+        "@cf/meta/llama-4-scout-17b-16e-instruct",
+      ]) {
+        try {
+          const r = await run(model, {
+            messages: [
+              { role: "system", content: "Reply with strict JSON: {\"ok\":true}" },
+              { role: "user", content: "test" },
+            ],
+          });
+          out[model] = `OK: ${(r.response ?? "").slice(0, 80)}`;
+        } catch (e) {
+          out[model] = `ERR: ${String(e instanceof Error ? e.message : e).slice(0, 120)}`;
+        }
+      }
+      return new Response(JSON.stringify(out, null, 2), {
+        headers: { "content-type": "application/json" },
+      });
+    }
     return new Response("not found", { status: 404 });
   },
 };
