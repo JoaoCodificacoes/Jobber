@@ -338,10 +338,12 @@
       <button class="btn primary big" id="cover-signin">Sign in with Clerk</button>
       <div class="cover-or micro">or</div>
       <div class="micro" id="clerk-status" style="color:var(--warn);display:none"></div>
+      <button class="btn" id="clerk-retry" style="display:none">Retry loading Clerk</button>
       <div class="cover-token">
         <input id="token-input" type="password" placeholder="digest token (fallback)" aria-label="digest token">
         <button class="btn" id="token-save">Enter</button>
       </div>
+      <div class="micro" id="clerk-diag" style="color:var(--ink-3)"></div>
     </div>
     <div class="cover-foot micro">private &mdash; jobber drafts and prefills; you press submit</div>
   </div>
@@ -381,7 +383,8 @@ let clerkLoaded = false;
 let appRevealed = false;
 </script>
 <script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
-  onerror="window.__clerkFailed=true" src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.js"></script>
+  onload="window.__clerkScriptOk=true" onerror="window.__clerkFailed=true"
+  src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.js"></script>
 <script>
 const api = (path, opts) =>
   fetch(path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN), opts)
@@ -465,6 +468,23 @@ function clerkStatus(msg) {
   if (!msg) { el.style.display = "none"; return; }
   el.style.display = "";
   el.textContent = msg;
+}
+function clerkDiag(msg) {
+  q("#clerk-diag").textContent = msg;
+}
+function retryClerk() {
+  window.__clerkFailed = false;
+  window.__clerkScriptOk = false;
+  clerkLoaded = false;
+  clerkDiag("clerk script: downloading\u2026");
+  document.querySelectorAll("script[src*=\"clerk.accounts.dev\"]").forEach(el => el.remove());
+  const s = document.createElement("script");
+  s.async = true;
+  s.setAttribute("data-clerk-publishable-key", "pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ");
+  s.onload = () => { window.__clerkScriptOk = true; };
+  s.onerror = () => { window.__clerkFailed = true; };
+  s.src = "https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.js?r=" + Date.now();
+  document.body.appendChild(s);
 }
 
 async function signOut() {
@@ -918,18 +938,24 @@ window.addEventListener("clerk:ready", () => { if (!appRevealed) showCoverCard()
     if (appRevealed) { clearInterval(timer); return; }
     if (window.Clerk?.load && !window.__clerkFailed) {
       clerkStatus("");
+      q("#clerk-retry").style.display = "none";
+      clerkDiag("clerk script: loaded \u2713  window.Clerk: ready");
       if (await clerkAuth()) { clearInterval(timer); revealApp(); return; }
       showCoverCard();
     } else if (window.__clerkFailed) {
-      clerkStatus("clerk failed to load \u2014 use the digest token below");
+      clerkStatus("clerk failed to load (script error) \u2014 retry, or use the digest token below");
+      q("#clerk-retry").style.display = "";
+      clerkDiag("script url: settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.js");
       showCoverCard();
     } else {
       if (waited >= 4000) showCoverCard();
+      clerkDiag("clerk script: " + (window.__clerkScriptOk ? "downloaded \u2713 \u2014 initializing\u2026" : "downloading\u2026"));
       if (waited >= 12000) clerkStatus("clerk still hasn\u2019t loaded \u2014 check the connection, or use the digest token below");
     }
     waited += 500;
     if (waited > 120000) clearInterval(timer);
   }, 500);
+  q("#clerk-retry").addEventListener("click", retryClerk);
 })();
 </script>
 </body>
