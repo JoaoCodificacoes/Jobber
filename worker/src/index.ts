@@ -165,7 +165,7 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
       browser: env.BROWSER,
     });
   } catch (err) {
-    throw new Error(`${company.name} (${company.board_type}:${company.slug}): ${String(err instanceof Error ? err.message : err).slice(0, 120)}`);
+    throw new Error(`${company.name} (${company.board_type}:${company.slug}): ${String(err instanceof Error ? err.message : err).slice(0, 500)}`);
   }
   const nowSec = Math.floor(Date.now() / 1000);
   const counts = { seen: 0, newCount: 0, updated: 0 };
