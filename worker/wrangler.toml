@@ -1,6 +1,6 @@
 name = "jobber"
 main = "src/index.ts"
-compatibility_date = "2026-05-03" # max supported by local Wrangler 4.86; revisit on first deploy
+compatibility_date = "2025-06-01" # Workers AI binding: ai.run(model, {messages}) breaks under 2026 compat dates (#options error); pre-change date verified working
 account_id = "fc5a8e8e2638cc3800104d7a41b0fb00"
 
 # Step 1 skeleton: cron (1 of 5 free triggers) enqueues one message per company.
