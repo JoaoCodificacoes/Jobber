@@ -13,7 +13,7 @@ jobs:
     steps:
       - name: ScrapingAnt param matrix (pcsx)
         run: |
-          TARGET="https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&%24top=10&%24skip=0"
+          TARGET="https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&domain=careers.microsoft.com&%24top=10&%24skip=0"
           run_case () {
             desc="$1"; shift
             code=$(curl -sG -o /tmp/sa.out -w "%{http_code}" "https://api.scrapingant.com/v2/general" \
