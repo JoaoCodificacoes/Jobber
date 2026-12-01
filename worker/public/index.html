@@ -441,7 +441,7 @@ let appRevealed = false;
 </script>
 <script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
   onload="window.__clerkScriptOk=true" onerror="window.__clerkFailed=true"
-  src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.js"></script>
+  src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.browser.js"></script>
 <script>
 const api = (path, opts) =>
   fetch(path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN), opts)
@@ -540,7 +540,7 @@ function retryClerk() {
   s.setAttribute("data-clerk-publishable-key", "pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ");
   s.onload = () => { window.__clerkScriptOk = true; };
   s.onerror = () => { window.__clerkFailed = true; };
-  s.src = "https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.js?r=" + Date.now();
+  s.src = "https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.browser.js?r=" + Date.now();
   document.body.appendChild(s);
 }
 
@@ -1002,7 +1002,7 @@ window.addEventListener("clerk:ready", () => { if (!appRevealed) showCoverCard()
     } else if (window.__clerkFailed) {
       clerkStatus("clerk failed to load (script error) \u2014 retry, or use the digest token below");
       q("#clerk-retry").style.display = "";
-      clerkDiag("script url: settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.js");
+      clerkDiag("script url: settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.browser.js");
       showCoverCard();
     } else {
       if (waited >= 4000) showCoverCard();
