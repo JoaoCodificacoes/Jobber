@@ -1,6 +1,6 @@
 import type { RawJob } from "../types.js";
 
-const UA = "Mozilla/5.0 (Windows NT 10.0; Win64 x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 export interface FetchOptions {
   slug: string;
@@ -8,82 +8,106 @@ export interface FetchOptions {
   proxy?: { scrapingantApiKey?: string; scraperApiKey?: string };
 }
 
-interface GHJob {
+interface EmbeddedJob {
   id: number;
   title: string;
-  location?: { name?: string } | null;
+  location?: string;
   absolute_url: string;
   offices?: { name?: string }[];
 }
 
-// boards-api.greenhouse.io blocks ALL datacenter egress (verified from
-// Cloudflare Workers, GitHub Actions/Azure, and sandbox IPs: 404 shell).
-// Greenhouse boards therefore route through a residential proxy when a key
-// is configured (ScrapingAnt browser=false = 1 credit/req, ~42 boards/day;
-// pattern proven in the user's hsn-scraper). Without a key: direct fetch,
-// expected to fail with a clear error in the runs audit.
-function proxied(target: string, proxy?: FetchOptions["proxy"]): string {
-  if (proxy?.scrapingantApiKey) {
-    // proxy_type defaults to datacenter, which Greenhouse also blocks;
-    // residential is required.
-    return `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(target)}&x-api-key=${proxy.scrapingantApiKey}&browser=true&proxy_type=residential&wait_for_selector=body`;
+// boards-api.greenhouse.io blocks ALL datacenter and proxy egress (verified:
+// Cloudflare Workers, GitHub Actions, ScrapingAnt datacenter AND residential).
+// BUT job-boards.greenhouse.io — the SSR board page — applies no IP block and
+// embeds the first page of the job list as JSON in the HTML
+// ("total":N,"total_pages":M,"data":[...]). We extract that and paginate
+// with ?page=N. Same fields as the API: id, title, location, absolute_url.
+// No proxy, no credits, one request per page.
+
+function extractEmbeddedArray(html: string, marker: string): { total: number; totalPages: number; jobs: EmbeddedJob[] } | null {
+  const markerIdx = html.indexOf(marker);
+  if (markerIdx === -1) return null;
+  const arrayStart = html.indexOf("[", markerIdx);
+  if (arrayStart === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = arrayStart; i < html.length; i++) {
+    const ch = html[i];
+    if (escaped) { escaped = false; continue; }
+    if (ch === "\\") { escaped = true; continue; }
+    if (ch === '"') { inString = !inString; continue; }
+    if (inString) continue;
+    if (ch === "[") depth++;
+    if (ch === "]") {
+      depth--;
+      if (depth === 0) {
+        try {
+          const jobs = JSON.parse(html.slice(arrayStart, i + 1)) as EmbeddedJob[];
+          const total = Number(/"total":(\d+)/.exec(html.slice(Math.max(0, markerIdx - 200), markerIdx))?.[1] ?? jobs.length);
+          const totalPages = Number(/"total_pages":(\d+)/.exec(html.slice(Math.max(0, markerIdx - 200), markerIdx))?.[1] ?? 1);
+          return { total, totalPages, jobs };
+        } catch {
+          return null;
+        }
+      }
+    }
   }
-  if (proxy?.scraperApiKey) {
-    return `http://api.scraperapi.com?api_key=${proxy.scraperApiKey}&url=${encodeURIComponent(target)}`;
-  }
-  return target;
+  return null;
 }
 
-async function ghFetch(
-  url: string,
-  proxy?: FetchOptions["proxy"]
-): Promise<{ ok: boolean; status: number; json?: unknown; detail?: string }> {
-  const res = await fetch(proxied(url, proxy), { headers: { "user-agent": UA, accept: "application/json" } });
-  const text = await res.text();
-  // ScrapingAnt returns outer 200 with the target status in Ant-page-status-code.
-  const targetStatus = res.headers.get("ant-page-status-code") ?? String(res.status);
-  try {
-    return { ok: true, status: res.status, json: JSON.parse(text) };
-  } catch {
-    return { ok: false, status: Number(targetStatus) || 502, detail: text.slice(0, 140).replace(/\s+/g, " ") };
-  }
+async function fetchBoardPage(
+  slug: string,
+  page: number,
+  mode: "board" | "embed"
+): Promise<string> {
+  const base =
+    mode === "board"
+      ? `https://job-boards.greenhouse.io/${slug}`
+      : `https://job-boards.greenhouse.io/embed/job_board?for=${slug}`;
+  const url = page === 1 ? base : `${base}${base.includes("?") ? "&" : "?"}page=${page}`;
+  const res = await fetch(url, { headers: { "user-agent": UA, accept: "text/html" } });
+  if (!res.ok) throw new Error(`greenhouse ${slug} ${mode} page ${page}: HTTP ${res.status}`);
+  return await res.text();
 }
 
-// Greenhouse board API without content: ~0.5 MB, measured 1.4 ms CPU.
-// Boards that hide the city in offices (Cloudflare, Datadog) need the
-// /offices call — config.fetchOffices (measured 3.9 ms total).
 export async function fetchGreenhouse(opts: FetchOptions): Promise<RawJob[]> {
-  const jobsRes = await ghFetch(
-    `https://boards-api.greenhouse.io/v0/boards/${opts.slug}/jobs?content=false`,
-    opts.proxy
-  );
-  if (!jobsRes.ok || !jobsRes.json) {
-    throw new Error(`greenhouse ${opts.slug}: HTTP ${jobsRes.status}${jobsRes.detail ? ` — ${jobsRes.detail}` : " (datacenter-egress blocked; needs residential proxy)"}`);
+  // Two board templates exist: the SSR page embeds job data; the older SPA
+  // template does not, but /embed/job_board?for=slug always does (verified:
+  // adyen/deliveroo on the page, cloudflare 538 / datadog 392 via embed).
+  let first = await fetchBoardPage(opts.slug, 1, "board");
+  let embedded = extractEmbeddedArray(first, '"data":');
+  if (!embedded) {
+    first = await fetchBoardPage(opts.slug, 1, "embed");
+    embedded = extractEmbeddedArray(first, '"data":');
   }
-  const json = jobsRes.json as { jobs?: GHJob[] };
-
-  let officeNames: string[] = [];
-  if (opts.config?.fetchOffices && json.jobs?.length) {
-    const officesRes = await ghFetch(
-      `https://boards-api.greenhouse.io/v0/boards/${opts.slug}/offices`,
-      opts.proxy
-    );
-    if (officesRes.ok) {
-      const officesJson = officesRes.json as { offices?: { name?: string }[] };
-      officeNames = (officesJson.offices ?? []).map((o) => o.name ?? "").filter(Boolean);
-    }
+  if (!embedded) throw new Error(`greenhouse ${opts.slug}: no embedded job data in board or embed page`);
+  const mode = first.includes("/embed/job_board") ? "embed" : "board";
+  const pages: string[] = [first];
+  const maxPages = Math.min(embedded.totalPages, 20);
+  for (let p = 2; p <= maxPages; p++) {
+    pages.push(await fetchBoardPage(opts.slug, p, mode));
   }
 
-  return (json.jobs ?? []).map((j) => {
-    let location = j.location?.name ?? "";
-    if (officeNames.length > 0 && !location.trim()) {
-      location = (j.offices ?? []).map((o) => o.name ?? "").filter(Boolean).join(", ");
+  const out: RawJob[] = [];
+  const seen = new Set<string>();
+  for (const html of pages) {
+    const data = html === first ? embedded : extractEmbeddedArray(html, '"data":');
+    if (!data) continue;
+    for (const j of data.jobs) {
+      if (seen.has(String(j.id))) continue;
+      seen.add(String(j.id));
+      let location = j.location ?? "";
+      if (opts.config?.fetchOffices && !location.trim()) {
+        location = (j.offices ?? []).map((o) => o.name ?? "").filter(Boolean).join(", ");
+      }
+      out.push({
+        externalId: String(j.id),
+        title: j.title,
+        locationText: location,
+        url: j.absolute_url,
+      });
     }
-    return {
-      externalId: String(j.id),
-      title: j.title,
-      locationText: location,
-      url: j.absolute_url,
-    };
-  });
+  }
+  return out;
 }
