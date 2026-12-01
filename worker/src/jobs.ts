@@ -25,11 +25,11 @@ export async function persistJob(
     await db
       .prepare(
         `UPDATE jobs SET last_seen = ?, url = ?, title = ?, country = ?, city = ?,
-         tier = ?, level = ?, repost_hash = ? WHERE board = ? AND job_id = ?`
+         tier = ?, level = ?, categories = ?, repost_hash = ? WHERE board = ? AND job_id = ?`
       )
       .bind(
         nowSec, job.url, job.title, job.country, job.city, job.tier, job.level,
-        job.repostHash, job.board, job.jobId
+        JSON.stringify(job.categories), job.repostHash, job.board, job.jobId
       )
       .run();
     result.seen += 1;
@@ -39,12 +39,12 @@ export async function persistJob(
     await db
       .prepare(
         `INSERT INTO jobs (board, job_id, first_seen, last_seen, repost_hash, url,
-         country, city, tier, level, title)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         country, city, tier, level, categories, title)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         job.board, job.jobId, nowSec, nowSec, job.repostHash, job.url,
-        job.country, job.city, job.tier, job.level, job.title
+        job.country, job.city, job.tier, job.level, JSON.stringify(job.categories), job.title
       )
       .run();
     result.seen += 1;

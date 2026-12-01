@@ -85,6 +85,15 @@
   .tag.status-interviewing { background: var(--rule-dark); color: var(--paper); }
   .tag.status-rejected, .tag.status-withdrawn { background: transparent; color: var(--warn); border: 1px solid var(--warn); }
   .tag.tier-a { background: var(--rule-dark); color: var(--paper); }
+  .tag.cat { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .cat-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+  .cat-chip {
+    font-family: ui-monospace, Menlo, monospace; font-size: 10.5px;
+    letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px;
+    background: transparent; color: var(--ink-2); cursor: pointer;
+  }
+  .cat-chip.active { border-color: var(--accent); color: var(--accent); }
   .flags { color: var(--warn); font-family: ui-monospace, Menlo, monospace; font-size: 10px; letter-spacing: 0.06em; }
 
   /* ---------- pipeline columns ---------- */
@@ -233,7 +242,7 @@ const STATUSES = ["interested","drafted","applied","interviewing","offer","rejec
 const STATUS_LABEL = { interested: "interested", drafted: "drafted", applied: "applied",
   interviewing: "interviewing", offer: "offer", rejected: "rejected", withdrawn: "withdrawn" };
 
-let state = { applications: [], jobs: [], view: "pipeline", focus: -1 };
+let state = { applications: [], jobs: [], view: "pipeline", focus: -1, catFilter: null };
 
 function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
 function daysAgo(ts) {
@@ -328,13 +337,24 @@ function renderPipeline(main) {
   bindRows();
 }
 
+function parseCats(raw) {
+  if (!raw) return [];
+  try { const p = JSON.parse(raw); return Array.isArray(p) ? p : []; } catch { return []; }
+}
 function renderMatches(main) {
+  const CATS = ["Engineering","Product","Data","New grad","Payments","AI","Infra","Defense","Health","Trading","Big Tech","Gaming"];
+  const active = state.catFilter ?? null;
+  const jobs = active ? state.jobs.filter(j => parseCats(j.categories).includes(active)) : state.jobs;
+  const counts = {};
+  for (const j of state.jobs) for (const c of parseCats(j.categories)) counts[c] = (counts[c] ?? 0) + 1;
+  const chips = CATS.map(c => `<button class="cat-chip ${active === c ? "active" : ""}" data-cat="${c}">${c}${counts[c] ? ` ${counts[c]}` : ""}</button>`).join("");
   const tiers = [["A","Tier A — Portugal / remote Europe"],["B","Tier B — Dublin · London · Amsterdam"],["C","Tier C — rest of Europe"]];
   main.innerHTML = `
     <div class="section-title"><h2>New matches — last 30 days, scored first</h2><div class="rule"></div></div>
+    <div class="cat-bar">${chips}</div>
     <div class="rows">${
-      state.jobs.length === 0 ? `<div class="empty">No scored matches yet — the nightly run scores new roles as they appear.</div>` :
-      state.jobs.map(j => `
+      jobs.length === 0 ? `<div class="empty">No scored matches yet — the nightly run scores new roles as they appear.</div>` :
+      jobs.map(j => `
       <div class="row" data-hash="${j.repost_hash}">
         <div class="fit ${j.fit >= 70 ? "high" : ""}">${j.fit != null ? `<b>${j.fit}</b><span style="color:var(--ink-3)">/${j.quality ?? "—"}</span>` : "—"}</div>
         <div class="main">
@@ -342,12 +362,18 @@ function renderMatches(main) {
           <div class="meta">${esc(j.company)}${j.city ? " · " + esc(j.city.split(";")[0]) : ""}${j.level === "senior" ? " · senior" : ""}</div>
         </div>
         <div class="side">
+          ${parseCats(j.categories).map(c => `<span class="tag cat">${esc(c)}</span>`).join("")}
           <span class="tag tier-${esc(j.tier ?? "").toLowerCase()}">tier ${esc(j.tier ?? "")}</span>
           ${j.application_status ? `<span class="tag status-${esc(j.application_status)}">${STATUS_LABEL[j.application_status] ?? esc(j.application_status)}</span>` : ""}
           ${j.quality_flags && j.quality_flags !== "[]" ? `<span class="flags">${esc(String(j.quality_flags).replace(/[\[\]"]/g,"").slice(0,30))}</span>` : ""}
         </div>
       </div>`).join("")}
     </div>`;
+  main.querySelectorAll(".cat-chip").forEach(el =>
+    el.addEventListener("click", () => {
+      state.catFilter = state.catFilter === el.dataset.cat ? null : el.dataset.cat;
+      render();
+    }));
   bindRows();
 }
 
