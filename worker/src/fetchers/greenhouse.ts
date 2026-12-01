@@ -35,14 +35,15 @@ function proxied(target: string, proxy?: FetchOptions["proxy"]): string {
 async function ghFetch(
   url: string,
   proxy?: FetchOptions["proxy"]
-): Promise<{ ok: boolean; status: number; json?: unknown }> {
+): Promise<{ ok: boolean; status: number; json?: unknown; detail?: string }> {
   const res = await fetch(proxied(url, proxy), { headers: { "user-agent": UA, accept: "application/json" } });
-  if (!res.ok) return { ok: false, status: res.status };
   const text = await res.text();
+  // ScrapingAnt returns outer 200 with the target status in Ant-page-status-code.
+  const targetStatus = res.headers.get("ant-page-status-code") ?? String(res.status);
   try {
     return { ok: true, status: res.status, json: JSON.parse(text) };
   } catch {
-    return { ok: false, status: 502 };
+    return { ok: false, status: Number(targetStatus) || 502, detail: text.slice(0, 140).replace(/\s+/g, " ") };
   }
 }
 
@@ -54,7 +55,9 @@ export async function fetchGreenhouse(opts: FetchOptions): Promise<RawJob[]> {
     `https://boards-api.greenhouse.io/v0/boards/${opts.slug}/jobs?content=false`,
     opts.proxy
   );
-  if (!jobsRes.ok) throw new Error(`greenhouse ${opts.slug}: HTTP ${jobsRes.status} (datacenter-egress blocked; needs residential proxy)`);
+  if (!jobsRes.ok || !jobsRes.json) {
+    throw new Error(`greenhouse ${opts.slug}: HTTP ${jobsRes.status}${jobsRes.detail ? ` — ${jobsRes.detail}` : " (datacenter-egress blocked; needs residential proxy)"}`);
+  }
   const json = jobsRes.json as { jobs?: GHJob[] };
 
   let officeNames: string[] = [];
