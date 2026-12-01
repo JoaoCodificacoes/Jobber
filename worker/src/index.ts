@@ -10,7 +10,7 @@ import { fetchWorkday } from "./fetchers/workday.js";
 import { persistJob } from "./jobs.js";
 import { normalizeRaw } from "./normalize.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
-import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, scoreJob } from "./ai.js";
+import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, MODEL, scoreJob } from "./ai.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
 import { loadFacts } from "./facts.js";
@@ -54,7 +54,7 @@ async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob
         rec.quality,
         JSON.stringify(rec.quality_flags),
         JSON.stringify(rec),
-        "llama-3.1-8b",
+        MODEL,
         Math.floor(Date.now() / 1000)
       )
       .run();
@@ -181,6 +181,41 @@ async function processCompany(env: Env, companyId: number): Promise<string> {
   return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped, ${scored} scored${errNote}`;
 }
 
+async function scoreCatchup(env: Env): Promise<number> {
+  // Jobs persisted but never scored (subrequest-capped batches, historical
+  // rows): score the oldest few on each digest run until the backlog clears.
+  const companies = await env.DB.prepare("SELECT slug, name FROM companies").all<{ slug: string; name: string }>();
+  const nameBySlug = new Map((companies.results ?? []).map((r) => [r.slug, r.name]));
+  const { results } = await env.DB.prepare(
+    `SELECT j.repost_hash, j.title, j.level, j.city, j.country, j.tier, j.url, j.board
+     FROM jobs j
+     LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
+     WHERE s.job_hash IS NULL AND j.level != 'senior' AND j.tier IN ('A','B','C')
+     ORDER BY j.first_seen LIMIT 12`
+  ).all<{ repost_hash: string; title: string; city: string; country: string; board: string }>();
+  if (!results?.length) return 0;
+  let scored = 0;
+  for (const row of results) {
+    const slug = row.board.includes(":") ? row.board.split(":")[1] : row.board;
+    const res = await scoreJob(env.AI, DEFAULT_PROFILE, {
+      title: row.title,
+      location: [row.city, row.country].filter(Boolean).join(", "),
+      description: "",
+      company: nameBySlug.get(slug) ?? slug,
+    });
+    if (!res.ok) continue;
+    const rec = res.record;
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
+       VALUES (?, 1, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(row.repost_hash, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), "workers-ai", Math.floor(Date.now() / 1000))
+      .run();
+    scored++;
+  }
+  return scored;
+}
+
 async function buildDigest(env: Env): Promise<string> {
   const last = await env.DB.prepare(
     "SELECT started_at FROM runs WHERE kind = 'digest' ORDER BY started_at DESC LIMIT 1"
@@ -253,6 +288,8 @@ export default {
           await recordRun(env.DB, "queue-batch", { companies: 1, notes: note });
           message.ack();
         } else {
+          const caughtUp = await scoreCatchup(env);
+          void caughtUp;
           const markdown = await buildDigest(env);
           await recordRun(env.DB, "queue-batch", {
             messages: 1,

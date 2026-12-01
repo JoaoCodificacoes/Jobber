@@ -3,7 +3,7 @@
 // caps scores per batch so a flood of new jobs cannot burn the daily budget.
 
 // Catalog-verified 2026-11-30 via cf ai models list; 3.1-8b no longer exists.
-const MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct";
+export const MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct";
 
 export interface ProfileConfig {
   query: string;
