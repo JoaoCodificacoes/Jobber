@@ -52,7 +52,7 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
     // subrequests.
     // Capture the jobs XHR the careers SPA itself makes and replay that exact
     // URL: Eightfold 403s plain fetches but answers the site's own request.
-    const apiReq: { url: string } = { url: "https://apply.careers.microsoft.com/api/apply/v2/jobs?num=10&start=0" };
+    const apiReq: { url: string } = { url: "https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&domain=microsoft.com&%24top=100&%24skip=0" };
     const seenApi: string[] = [];
     const reqHeaders: Record<string, string> = {};
     let sawJobsXhr = false;
@@ -60,7 +60,7 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
     page.on("request", (r: Request) => {
       if (r.url().includes("/api/")) {
         seenApi.push(r.url());
-        if (r.url().includes("/api/apply/v2/jobs")) {
+        if (r.url().includes("/api/pcsx/search")) {
           sawJobsXhr = true;
           apiReq.url = r.url();
           Object.assign(reqHeaders, r.headers());
@@ -74,23 +74,23 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
     return page.evaluate(async (reqInfo: { url: string; headers?: Record<string, string>; sawJobsXhr?: boolean; seenApi?: string[] }) => {
       const jobs: { externalId: string; title: string; locationText: string; url: string }[] = [];
       let total = Infinity;
-      for (let start = 0; start < 500 && jobs.length < total; start += 100) {
-        const target = start === 0 ? reqInfo.url : reqInfo.url.replace(/start=[0-9]+/, `start=${start}`).replace(/num=[0-9]+/, "num=100");
+      for (let skip = 0; skip < 500 && jobs.length < total; skip += 100) {
+        const target = reqInfo.url.replace(/(%24skip|\$skip)=[0-9]+/, `skip=${skip}`).replace(/skip=[0-9]+/, `skip=${skip}`);
         const r = await fetch(target, {
           headers: { accept: "application/json", ...(reqInfo.headers ?? {}) },
         });
-        if (!r.ok) throw new Error(`eightfold in-page HTTP ${r.status} for ${target.slice(0, 150)}; xhrCaptured=${reqInfo.sawJobsXhr}; seen=${(reqInfo.seenApi ?? []).slice(0, 4).join(" | ").slice(0, 250)}`);
+        if (!r.ok) throw new Error(`pcsx in-page HTTP ${r.status} for ${target.slice(0, 200)}`);
         const body: any = await r.json();
-        total = body.count ?? 0;
-        for (const p of body.positions ?? []) {
+        total = body.totalJobs ?? 0;
+        for (const p of body.jobPostings ?? []) {
           jobs.push({
-            externalId: String(p.id ?? ""),
-            title: (p.name ?? "").trim(),
-            locationText: (p.location ?? "").trim(),
-            url: p.canonicalPositionUrl ?? "",
+            externalId: String(p.id ?? p.jobId ?? ""),
+            title: (p.title ?? "").trim(),
+            locationText: (p.locations ?? []).map((l: any) => l.name).filter(Boolean).join(", "),
+            url: p.jobPostingUrl ?? "",
           });
         }
-        if ((body.positions ?? []).length === 0) break;
+        if ((body.jobPostings ?? []).length === 0) break;
       }
       return jobs;
     }, { ...apiReq, headers: reqHeaders, sawJobsXhr, seenApi });
