@@ -19,6 +19,14 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run typecheck
+      # Sync Worker secrets from repo secrets (idempotent; creates a new
+      # version if values changed). Each secret only syncs when present.
+      - name: Sync SCRAPINGANT_API_KEY secret
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SCRAPINGANT_API_KEY: ${{ secrets.SCRAPINGANT_API_KEY }}
+        if: env.SCRAPINGANT_API_KEY != ''
+        run: echo "$SCRAPINGANT_API_KEY" | npx wrangler secret put SCRAPINGANT_API_KEY
       - run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
