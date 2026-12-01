@@ -230,28 +230,6 @@ export default {
     }
     return new Response("not found", { status: 404 });
       }
-      const ai = env.AI as unknown as {
-        run(model: string, inputs: Record<string, unknown>): Promise<{ response?: string }>;
-      };
-      const out: Record<string, string> = {};
-      const probes: [string, Record<string, unknown>][] = [
-        ["@cf/mistralai/mistral-small-3.1-24b-instruct", { messages: [{ role: "user", content: "Reply with strict JSON: {\"ok\":true}" }] }],
-        ["@cf/baai/bge-small-en-v1.5", { text: ["payments engineer"] }],
-        ["@cf/meta/llama-3.2-11b-vision-instruct", { messages: [{ role: "user", content: "say ok" }] }],
-      ];
-      for (const [model, inputs] of probes) {
-        try {
-          const r = await ai.run(model, inputs);
-          out[model] = `OK: ${JSON.stringify(r).slice(0, 100)}`;
-        } catch (e) {
-          out[model] = `ERR: ${String(e instanceof Error ? e.message : e).slice(0, 140)}`;
-        }
-      }
-      out["binding-keys"] = Object.keys(env.AI ?? {}).join(",");
-      return new Response(JSON.stringify(out, null, 2), {
-        headers: { "content-type": "application/json" },
-      });
-    }
     return new Response("not found", { status: 404 });
   },
 };
