@@ -12,5 +12,8 @@
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "wrangler": "^4.86.0"
+  },
+  "dependencies": {
+    "@cloudflare/puppeteer": "^2.0.1"
   }
 }

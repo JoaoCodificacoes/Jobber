@@ -6,6 +6,7 @@ import { persistJob } from "./jobs.js";
 import { normalizeRaw } from "./normalize.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, scoreJob } from "./ai.js";
+import puppeteer from "@cloudflare/puppeteer";
 import { loadFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
@@ -222,7 +223,9 @@ export default {
       if (!env.DIGEST_TOKEN || token !== env.DIGEST_TOKEN) {
         return new Response("not found", { status: 404 });
       }
-      const jobHash = decodeURIComponent(url.pathname.slice("/draft/".length));
+      const raw = decodeURIComponent(url.pathname.slice("/draft/".length));
+      const wantPdf = raw.endsWith(".pdf");
+      const jobHash = wantPdf ? raw.slice(0, -4) : raw;
       const job = await env.DB.prepare(
         `SELECT j.title, j.city, j.country, c.name AS company
          FROM jobs j JOIN companies c ON c.board_type || ':' || c.slug = j.board
@@ -243,6 +246,24 @@ export default {
         "INSERT INTO drafts (profile_id, job_hash, status, html, created_at) VALUES (1, ?, 'drafted', ?, ?)"
       ).bind(jobHash, html, Math.floor(Date.now() / 1000)).run();
       await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title}${unsupported ? " (HAS [UNSUPPORTED] MARKS - facts missing)" : ""}` });
+      if (wantPdf) {
+        const browser = await (puppeteer as unknown as {
+          launch(binding: unknown): Promise<{
+            newPage(): Promise<{ setContent(h: string, o?: unknown): Promise<unknown>; pdf(o?: unknown): Promise<Buffer> }>;
+            close(): Promise<void>;
+          }>;
+        }).launch(env.BROWSER);
+        try {
+          const page = await browser.newPage();
+          await page.setContent(html, { waitUntil: "domcontentloaded" });
+          const pdf = await page.pdf({ format: "A4", printBackground: true });
+          return new Response(new Uint8Array(pdf), {
+            headers: { "content-type": "application/pdf", "content-disposition": "inline" },
+          });
+        } finally {
+          await browser.close();
+        }
+      }
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
     }
     if (url.pathname === "/digest") {

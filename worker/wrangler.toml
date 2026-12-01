@@ -30,3 +30,8 @@ database_id = "1d2ff688-1d6f-4d89-ab07-0dc96a3257f6" # cf d1 create jobber — p
 # Workers AI (free tier): scoring/extraction only; drafts in a later step
 [ai]
 binding = "AI"
+
+# Browser Rendering: HTML CV drafts -> PDF on demand (free tier: 10 min/day,
+# a render is 2-5s; no PDFs are stored)
+[browser]
+binding = "BROWSER"

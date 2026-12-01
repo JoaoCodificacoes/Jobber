@@ -23,6 +23,7 @@ export interface Env {
   SCRAPE_QUEUE: Queue<ScrapeMessage>;
   DB: D1Database;
   AI: Ai;
+  BROWSER: import("@cloudflare/puppeteer").Browser;
   DIGEST_TOKEN?: string;
   SCRAPINGANT_API_KEY?: string; // residential proxy for Greenhouse boards (datacenter-egress blocked)
   SCRAPER_API_KEY?: string;      // alternative: ScraperAPI
