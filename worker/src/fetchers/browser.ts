@@ -123,6 +123,17 @@ export async function fetchAppleWeb(opts: { browser?: unknown }): Promise<RawJob
         }
       }
     }
+    if (jobs.length === 0) {
+      const info: string = await page.evaluate(async () => {
+        const doc: any = (globalThis as any).document;
+        const hrefs: string[] = [...doc.querySelectorAll("a[href]")]
+          .map((a: any) => a.getAttribute("href"))
+          .filter((h: string) => h && h.length > 1)
+          .slice(0, 25);
+        return `${hrefs.join(" | ")};;BODY ${(doc.body?.innerText ?? "").replace(/\n+/g, " / ").slice(0, 250)}`;
+      });
+      throw new Error(`apple 0 jobs; hrefs: ${info.slice(0, 450)}`);
+    }
     return jobs;
   });
 }
