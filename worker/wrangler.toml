@@ -1,4 +1,4 @@
-name = "jobber-pipeline"
+name = "jobber"
 main = "src/index.ts"
 compatibility_date = "2025-06-01"
 compatibility_flags = ["nodejs_compat"] # @cloudflare/puppeteer imports node:fs # Workers AI binding: ai.run(model, {messages}) breaks under 2026 compat dates (#options error); pre-change date verified working
@@ -6,18 +6,13 @@ account_id = "fc5a8e8e2638cc3800104d7a41b0fb00"
 
 # Step 1 skeleton: cron (1 of 5 free triggers) enqueues one message per company.
 [triggers]
-crons = ["0 4 * * *"]
+crons = ["0 0 31 2 ?"]  # never fires: placeholder to clear the legacy cron slot
 
 [[queues.producers]]
 binding = "SCRAPE_QUEUE"
 queue = "job-scrape"
 
-[[queues.consumers]]
-queue = "job-scrape"
-max_batch_size = 1 # heavyweight boards: one feed parse per invocation (10 ms CPU cap)
-max_batch_timeout = 10
-max_retries = 2
-dead_letter_queue = "job-scrape-dlq"
+# (consumer intentionally omitted on the legacy-overwrite deploy)
 
 [[d1_databases]]
 binding = "DB"
