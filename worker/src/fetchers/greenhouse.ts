@@ -111,3 +111,45 @@ export async function fetchGreenhouse(opts: FetchOptions): Promise<RawJob[]> {
   }
   return out;
 }
+
+// Per-job description: the SSR job page embeds the full posting as JSON
+// ("content":"<p>…</p>"), unblocked like the board pages. Fetched only for
+// new jobs that pass filters (DESIGN.md: descriptions cost a request each;
+// Greenhouse boards get a 20/job cap to stay inside the 50-subrequest limit).
+export async function fetchGreenhouseJobDescription(
+  slug: string,
+  jobId: string
+): Promise<string | undefined> {
+  const res = await fetch(`https://job-boards.greenhouse.io/${slug}/jobs/${jobId}`, {
+    headers: { "user-agent": UA, accept: "text/html" },
+  });
+  if (!res.ok) return undefined;
+  const html = await res.text();
+  const marker = '"content":"';
+  const idx = html.indexOf(marker);
+  if (idx === -1) return undefined;
+  const start = idx + marker.length;
+  let i = start;
+  let escaped = false;
+  while (i < html.length) {
+    const ch = html[i];
+    if (escaped) { escaped = false; i++; continue; }
+    if (ch === "\\") { escaped = true; i++; continue; }
+    if (ch === '"') break;
+    i++;
+  }
+  try {
+    const htmlContent = JSON.parse('"' + html.slice(start, i) + '"') as string;
+    const text = htmlContent
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/\s+/g, " ")
+      .trim();
+    return text.slice(0, 5000) || undefined;
+  } catch {
+    return undefined;
+  }
+}

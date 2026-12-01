@@ -1,5 +1,5 @@
 import { fetchAshby } from "./fetchers/ashby.js";
-import { fetchGreenhouse } from "./fetchers/greenhouse.js";
+import { fetchGreenhouse, fetchGreenhouseJobDescription } from "./fetchers/greenhouse.js";
 import { fetchLever } from "./fetchers/lever.js";
 import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { persistJob } from "./jobs.js";
