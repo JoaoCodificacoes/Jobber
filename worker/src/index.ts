@@ -228,10 +228,7 @@ export default {
         headers: { "content-type": "text/markdown; charset=utf-8" },
       });
     }
-    if (url.pathname === "/ai-test") {
-      const token = url.searchParams.get("token") ?? "";
-      if (!env.DIGEST_TOKEN || token !== env.DIGEST_TOKEN) {
-        return new Response("not found", { status: 404 });
+    return new Response("not found", { status: 404 });
       }
       const ai = env.AI as unknown as {
         run(model: string, inputs: Record<string, unknown>): Promise<{ response?: string }>;
