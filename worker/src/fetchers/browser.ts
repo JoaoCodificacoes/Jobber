@@ -52,13 +52,13 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
     await page.setRequestInterception(true);
     page.on("request", (r: Request) => {
       if (r.url().includes("pcsx")) pcsxUrls.push(r.url());
-      if (/api|search|graphql|jobs/i.test(r.url()) && r.url().includes("microsoft")) apiUrls.push(r.url());
+      if (/api|search|graphql|jobs|pcsx/i.test(r.url())) apiUrls.push(r.url());
       void r.continue();
     });
-    await page.goto("https://careers.microsoft.com/v2/global/en/search.html", { waitUntil: "domcontentloaded", timeout: 30000 });
+    await page.goto("https://careers.microsoft.com/professionals/search", { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForSelector("body", { timeout: 20000 });
     // give the page a few seconds to fire its search XHR
-    await new Promise((r) => setTimeout(r, 8000));
+    await new Promise((r) => setTimeout(r, 15000));
     if (pcsxUrls.length === 0) {
       const info: string = await page.evaluate(async () => {
         const doc: any = (globalThis as any).document;
