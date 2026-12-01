@@ -1,0 +1,55 @@
+name: Big-tech egress probe
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/bigtech-egress-probe.yml"
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Microsoft pcsx
+        run: |
+          for skip in 0; do
+            code=$(curl -s -o /tmp/msft.json -w "%{http_code}" "https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&%24top=10&%24skip=$skip" -H "accept: application/json")
+            echo "pcsx skip=$skip -> HTTP $code"
+            head -c 400 /tmp/msft.json; echo
+            sleep 5
+          done
+          code=$(curl -s -o /tmp/msft2.json -w "%{http_code}" "https://careers.microsoft.com/professionals/api/search?locale=en-us&%24top=10")
+          echo "professionals api -> HTTP $code"; head -c 200 /tmp/msft2.json; echo
+      - name: Workday nvidia
+        run: |
+          for site in NVIDIAExternalJobSite NVIDIAExternalCareerSite; do
+            code=$(curl -s -o /tmp/wd.json -w "%{http_code}" -X POST \
+              "https://nvidia.wd1.myworkdayjobs.com/wday/cxs/nvidia/$site/jobs" \
+              -H "content-type: application/json" -H "accept: application/json" \
+              -d '{"appliedFacets":{},"limit":10,"offset":0,"searchText":""}')
+            echo "nvidia/$site -> HTTP $code"
+            head -c 400 /tmp/wd.json; echo
+            sleep 5
+          done
+      - name: Workday crowdstrike
+        run: |
+          for site in CrowdStrikeCareersSite CrowdStrikeCareers; do
+            code=$(curl -s -o /tmp/cs.json -w "%{http_code}" -X POST \
+              "https://crowdstrike.wd3.myworkdayjobs.com/wday/cxs/crowdstrike/$site/jobs" \
+              -H "content-type: application/json" -H "accept: application/json" \
+              -d '{"appliedFacets":{},"limit":10,"offset":0,"searchText":""}')
+            echo "crowdstrike/$site -> HTTP $code"
+            head -c 400 /tmp/cs.json; echo
+            sleep 5
+          done
+      - name: Apple search
+        run: |
+          code=$(curl -s -o /tmp/apple.json -w "%{http_code}" -X POST "https://jobs.apple.com/api/v1/search" \
+            -H "content-type: application/json" \
+            -d '{"query":"software","filters":{},"page":1,"locale":"en-us","sort":"newest"}')
+          echo "apple -> HTTP $code"; head -c 300 /tmp/apple.json; echo
+      - name: Netflix / JetBrains
+        run: |
+          for u in "https://explore.jobs.netflix.net/api/v1/jobs" "https://explore.jobs.netflix.net/api/v2/jobs" "https://jobs-by.netlify.app/netflix/jobs" "https://www.jetbrains.com/careers/api/jobs" "https://www.jetbrains.com/api/bytecareers/jobs.json" "https://www.jetbrains.com/careers/jobs/json"; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "$u" -H "accept: application/json")
+            echo "$u -> HTTP $code"
+          done
