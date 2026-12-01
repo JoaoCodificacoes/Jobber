@@ -46,6 +46,10 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
   // raw JSON body. One page of 100 per run; in-page fetches are free of
   // Worker subrequest cost.
   return withPage(env, async (page) => {
+    // warm up: load the careers page first so Microsoft's WAF sets its
+    // cookies in this browser context before we navigate to the JSON API
+    await page.goto("https://careers.microsoft.com/v2/global/en/search.html", { waitUntil: "domcontentloaded", timeout: 30000 });
+    await page.waitForSelector("body", { timeout: 20000 });
     const jobs: RawJob[] = [];
     let total = Infinity;
     for (let skip = 0; skip < 400 && jobs.length < total; skip += 100) {
@@ -57,7 +61,7 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
         return doc.body?.innerText ?? doc.body?.textContent ?? "";
       });
       const jsonStart = text.indexOf("{");
-      if (jsonStart === -1) throw new Error("pcsx page: no JSON in body");
+      if (jsonStart === -1) throw new Error(`pcsx page: no JSON in body; got: ${text.slice(0, 120)}`);
       const body: any = JSON.parse(text.slice(jsonStart));
       total = body.totalJobs ?? 0;
       for (const p of body.jobPostings ?? []) {
