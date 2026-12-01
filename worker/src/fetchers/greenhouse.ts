@@ -26,7 +26,7 @@ function proxied(target: string, proxy?: FetchOptions["proxy"]): string {
   if (proxy?.scrapingantApiKey) {
     // proxy_type defaults to datacenter, which Greenhouse also blocks;
     // residential is required.
-    return `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(target)}&x-api-key=${proxy.scrapingantApiKey}&browser=false&proxy_type=residential`;
+    return `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(target)}&x-api-key=${proxy.scrapingantApiKey}&browser=true&proxy_type=residential&wait_for_selector=body`;
   }
   if (proxy?.scraperApiKey) {
     return `http://api.scraperapi.com?api_key=${proxy.scraperApiKey}&url=${encodeURIComponent(target)}`;
