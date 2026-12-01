@@ -52,8 +52,15 @@ const SYSTEM = `You score job fit AND opportunity quality for a job seeker. Retu
 - quality_flags from: ["pay-below-floor","below-market-pay","recent-layoffs","acquired","frozen-board","weak-growth"]
 - Use only information present in the job data; mark unknowns as "unknown"`;
 
+interface AiLike {
+  // Method-style call: the binding's run needs its receiver intact
+  // (a detached `const r = ai.run; r(...)` throws "Cannot set properties
+  // of undefined (setting '#options')" — documented pitfall).
+  run(model: string, inputs: Record<string, unknown>): Promise<{ response?: string }>;
+}
+
 export async function scoreJob(
-  ai: Ai,
+  ai: AiLike,
   profile: ProfileConfig,
   job: { title: string; location: string; description?: string; company: string }
 ): Promise<{ ok: true; record: ScoreRecord } | { ok: false; error: string }> {
@@ -71,11 +78,7 @@ Job:
 ${job.description ? `- description:\n${job.description}` : "- description: (not available; judge from title and location only)"}`;
 
   try {
-    const run = ai.run as unknown as (
-      model: string,
-      inputs: Record<string, unknown>
-    ) => Promise<{ response?: string }>;
-    const res = await run(MODEL, {
+    const res = await ai.run(MODEL, {
       messages: [
         { role: "system", content: SYSTEM },
         { role: "user", content: user },

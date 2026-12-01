@@ -233,11 +233,9 @@ export default {
       if (!env.DIGEST_TOKEN || token !== env.DIGEST_TOKEN) {
         return new Response("not found", { status: 404 });
       }
-      const run = env.AI.run as unknown as (
-        model: string,
-        inputs: Record<string, unknown>,
-        options?: unknown
-      ) => Promise<{ response?: string }>;
+      const ai = env.AI as unknown as {
+        run(model: string, inputs: Record<string, unknown>): Promise<{ response?: string }>;
+      };
       const out: Record<string, string> = {};
       const probes: [string, Record<string, unknown>][] = [
         ["@cf/mistralai/mistral-small-3.1-24b-instruct", { messages: [{ role: "user", content: "Reply with strict JSON: {\"ok\":true}" }] }],
@@ -246,7 +244,7 @@ export default {
       ];
       for (const [model, inputs] of probes) {
         try {
-          const r = await run(model, inputs, {});
+          const r = await ai.run(model, inputs);
           out[model] = `OK: ${JSON.stringify(r).slice(0, 100)}`;
         } catch (e) {
           out[model] = `ERR: ${String(e instanceof Error ? e.message : e).slice(0, 140)}`;
