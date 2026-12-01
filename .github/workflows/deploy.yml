@@ -19,6 +19,13 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run typecheck
+      - name: Remove legacy worker (frees queue consumer and cron slot)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler delete jobber --force || echo "legacy worker already gone"
+      - run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       # Sync Worker secrets from repo secrets (idempotent; creates a new
       # version if values changed). Each secret only syncs when present.
       - name: Sync SCRAPINGANT_API_KEY secret
@@ -39,10 +46,3 @@ jobs:
           BYOK_MASTER_KEY: ${{ secrets.BYOK_MASTER_KEY }}
         if: env.BYOK_MASTER_KEY != ''
         run: echo "$BYOK_MASTER_KEY" | npx wrangler secret put BYOK_MASTER_KEY
-      - name: Remove legacy worker (frees queue consumer and cron slot)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npx wrangler delete jobber --force || echo "legacy worker already gone"
-      - run: npx wrangler deploy
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
