@@ -108,12 +108,12 @@ export async function fetchAppleWeb(opts: { browser?: unknown }): Promise<RawJob
     // Chrome, so scrape the rendered results page instead. Results are
     // client-rendered; give each city a few seconds to paint before
     // extracting detail links from the DOM.
-    const cities = ["Lisbon", "London", "Dublin", "Munich", "Berlin", "Paris", "Amsterdam", "Barcelona", "Madrid", "Zurich"];
+    const cities = ["Lisbon", "London", "Dublin"];
     const jobs: RawJob[] = [];
     const seen = new Set<string>();
     for (const city of cities) {
       await page.goto(`https://jobs.apple.com/en-us/search/result?location=${encodeURIComponent(city)}`, { waitUntil: "domcontentloaded", timeout: 30000 });
-      await new Promise((r) => setTimeout(r, 20000));
+      await new Promise((r) => setTimeout(r, 12000));
       const pageJobs: RawJob[] = await page.evaluate(domExtractor, "/detail/");
       for (const j of pageJobs) {
         if (!seen.has(j.externalId)) {

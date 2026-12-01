@@ -300,7 +300,7 @@
       "name": "Microsoft",
       "active": true,
       "board_type": "microsoft-web",
-      "notes": "Browser Rendering: real Chrome runs the site JS, then in-page API call (Microsoft/Apple) or rendered-DOM extraction (Meta/JetBrains)"
+      "notes": "Eightfold board at apply.careers.microsoft.com: pcsx search with domain=microsoft.com via captured SPA XHR, in-page fetch in Browser Rendering"
     },
     {
       "name": "CrowdStrike",
@@ -890,13 +890,13 @@
       "name": "Meta",
       "active": true,
       "board_type": "meta-web",
-      "notes": "Browser Rendering: real Chrome runs the site JS, then in-page API call (Microsoft/Apple) or rendered-DOM extraction (Meta/JetBrains)"
+      "notes": "metacareers.com rendered-DOM extraction in Browser Rendering"
     },
     {
       "name": "Apple",
       "active": true,
       "board_type": "apple-web",
-      "notes": "Browser Rendering: real Chrome runs the site JS, then in-page API call (Microsoft/Apple) or rendered-DOM extraction (Meta/JetBrains)"
+      "notes": "API + SPA refuse headless Chrome (empty 200, skeleton render); apple-web best-effort 3 EU cities, verified dark as of Dec 1 2026"
     },
     {
       "name": "Netflix",
