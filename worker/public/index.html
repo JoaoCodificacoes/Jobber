@@ -337,6 +337,7 @@
     <div id="cover-card" hidden>
       <button class="btn primary big" id="cover-signin">Sign in with Clerk</button>
       <div class="cover-or micro">or</div>
+      <div class="micro" id="clerk-status" style="color:var(--warn);display:none"></div>
       <div class="cover-token">
         <input id="token-input" type="password" placeholder="digest token (fallback)" aria-label="digest token">
         <button class="btn" id="token-save">Enter</button>
@@ -380,7 +381,7 @@ let clerkLoaded = false;
 let appRevealed = false;
 </script>
 <script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
-  src="https://settled-crane-6668.clerk.accounts.dev/clerk.js?v=5"></script>
+  onerror="window.__clerkFailed=true" src="https://settled-crane-6668.clerk.accounts.dev/clerk.js?v=5"></script>
 <script>
 const api = (path, opts) =>
   fetch(path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN), opts)
@@ -422,8 +423,8 @@ async function clerkAuth() {
   if (TOKEN) return true;
   if (!window.Clerk?.load) return false;
   if (!clerkLoaded) {
-    await window.Clerk.load();
     clerkLoaded = true;
+    try { await window.Clerk.load(); } catch { return false; }
   }
   if (window.Clerk.session) {
     const jwt = await window.Clerk.session.getToken();
@@ -449,16 +450,21 @@ function revealApp() {
   loadAll();
 }
 
+function updateCoverCard() {
+  const clerkAvailable = Boolean(window.Clerk?.load) && !window.__clerkFailed;
+  q("#cover-signin").style.display = clerkAvailable ? "" : "none";
+  q(".cover-or").style.display = clerkAvailable ? "" : "none";
+  if (!clerkAvailable && document.activeElement === document.body) q("#token-input").focus();
+}
 function showCoverCard() {
-  const card = q("#cover-card");
-  if (card.hidden) {
-    card.hidden = false;
-    if (!window.Clerk?.load) {
-      q("#cover-signin").style.display = "none";
-      q(".cover-or").style.display = "none";
-      q("#token-input").focus();
-    }
-  }
+  updateCoverCard();
+  q("#cover-card").hidden = false;
+}
+function clerkStatus(msg) {
+  const el = q("#clerk-status");
+  if (!msg) { el.style.display = "none"; return; }
+  el.style.display = "";
+  el.textContent = msg;
 }
 
 async function signOut() {
@@ -897,30 +903,33 @@ q("#token-save").addEventListener("click", () => {
 });
 q("#token-input").addEventListener("keydown", e => { if (e.key === "Enter") q("#token-save").click(); });
 
-window.addEventListener("clerk:ready", async () => {
-  if (await clerkAuth()) { revealApp(); return; }
-  showCoverCard();
-  const poll = setInterval(async () => {
-    if (await clerkAuth()) {
-      clearInterval(poll);
-      revealApp();
-    }
-  }, 500);
-  setTimeout(() => clearInterval(poll), 120000);
-});
+window.addEventListener("clerk:ready", () => { if (!appRevealed) showCoverCard(); });
 
 (function boot() {
   if (TOKEN) {
     api("/jobs").then(revealApp).catch(() => {
       localStorage.removeItem("jobber_token");
       TOKEN = null;
-      if (!window.Clerk?.load) showCoverCard();
+      showCoverCard();
     });
-  } else if (!window.Clerk?.load) {
-    showCoverCard();
-  } else {
-    setTimeout(() => { if (!appRevealed) showCoverCard(); }, 4000);
   }
+  let waited = 0;
+  const timer = setInterval(async () => {
+    if (appRevealed) { clearInterval(timer); return; }
+    if (window.Clerk?.load && !window.__clerkFailed) {
+      clerkStatus("");
+      if (await clerkAuth()) { clearInterval(timer); revealApp(); return; }
+      showCoverCard();
+    } else if (window.__clerkFailed) {
+      clerkStatus("clerk failed to load \u2014 use the digest token below");
+      showCoverCard();
+    } else {
+      if (waited >= 4000) showCoverCard();
+      if (waited >= 12000) clerkStatus("clerk still hasn\u2019t loaded \u2014 check the connection, or use the digest token below");
+    }
+    waited += 500;
+    if (waited > 120000) clearInterval(timer);
+  }, 500);
 })();
 </script>
 </body>
