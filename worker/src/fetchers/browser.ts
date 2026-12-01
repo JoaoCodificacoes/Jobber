@@ -12,10 +12,13 @@ import type { RawJob } from "../types.js";
 // rendered DOM. Sessions are closed in `finally` — free-tier browser time is
 // ~2 min/day, so keep timeouts short and bail early.
 
+type Request = { url(): string; continue(): Promise<void> };
 type Page = {
   goto(u: string, o?: unknown): Promise<unknown>;
   waitForSelector(s: string, o?: unknown): Promise<unknown>;
   evaluate<T>(fn: unknown, ...args: unknown[]): Promise<T>;
+  setRequestInterception(v: boolean): Promise<void>;
+  on(ev: string, fn: (r: Request) => void): void;
 };
 
 type Browser = {
@@ -40,28 +43,36 @@ async function withPage<T>(env: { BROWSER?: unknown }, fn: (page: Page) => Promi
 // ---- Microsoft: in-page pcsx call -------------------------------------------
 export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<RawJob[]> {
   const env = { BROWSER: opts.browser };
-  // In-page fetch from careers.microsoft.com is CORS-blocked, so instead we
-  // navigate the real Chrome straight to the pcsx JSON endpoint: the browser
-  // passes Microsoft's WAF (executes any JS challenge) and then receives the
-  // raw JSON body. One page of 100 per run; in-page fetches are free of
-  // Worker subrequest cost.
   return withPage(env, async (page) => {
-    // warm up: load the careers page first so Microsoft's WAF sets its
-    // cookies in this browser context before we navigate to the JSON API
+    // The real search page knows the correct pcsx URL shape (our hand-built
+    // one gets a rendered 404). Capture the pcsx XHR the page itself makes,
+    // then replay it in the same browser context to read the JSON.
+    const pcsxUrls: string[] = [];
+    await page.setRequestInterception(true);
+    page.on("request", (r: Request) => {
+      if (r.url().includes("pcsx")) pcsxUrls.push(r.url());
+      void r.continue();
+    });
     await page.goto("https://careers.microsoft.com/v2/global/en/search.html", { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForSelector("body", { timeout: 20000 });
+    // give the page a few seconds to fire its search XHR
+    await new Promise((r) => setTimeout(r, 8000));
+    if (pcsxUrls.length === 0) throw new Error("microsoft: no pcsx XHR observed on the search page");
+    const first = pcsxUrls[0];
     const jobs: RawJob[] = [];
     let total = Infinity;
     for (let skip = 0; skip < 400 && jobs.length < total; skip += 100) {
-      const u = `https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&domain=careers.microsoft.com&%24top=100&%24skip=${skip}`;
-      await page.goto(u, { waitUntil: "domcontentloaded", timeout: 30000 });
+      const target = skip === 0
+        ? first
+        : first.replace(/([?&])((?:%24skip|\$skip)=)[0-9]+/, (_m, pre: string) => `${pre}%24skip=${skip}`);
+      await page.goto(target, { waitUntil: "domcontentloaded", timeout: 30000 });
       await page.waitForSelector("body", { timeout: 20000 });
       const text: string = await page.evaluate(async () => {
         const doc: any = (globalThis as any).document;
         return doc.body?.innerText ?? doc.body?.textContent ?? "";
       });
       const jsonStart = text.indexOf("{");
-      if (jsonStart === -1) throw new Error(`pcsx page: no JSON in body; got: ${text.slice(0, 120)}`);
+      if (jsonStart === -1) throw new Error(`pcsx: no JSON (skip ${skip}); got: ${text.slice(0, 100)}`);
       const body: any = JSON.parse(text.slice(jsonStart));
       total = body.totalJobs ?? 0;
       for (const p of body.jobPostings ?? []) {
