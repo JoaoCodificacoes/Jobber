@@ -229,7 +229,5 @@ export default {
       });
     }
     return new Response("not found", { status: 404 });
-      }
-    return new Response("not found", { status: 404 });
   },
 };
