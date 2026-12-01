@@ -175,11 +175,14 @@
 <body>
 <div id="gate" style="display:none">
   <h1>Jobber <em>brie­fing</em></h1>
-  <div class="micro" style="margin-bottom:14px">private — token required</div>
-  <input id="token-input" type="password" placeholder="digest token" autofocus>
-  <button class="btn primary" id="token-save">Enter</button>
-  <p>The token gates every API route. Clerk sign-in arrives when the
-  production URL is configured in the Clerk dashboard.</p>
+  <div class="micro" style="margin-bottom:14px">private — sign in required</div>
+  <button class="btn primary" id="clerk-gate-signin" style="display:none">Sign in with Clerk</button>
+  <div id="token-row" style="display:flex;gap:8px">
+    <input id="token-input" type="password" placeholder="digest token (fallback)">
+    <button class="btn" id="token-save">Enter</button>
+  </div>
+  <p>Sign in with Clerk to open the briefing; the digest token is a fallback
+  if Clerk is unavailable.</p>
 </div>
 
 <div id="app" style="display:none">
@@ -286,6 +289,19 @@ window.addEventListener("clerk:ready", async () => {
   q("#clerk-signout").addEventListener("click", async () => { await window.Clerk.signOut(); location.reload(); });
   const ok = await clerkAuth();
   if (ok || await clerkAuth()) { q("#app").style.display = ""; loadAll(); }
+  else {
+    showGate();
+    q("#clerk-gate-signin").style.display = "";
+    const poll = setInterval(async () => {
+      if (await clerkAuth()) {
+        clearInterval(poll);
+        q("#gate").style.display = "none";
+        q("#app").style.display = "";
+        loadAll();
+      }
+    }, 500);
+    setTimeout(() => clearInterval(poll), 120000);
+  }
 });
 async function loadAll() {
   const [apps, jobs, digest] = await Promise.all([
@@ -397,7 +413,7 @@ async function renderAiKeys(main) {
       <p class="micro" style="margin-bottom:16px">
         Paste your own API key once; drafts use it (billed to your provider account, a draft costs cents).
         The key is stored encrypted and used only for your drafts. Without a key, drafts use the free built-in model.
-        Scoring always stays on the free default.${data && !data.masterKeyConfigured ? "<br><b style="color:var(--warn)">worker secret BYOK_MASTER_KEY is not set — saving keys will fail until it is.</b>" : ""}
+        Scoring always stays on the free default.${data && !data.masterKeyConfigured ? '<br><b style="color:var(--warn)">worker secret BYOK_MASTER_KEY is not set — saving keys will fail until it is.</b>' : ""}
       </p>
       ${providers.length ? providers.map(p => `
         <div class="row" style="cursor:default">
@@ -591,8 +607,14 @@ function boot() {
   }
 }
 boot();
+let gateShown = false;
 function showGate() {
+  if (gateShown) return;
+  gateShown = true;
   q("#gate").style.display = "";
+  if (window.Clerk?.load) q("#clerk-gate-signin").style.display = "";
+  else q("#token-input").focus();
+  q("#clerk-gate-signin").addEventListener("click", () => window.Clerk.openSignIn());
   q("#token-save").addEventListener("click", () => {
     const v = q("#token-input").value.trim();
     if (v) { localStorage.setItem("jobber_token", v); location.reload(); }
