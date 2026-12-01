@@ -150,7 +150,7 @@ async function buildDigest(env: Env): Promise<string> {
      JOIN companies c ON c.board_type || ':' || c.slug = j.board
      LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
      WHERE j.first_seen > ?
-     ORDER BY j.tier, (s.fit IS NULL), (s.fit ?? 0) DESC, c.name`
+     ORDER BY j.tier, (s.fit IS NULL), IFNULL(s.fit, 0) DESC, c.name`
   )
     .bind(since)
     .all<DigestRow>();
