@@ -93,8 +93,8 @@
     {
       "name": "Amazon",
       "active": true,
-      "board_type": "json-api",
-      "notes": "search page ignores location; search.json honors normalized_country_code[]"
+      "board_type": "amazon",
+      "notes": "search.json honors normalized_country_code[]; EU filter list in fetcher"
     },
     {
       "name": "Revolut",
@@ -299,14 +299,18 @@
     {
       "name": "Microsoft",
       "active": true,
-      "board_type": "json-api",
-      "notes": "incl. Mojang/Minecraft; all Minecraft roles currently Redmond"
+      "board_type": "microsoft",
+      "notes": "pcsx search API, global paged; sandbox egress 429s"
     },
     {
       "name": "CrowdStrike",
       "active": true,
       "board_type": "workday",
-      "notes": "Workday JSON search; multi-location needs detail calls"
+      "notes": "Workday JSON search; multi-location needs detail calls",
+      "config": {
+        "host": "crowdstrike.wd3.myworkdayjobs.com",
+        "site": "CrowdStrikeCareersSite"
+      }
     },
     {
       "name": "xAI",
@@ -1201,7 +1205,11 @@
       "name": "Nvidia",
       "active": true,
       "board_type": "workday",
-      "notes": "Workday JSON search per HANDOFF; multi-location needs detail calls; Workday JSON search per HANDOFF; multi-location needs detail calls"
+      "notes": "Workday JSON search per HANDOFF; multi-location needs detail calls; Workday JSON search per HANDOFF; multi-location needs detail calls",
+      "config": {
+        "host": "nvidia.wd1.myworkdayjobs.com",
+        "site": "NVIDIAExternalJobSite"
+      }
     },
     {
       "name": "Uber",

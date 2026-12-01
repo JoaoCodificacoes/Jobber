@@ -1,7 +1,10 @@
+import { fetchAmazon } from "./fetchers/amazon.js";
 import { fetchAshby } from "./fetchers/ashby.js";
 import { fetchGreenhouse, fetchGreenhouseJobDescription } from "./fetchers/greenhouse.js";
 import { fetchLever } from "./fetchers/lever.js";
+import { fetchMicrosoft } from "./fetchers/microsoft.js";
 import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
+import { fetchWorkday } from "./fetchers/workday.js";
 import { persistJob } from "./jobs.js";
 import { normalizeRaw } from "./normalize.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
@@ -63,7 +66,10 @@ type Fetcher = (opts: {
 }) => Promise<{ externalId: string; title: string; locationText: string; url: string }[]>;
 
 const FETCHERS: Record<string, Fetcher> = {
+  amazon: fetchAmazon as unknown as Fetcher,
   ashby: fetchAshby as Fetcher,
+  microsoft: fetchMicrosoft as unknown as Fetcher,
+  workday: fetchWorkday as unknown as Fetcher,
   greenhouse: fetchGreenhouse as Fetcher,
   lever: fetchLever as Fetcher,
   smartrecruiters: fetchSmartrecruiters as Fetcher,
