@@ -17,28 +17,15 @@ interface MsftPosting {
 // Actions, Cloudflare Workers). Retry once, then fall back to ScrapingAnt
 // (residential) using one credit per page. Verified upstream shape:
 // { totalJobs, jobPostings: [{ id, title, locations:[{name}], jobPostingUrl }] }
-async function searchUrl(page: number): Promise<string> {
-  return `https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&$top=${PAGE_SIZE}&$skip=${page * PAGE_SIZE}`;
-}
-
-async function fetchPage(url: string, proxyKey?: string): Promise<Response> {
-  const direct = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" } });
-  if (direct.ok) return direct;
-  if (proxyKey && direct.status === 429) {
-    const proxied = await fetch(
-      `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(url)}&proxy_country=us&browser=false&x-api-key=${proxyKey}`
-    );
-    return proxied;
-  }
-  return direct;
-}
-
-export async function fetchMicrosoft(opts: { proxy?: { scrapingantApiKey?: string } }): Promise<RawJob[]> {
-  const proxyKey = opts.proxy?.scrapingantApiKey;
+// The `domain` query param is REQUIRED (verified: without it pcsx answers
+// 422 {"messages":{"domain":["Missing data for required field."]}}). Sandbox
+// egress is 429-blocked, but Worker egress reaches the pcsx app.
+export async function fetchMicrosoft(_opts: Record<string, unknown>): Promise<RawJob[]> {
   const jobs: RawJob[] = [];
   let total = Infinity;
   for (let page = 0; page < MAX_PAGES && jobs.length < total; page++) {
-    const res = await fetchPage(await searchUrl(page), proxyKey);
+    const url = `https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&domain=careers.microsoft.com&$top=${PAGE_SIZE}&$skip=${page * PAGE_SIZE}`;
+    const res = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" } });
     if (!res.ok) throw new Error(`microsoft: HTTP ${res.status}`);
     const body = (await res.json()) as { totalJobs?: number; jobPostings?: MsftPosting[] };
     total = body.totalJobs ?? 0;
