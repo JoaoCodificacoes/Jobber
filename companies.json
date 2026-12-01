@@ -299,8 +299,8 @@
     {
       "name": "Microsoft",
       "active": true,
-      "board_type": "microsoft",
-      "notes": "pcsx search API, global paged; sandbox egress 429s"
+      "board_type": "needs-browser",
+      "notes": "pcsx 429s all serverless egress incl ScrapingAnt browser path; needs Browser Rendering"
     },
     {
       "name": "CrowdStrike",
