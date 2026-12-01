@@ -26,6 +26,9 @@ export interface Env {
   BROWSER: import("@cloudflare/puppeteer").Browser;
   ASSETS: { fetch(request: Request): Promise<Response> };
   DIGEST_TOKEN?: string;
+  CLERK_SECRET_KEY?: string;
+  CLERK_FAPI_HOST?: string;      // [var] - public by design
+  CLERK_PUBLISHABLE_KEY?: string; // [var] - public by design
   SCRAPINGANT_API_KEY?: string; // residential proxy for Greenhouse boards (datacenter-egress blocked)
   SCRAPER_API_KEY?: string;      // alternative: ScraperAPI
 }

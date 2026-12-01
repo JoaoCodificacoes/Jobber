@@ -7,7 +7,7 @@ import { normalizeRaw } from "./normalize.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, scoreJob } from "./ai.js";
 import puppeteer from "@cloudflare/puppeteer";
-import { authorize } from "./auth.js";
+import { authorize, verifyClerkToken } from "./auth.js";
 import { loadFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
@@ -169,6 +169,19 @@ async function buildDigest(env: Env): Promise<string> {
   return markdown;
 }
 
+async function verifyClerkTokenInternal(
+  _request: Request,
+  env: Env,
+  jwt: string
+): Promise<{ ok: boolean; userId?: string }> {
+  const fake = new Request("https://internal/", {
+    headers: { authorization: `Bearer ${jwt}` },
+  });
+  const res = await verifyClerkToken(fake, env.CLERK_FAPI_HOST ?? "");
+  void (() => 0);
+  return res.ok ? { ok: true, userId: res.userId } : { ok: false };
+}
+
 export default {
   async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
     const startedAt = Math.floor(Date.now() / 1000);
@@ -270,6 +283,77 @@ export default {
       }
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
     }
+    // ---- Clerk admin (config fix + e2e test; token-gated, sk stays server-side) ----
+    if (url.pathname.startsWith("/admin/clerk")) {
+      const auth = await authorize(request, env, url.searchParams.get("token"));
+      if (!auth.ok) return new Response("not found", { status: 404 });
+      if (!env.CLERK_SECRET_KEY) return new Response("CLERK_SECRET_KEY not set on worker", { status: 503 });
+      const bapi = (path: string, init?: RequestInit) =>
+        fetch(`https://api.clerk.com/v1${path}`, {
+          ...init,
+          headers: {
+            authorization: `Bearer ${env.CLERK_SECRET_KEY}`,
+            "content-type": "application/json",
+            accept: "application/json",
+            ...(init?.headers ?? {}),
+          },
+        });
+      const workerUrl = "https://jobber-pipeline.joao-david-ferreira14.workers.dev";
+
+      if (url.pathname === "/admin/clerk" && request.method === "GET") {
+        const r = await bapi("/instance");
+        const j = (await r.json()) as Record<string, unknown>;
+        return new Response(JSON.stringify({ status: r.status, instance: j }, null, 2),
+          { headers: { "content-type": "application/json" } });
+      }
+      if (url.pathname === "/admin/clerk" && request.method === "POST") {
+        const r0 = await bapi("/instance");
+        const inst = (await r0.json()) as { allowed_origins?: string[]; development_origin?: string };
+        const origins = new Set([...(inst.allowed_origins ?? []), "http://localhost:3000", workerUrl]);
+        const r = await bapi("/instance", {
+          method: "PATCH",
+          body: JSON.stringify({
+            allowed_origins: [...origins],
+            development_origin: workerUrl,
+          }),
+        });
+        const j = await r.text();
+        return new Response(JSON.stringify({ status: r.status, body: j.slice(0, 500) }, null, 2),
+          { headers: { "content-type": "application/json" } });
+      }
+      // e2e: create throwaway test user + active session + token, and verify
+      // the middleware accepts it against a protected route.
+      if (url.pathname === "/admin/clerk-test" && request.method === "POST") {
+        const suffix = Math.random().toString(36).slice(2, 8);
+        const userRes = await bapi("/users", {
+          method: "POST",
+          body: JSON.stringify({
+            email_address: [`jobber-e2e-${suffix}@example.com`],
+            first_name: "E2E",
+            last_name: "Test",
+            skip_password_checks: true,
+            skip_password_requirement: true,
+          }),
+        });
+        const user = (await userRes.json()) as { id?: string; errors?: unknown };
+        if (!user.id) return new Response(JSON.stringify({ step: "user", user }, null, 2), { status: 502 });
+        const sessRes = await bapi("/sessions", {
+          method: "POST",
+          body: JSON.stringify({ user_id: user.id, status: "active" }),
+        });
+        const sess = (await sessRes.json()) as { id?: string; errors?: unknown };
+        if (!sess.id) return new Response(JSON.stringify({ step: "session", sess }, null, 2), { status: 502 });
+        const tokRes = await bapi(`/sessions/${sess.id}/tokens`, { method: "POST" });
+        const tok = (await tokRes.json()) as { jwt?: string; errors?: unknown };
+        if (!tok.jwt) return new Response(JSON.stringify({ step: "token", tok }, null, 2), { status: 502 });
+        const verify = await verifyClerkTokenInternal(request, env, tok.jwt);
+        await recordRun(env.DB, "clerk-test", { notes: `e2e ${verify.ok ? "PASS" : "FAIL"} (user ${user.id})` });
+        return new Response(JSON.stringify({ jwt: tok.jwt.slice(0, 40) + "...", middleware: verify }, null, 2),
+          { headers: { "content-type": "application/json" } });
+      }
+      return new Response("not found", { status: 404 });
+    }
+
     // ---- Application tracker API (auth-gated) ----
     if (url.pathname === "/applications" || url.pathname.startsWith("/applications/")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
