@@ -330,11 +330,22 @@ export default {
           message.ack();
         }
       } catch (err) {
-        // Retry (max_retries=2) then DLQ; visible via queue depth in future digest.
-        message.retry();
-        await recordRun(env.DB, "queue-batch", {
-          notes: `ERROR ${String(err).slice(0, 200)}`,
-        });
+        const msg = String(err instanceof Error ? err.message : err);
+        // Browser-rendering 429 = daily free-tier quota exhausted. Retrying
+        // just burns the quota faster; ack and let the next nightly cron retry
+        // with a fresh quota.
+        if (msg.includes("Rate limit exceeded")) {
+          message.ack();
+          await recordRun(env.DB, "queue-batch", {
+            notes: `SKIP (browser quota): ${msg.slice(0, 120)}`,
+          });
+        } else {
+          // Retry (max_retries=2) then DLQ; visible via queue depth in future digest.
+          message.retry();
+          await recordRun(env.DB, "queue-batch", {
+            notes: `ERROR ${String(err).slice(0, 200)}`,
+          });
+        }
       }
     }
   },
