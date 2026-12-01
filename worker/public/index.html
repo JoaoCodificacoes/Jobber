@@ -103,15 +103,7 @@
   .cover-mark span:nth-child(5) { animation-delay: 0.33s; }
   .cover-mark span:nth-child(6) { animation-delay: 0.4s; }
   #cover-cta { margin-top: 44px; animation: coverIn 0.8s var(--ease-spring) 0.55s both; }
-  #cover-card {
-    animation: coverIn 0.8s var(--ease-spring) 0.7s both;
-    margin-top: 18px; display: flex; flex-direction: column; gap: 12px; align-items: stretch;
-    background: rgba(255,255,255,0.6); backdrop-filter: blur(20px) saturate(1.4);
-    -webkit-backdrop-filter: blur(20px) saturate(1.4);
-    border: 1px solid rgba(255,255,255,0.7); border-radius: 28px;
-    padding: 18px; box-shadow: 0 18px 40px rgba(26,25,23,0.08);
-  }
-  #cover-card[hidden] { display: none; }
+  #cover-cta[hidden] { display: none; }
   #cover .btn {
     border-radius: 999px; border: none; font-family: inherit;
     font-size: 15px; letter-spacing: 0; text-transform: none; font-weight: 600;
@@ -136,30 +128,21 @@
     0%, 100% { box-shadow: 0 10px 24px rgba(29,92,63,0.35), 0 0 0 0 rgba(29,92,63,0.35), inset 0 1px 0 rgba(255,255,255,0.25); }
     50% { box-shadow: 0 12px 28px rgba(29,92,63,0.42), 0 0 0 14px rgba(29,92,63,0), inset 0 1px 0 rgba(255,255,255,0.25); }
   }
-  .cta-arrow { display: inline-block; margin-left: 4px;
+  .cta-arrow { display: inline-block; margin-left: 2px; position: relative;
     transition: transform 0.35s var(--ease-spring); }
-  #cover-cta .btn.primary:hover .cta-arrow { transform: translateX(6px); }
-  #cover-cta .btn.primary:hover .cta-arrow::before {
-    content: "\u2192"; position: absolute; transform: translateX(-16px); opacity: 0;
-    animation: arrowIn 0.35s var(--ease-spring) forwards;
+  #cover-cta .btn.primary:hover .cta-arrow { transform: translateX(7px); }
+  #cover-cta .btn.primary .cta-arrow::after {
+    content: "\u2192"; position: absolute; left: 0; top: 0; opacity: 0;
+    transform: translateX(-14px);
+    transition: transform 0.35s var(--ease-spring), opacity 0.25s ease;
   }
-  .cta-arrow { position: relative; }
-  @keyframes arrowIn { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+  #cover-cta .btn.primary:hover .cta-arrow::after { opacity: 1; transform: translateX(-14px); }
   #cover .btn:not(.primary) {
     background: rgba(26,25,23,0.06); color: var(--ink); box-shadow: none;
     border: 1px solid rgba(26,25,23,0.1); font-weight: 500;
   }
   #cover .btn:not(.primary):hover { background: rgba(26,25,23,0.1); filter: none; box-shadow: none; }
-  .cover-or { text-align: center; color: var(--ink-3); font-size: 13px; }
-  .cover-token { display: flex; gap: 8px; }
-  .cover-token input {
-    flex: 1; min-width: 0; padding: 12px 18px; font-size: 14px;
-    border: 1px solid rgba(26,25,23,0.12); border-radius: 999px;
-    background: rgba(255,255,255,0.8); outline: none; font-family: inherit;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  }
-  .cover-token input:focus { border-color: var(--accent);
-    box-shadow: 0 0 0 4px rgba(29,92,63,0.12); }
+  .cover-or { display: none; }
   #cover .micro { font-family: inherit; font-size: 12.5px; letter-spacing: 0.02em;
     text-transform: none; }
 
@@ -393,16 +376,6 @@
     <div id="cover-cta" hidden>
       <button class="btn primary big" id="cover-signin">Find jobs <span class="cta-arrow" aria-hidden="true">&rarr;</span></button>
     </div>
-    <div id="cover-card" hidden>
-      <div class="cover-or micro">or</div>
-      <div class="micro" id="clerk-status" style="color:var(--warn);display:none"></div>
-      <button class="btn" id="clerk-retry" style="display:none">Retry loading Clerk</button>
-      <div class="cover-token">
-        <input id="token-input" type="password" placeholder="digest token (fallback)" aria-label="digest token">
-        <button class="btn" id="token-save">Enter</button>
-      </div>
-      <div class="micro" id="clerk-diag" style="color:var(--ink-3)"></div>
-    </div>
   </div>
 </div>
 
@@ -441,7 +414,7 @@ let appRevealed = false;
 </script>
 <script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
   onload="window.__clerkScriptOk=true" onerror="window.__clerkFailed=true"
-  src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.js"></script>
+  src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.js"></script>
 <script>
 const api = (path, opts) =>
   fetch(path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN), opts)
@@ -510,38 +483,8 @@ function revealApp() {
   loadAll();
 }
 
-function updateCoverCard() {
-  const clerkAvailable = Boolean(window.Clerk?.load) && !window.__clerkFailed;
-  q("#cover-cta").hidden = !clerkAvailable;
-  q(".cover-or").style.display = clerkAvailable ? "" : "none";
-  if (!clerkAvailable && document.activeElement === document.body) q("#token-input").focus();
-}
 function showCoverCard() {
-  updateCoverCard();
-  q("#cover-card").hidden = false;
-}
-function clerkStatus(msg) {
-  const el = q("#clerk-status");
-  if (!msg) { el.style.display = "none"; return; }
-  el.style.display = "";
-  el.textContent = msg;
-}
-function clerkDiag(msg) {
-  q("#clerk-diag").textContent = msg;
-}
-function retryClerk() {
-  window.__clerkFailed = false;
-  window.__clerkScriptOk = false;
-  clerkLoaded = false;
-  clerkDiag("clerk script: downloading\u2026");
-  document.querySelectorAll("script[src*=\"clerk.accounts.dev\"]").forEach(el => el.remove());
-  const s = document.createElement("script");
-  s.async = true;
-  s.setAttribute("data-clerk-publishable-key", "pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ");
-  s.onload = () => { window.__clerkScriptOk = true; };
-  s.onerror = () => { window.__clerkFailed = true; };
-  s.src = "https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.js?r=" + Date.now();
-  document.body.appendChild(s);
+  q("#cover-cta").hidden = false;
 }
 
 async function signOut() {
@@ -974,11 +917,6 @@ document.querySelectorAll(".topnav a[data-view]").forEach(el =>
 // ---------- boot ----------
 q("#signout").addEventListener("click", signOut);
 q("#cover-signin").addEventListener("click", () => window.Clerk?.openSignIn?.());
-q("#token-save").addEventListener("click", () => {
-  const v = q("#token-input").value.trim();
-  if (v) { localStorage.setItem("jobber_token", v); location.reload(); }
-});
-q("#token-input").addEventListener("keydown", e => { if (e.key === "Enter") q("#token-save").click(); });
 
 window.addEventListener("clerk:ready", () => { if (!appRevealed) showCoverCard(); });
 
@@ -994,25 +932,14 @@ window.addEventListener("clerk:ready", () => { if (!appRevealed) showCoverCard()
   const timer = setInterval(async () => {
     if (appRevealed) { clearInterval(timer); return; }
     if (window.Clerk?.load && !window.__clerkFailed) {
-      clerkStatus("");
-      q("#clerk-retry").style.display = "none";
-      clerkDiag("clerk script: loaded \u2713  window.Clerk: ready");
       if (await clerkAuth()) { clearInterval(timer); revealApp(); return; }
-      showCoverCard();
-    } else if (window.__clerkFailed) {
-      clerkStatus("clerk failed to load (script error) \u2014 retry, or use the digest token below");
-      q("#clerk-retry").style.display = "";
-      clerkDiag("script url: settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.js");
       showCoverCard();
     } else {
       if (waited >= 4000) showCoverCard();
-      clerkDiag("clerk script: " + (window.__clerkScriptOk ? "downloaded \u2713 \u2014 initializing\u2026" : "downloading\u2026"));
-      if (waited >= 12000) clerkStatus("clerk still hasn\u2019t loaded \u2014 check the connection, or use the digest token below");
     }
     waited += 500;
     if (waited > 120000) clearInterval(timer);
   }, 500);
-  q("#clerk-retry").addEventListener("click", retryClerk);
 })();
 </script>
 </body>
