@@ -15,6 +15,7 @@ export interface NormalizedJob {
   city: string | null; // raw location text for now; proper extraction in Step 3
   tier: "A" | "B" | "C" | null; // null = outside Europe -> dropped
   level: "junior" | "mid" | "senior" | null;
+  categories: string[]; // multi-label: ["Engineering", "AI", "Big Tech", ...]
   url: string;
   repostHash: string; // list-level hash; description re-hash lands with Step 3
 }

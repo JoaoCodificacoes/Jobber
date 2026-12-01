@@ -132,7 +132,7 @@ async function processCompany(env: Env, companyId: number): Promise<string> {
   const newJobs: { job: NormalizedJob; raw: RawJob; company: string }[] = [];
 
   for (const raw of rawJobs) {
-    const job = await normalizeRaw(company.board_type, company.slug, raw);
+    const job = await normalizeRaw(company.board_type, company.slug, company.name, raw);
     if (!job) {
       droppedNonEu += 1;
       continue;
@@ -166,7 +166,7 @@ async function buildDigest(env: Env): Promise<string> {
   const since = last?.started_at ?? 0;
 
   const { results } = await env.DB.prepare(
-    `SELECT j.tier, c.name AS company, j.title, j.city, j.country, j.level, j.url,
+    `SELECT j.tier, c.name AS company, j.title, j.city, j.country, j.level, j.categories, j.url,
             s.fit, s.quality, s.quality_flags
      FROM jobs j
      JOIN companies c ON c.board_type || ':' || c.slug = j.board
@@ -469,7 +469,7 @@ export default {
       const tier = url.searchParams.get("tier");
       const level = url.searchParams.get("level");
       const { results } = await env.DB.prepare(
-        `SELECT j.repost_hash, j.title, j.tier, j.level, j.city, j.country, j.url, j.first_seen,
+        `SELECT j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen,
                 c.name AS company, s.fit, s.quality, s.quality_flags,
                 a.id AS application_id, a.status AS application_status
          FROM jobs j

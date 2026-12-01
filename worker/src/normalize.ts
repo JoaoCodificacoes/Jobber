@@ -1,4 +1,5 @@
 import { resolveLocation, tierFor } from "./countries.js";
+import { classifyCategories } from "./categories.js";
 import { classifyLevel } from "./levels.js";
 import type { NormalizedJob, RawJob } from "./types.js";
 
@@ -29,6 +30,7 @@ export async function listHash(
 export async function normalizeRaw(
   boardType: string,
   slug: string,
+  company: string,
   raw: RawJob
 ): Promise<NormalizedJob | null> {
   const geo = resolveLocation(raw.locationText);
@@ -46,6 +48,7 @@ export async function normalizeRaw(
     city,
     tier,
     level,
+    categories: classifyCategories(raw.title, company),
     url: raw.url,
     repostHash: hash,
   };

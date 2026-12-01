@@ -5,10 +5,21 @@ export interface DigestRow {
   city: string | null;
   country: string | null;
   level: string | null;
+  categories?: string | null;
   url: string;
   fit?: number | null;
   quality?: number | null;
   quality_flags?: string | null;
+}
+
+function parseCategories(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
 }
 
 const TIER_LABEL: Record<string, string> = {
@@ -28,9 +39,11 @@ export function renderMarkdown(rows: DigestRow[], sinceLabel: string): string {
       const loc = [r.city, r.country === "remote-eu" ? "remote" : r.country]
         .filter(Boolean)
         .join(", ");
+      const cats = parseCategories(r.categories);
+      const catTags = cats.length > 0 ? " " + cats.map((c) => `[${c}]`).join("") : "";
       const level = r.level === "senior" ? " [senior]" : "";
       const score = r.fit != null ? ` (fit ${r.fit}${r.quality != null ? `/q ${r.quality}` : ""}${r.quality_flags ? " " + r.quality_flags : ""})` : "";
-      lines.push(`- **${r.company}** — [${r.title}](${r.url})${level}${score} · ${loc}`);
+      lines.push(`- **${r.company}** — [${r.title}](${r.url})${catTags}${level}${score} · ${loc}`);
     }
     lines.push("");
   }

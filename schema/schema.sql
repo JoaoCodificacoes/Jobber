@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   city        TEXT,
   tier        TEXT NOT NULL,             -- A | B | C (all-European coverage; no role dropped)
   level       TEXT,                      -- junior | new-grad | mid | senior | ...
+  categories   TEXT NOT NULL DEFAULT '[]', -- JSON array of labels: ["Engineering","AI","Big Tech",...] (existing D1: ALTER TABLE jobs ADD COLUMN categories TEXT NOT NULL DEFAULT '[]')
   title       TEXT NOT NULL,
   raw_ref     TEXT,                      -- R2 key of archived raw payload
   PRIMARY KEY (board, job_id)
