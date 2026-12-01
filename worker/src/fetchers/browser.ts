@@ -92,6 +92,11 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
         }
         if ((body.jobPostings ?? []).length === 0) break;
       }
+      if (jobs.length === 0) {
+        const r2 = await fetch(reqInfo.url, { headers: { accept: "application/json", ...(reqInfo.headers ?? {}) } });
+        const t2 = await r2.text();
+        throw new Error(`pcsx 0 jobs; url=${reqInfo.url.slice(0, 250)}; body=${t2.slice(0, 200)}`);
+      }
       return jobs;
     }, { ...apiReq, headers: reqHeaders, sawJobsXhr, seenApi });
   });
