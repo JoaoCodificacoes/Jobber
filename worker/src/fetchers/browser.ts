@@ -79,7 +79,7 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
         const r = await fetch(target, {
           headers: { accept: "application/json", ...(reqInfo.headers ?? {}) },
         });
-        if (!r.ok) throw new Error(`eightfold in-page HTTP ${r.status} for ${target.slice(0, 150)}; xhrCaptured=${reqInfo.sawJobsXhr}; seen=${reqInfo.seenApi.slice(0, 4).join(" | ").slice(0, 250)}`);
+        if (!r.ok) throw new Error(`eightfold in-page HTTP ${r.status} for ${target.slice(0, 150)}; xhrCaptured=${reqInfo.sawJobsXhr}; seen=${(reqInfo.seenApi ?? []).slice(0, 4).join(" | ").slice(0, 250)}`);
         const body: any = await r.json();
         total = body.count ?? 0;
         for (const p of body.positions ?? []) {
