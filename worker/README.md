@@ -20,6 +20,16 @@ using the `CLOUDFLARE_API_TOKEN` repo secret. Manual: `npm run deploy` (needs a 
 - `npm run typecheck`
 - `npx wrangler d1 execute jobber --remote --file ../schema/schema.sql` — schema apply
 
+## UI (public/index.html)
+
+Chat-first briefing. The cover screen signs you in (Clerk, digest-token fallback)
+and animates into the app. Default view is the chat: `POST /chat` parses each
+message into a structured intent (rules first, small model fallback) and answers
+with data — digest, job matches, pipeline, draft candidates. Track/draft turns
+are only ever proposed; the UI records the action after you confirm. Other views:
+Jobs (scored cards), Applications (status board), Drafts (generated CVs via
+`GET /drafts`), Settings (BYOK keys, sign out).
+
 ## Boards
 
 Step 2 fetchers: ashby, greenhouse, lever, smartrecruiters. Coming: workable,
