@@ -24,7 +24,9 @@ interface GHJob {
 // expected to fail with a clear error in the runs audit.
 function proxied(target: string, proxy?: FetchOptions["proxy"]): string {
   if (proxy?.scrapingantApiKey) {
-    return `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(target)}&x-api-key=${proxy.scrapingantApiKey}&browser=false`;
+    // proxy_type defaults to datacenter, which Greenhouse also blocks;
+    // residential is required.
+    return `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(target)}&x-api-key=${proxy.scrapingantApiKey}&browser=false&proxy_type=residential`;
   }
   if (proxy?.scraperApiKey) {
     return `http://api.scraperapi.com?api_key=${proxy.scraperApiKey}&url=${encodeURIComponent(target)}`;
