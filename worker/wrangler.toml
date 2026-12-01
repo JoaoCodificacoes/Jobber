@@ -1,4 +1,4 @@
-name = "jobber"
+name = "jobber-pipeline"
 main = "src/index.ts"
 compatibility_date = "2025-06-01"
 compatibility_flags = ["nodejs_compat"] # @cloudflare/puppeteer imports node:fs # Workers AI binding: ai.run(model, {messages}) breaks under 2026 compat dates (#options error); pre-change date verified working
