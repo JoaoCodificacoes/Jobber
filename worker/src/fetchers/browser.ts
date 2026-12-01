@@ -44,60 +44,36 @@ async function withPage<T>(env: { BROWSER?: unknown }, fn: (page: Page) => Promi
 export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<RawJob[]> {
   const env = { BROWSER: opts.browser };
   return withPage(env, async (page) => {
-    // The real search page knows the correct pcsx URL shape (our hand-built
-    // one gets a rendered 404). Capture the pcsx XHR the page itself makes,
-    // then replay it in the same browser context to read the JSON.
-    const pcsxUrls: string[] = [];
-    const apiUrls: string[] = [];
-    await page.setRequestInterception(true);
-    page.on("request", (r: Request) => {
-      if (r.url().includes("pcsx")) pcsxUrls.push(r.url());
-      if (/api|search|graphql|jobs|pcsx/i.test(r.url())) apiUrls.push(r.url());
-      void r.continue();
-    });
-    await page.goto("https://careers.microsoft.com/professionals/search", { waitUntil: "domcontentloaded", timeout: 30000 });
+    // Microsoft careers runs on Eightfold ("careers-eightFoldCareerUrl" in the
+    // home page markup): apply.careers.microsoft.com/careers, with the public
+    // Eightfold jobs API at /api/apply/v2/jobs. The API 403s serverless
+    // clients, so we call it from inside the page: same-origin, real cookies,
+    // real browser fingerprint, and in-page fetches don't count as Worker
+    // subrequests.
+    await page.goto("https://apply.careers.microsoft.com/careers", { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForSelector("body", { timeout: 20000 });
-    // give the page a few seconds to fire its search XHR
-    await new Promise((r) => setTimeout(r, 15000));
-    if (pcsxUrls.length === 0) {
-      const info: string = await page.evaluate(async () => {
-        const doc: any = (globalThis as any).document;
-        const hrefs: string[] = [...doc.querySelectorAll("a[href]")]
-          .map((a: any) => a.getAttribute("href"))
-          .filter((h: string) => h && /job/i.test(h))
-          .slice(0, 10);
-        return `${(globalThis as any).location?.href}\njob-ish hrefs: ${hrefs.join(" | ")}\nbody: ${(doc.body?.innerText ?? "").replace(/\n+/g, " / ").slice(0, 400)}`;
-      });
-      throw new Error(`microsoft: no pcsx XHR; other api urls: ${apiUrls.slice(0, 6).join(" | ").slice(0, 300)}; ${info.slice(0, 200)}`);
-    }
-    const first = pcsxUrls[0];
-    const jobs: RawJob[] = [];
-    let total = Infinity;
-    for (let skip = 0; skip < 400 && jobs.length < total; skip += 100) {
-      const target = skip === 0
-        ? first
-        : first.replace(/([?&])((?:%24skip|\$skip)=)[0-9]+/, (_m, pre: string) => `${pre}%24skip=${skip}`);
-      await page.goto(target, { waitUntil: "domcontentloaded", timeout: 30000 });
-      await page.waitForSelector("body", { timeout: 20000 });
-      const text: string = await page.evaluate(async () => {
-        const doc: any = (globalThis as any).document;
-        return doc.body?.innerText ?? doc.body?.textContent ?? "";
-      });
-      const jsonStart = text.indexOf("{");
-      if (jsonStart === -1) throw new Error(`pcsx: no JSON (skip ${skip}); got: ${text.slice(0, 100)}`);
-      const body: any = JSON.parse(text.slice(jsonStart));
-      total = body.totalJobs ?? 0;
-      for (const p of body.jobPostings ?? []) {
-        jobs.push({
-          externalId: String(p.id ?? p.jobId ?? ""),
-          title: (p.title ?? "").trim(),
-          locationText: (p.locations ?? []).map((l: any) => l.name).filter(Boolean).join(", "),
-          url: p.jobPostingUrl ?? "",
+    return page.evaluate(async () => {
+      const jobs: { externalId: string; title: string; locationText: string; url: string }[] = [];
+      let total = Infinity;
+      for (let start = 0; start < 500 && jobs.length < total; start += 100) {
+        const r = await fetch(`/api/apply/v2/jobs?num=100&start=${start}`, {
+          headers: { accept: "application/json" },
         });
+        if (!r.ok) throw new Error(`eightfold in-page HTTP ${r.status}`);
+        const body: any = await r.json();
+        total = body.count ?? 0;
+        for (const p of body.positions ?? []) {
+          jobs.push({
+            externalId: String(p.id ?? ""),
+            title: (p.name ?? "").trim(),
+            locationText: (p.location ?? "").trim(),
+            url: p.canonicalPositionUrl ?? "",
+          });
+        }
+        if ((body.positions ?? []).length === 0) break;
       }
-      if ((body.jobPostings ?? []).length === 0) break;
-    }
-    return jobs;
+      return jobs;
+    });
   });
 }
 
