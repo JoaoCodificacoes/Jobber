@@ -123,6 +123,28 @@
   #cover .btn:hover { transform: translateY(-2px) scale(1.02); filter: brightness(1.06);
     box-shadow: 0 14px 32px rgba(29,92,63,0.42), inset 0 1px 0 rgba(255,255,255,0.25); }
   #cover .btn:active { transform: scale(0.97); }
+  #cover-cta .btn.primary { position: relative; overflow: hidden; animation: ctaBreathe 2.8s ease-in-out infinite; }
+  #cover-cta .btn.primary::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit;
+    background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.35) 50%, transparent 70%);
+    transform: translateX(-120%);
+    animation: ctaShine 3.4s var(--ease-out) infinite;
+    pointer-events: none;
+  }
+  @keyframes ctaShine { 0%, 60% { transform: translateX(-120%); } 90%, 100% { transform: translateX(120%); } }
+  @keyframes ctaBreathe {
+    0%, 100% { box-shadow: 0 10px 24px rgba(29,92,63,0.35), 0 0 0 0 rgba(29,92,63,0.35), inset 0 1px 0 rgba(255,255,255,0.25); }
+    50% { box-shadow: 0 12px 28px rgba(29,92,63,0.42), 0 0 0 14px rgba(29,92,63,0), inset 0 1px 0 rgba(255,255,255,0.25); }
+  }
+  .cta-arrow { display: inline-block; margin-left: 4px;
+    transition: transform 0.35s var(--ease-spring); }
+  #cover-cta .btn.primary:hover .cta-arrow { transform: translateX(6px); }
+  #cover-cta .btn.primary:hover .cta-arrow::before {
+    content: "\u2192"; position: absolute; transform: translateX(-16px); opacity: 0;
+    animation: arrowIn 0.35s var(--ease-spring) forwards;
+  }
+  .cta-arrow { position: relative; }
+  @keyframes arrowIn { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
   #cover .btn:not(.primary) {
     background: rgba(26,25,23,0.06); color: var(--ink); box-shadow: none;
     border: 1px solid rgba(26,25,23,0.1); font-weight: 500;
@@ -369,7 +391,7 @@
   <div class="cover-inner">
     <div class="cover-mark" aria-hidden="true"><span>J</span><span>o</span><span>b</span><span>b</span><span>e</span><span>r</span></div>
     <div id="cover-cta" hidden>
-      <button class="btn primary big" id="cover-signin">Find jobs &rarr;</button>
+      <button class="btn primary big" id="cover-signin">Find jobs <span class="cta-arrow" aria-hidden="true">&rarr;</span></button>
     </div>
     <div id="cover-card" hidden>
       <div class="cover-or micro">or</div>
