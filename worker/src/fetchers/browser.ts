@@ -12,7 +12,7 @@ import type { RawJob } from "../types.js";
 // rendered DOM. Sessions are closed in `finally` — free-tier browser time is
 // ~2 min/day, so keep timeouts short and bail early.
 
-type Request = { url(): string; continue(): Promise<void> };
+type Request = { url(): string; headers(): Record<string, string>; method(): string; continue(): Promise<void> };
 type Page = {
   goto(u: string, o?: unknown): Promise<unknown>;
   waitForSelector(s: string, o?: unknown): Promise<unknown>;
@@ -50,13 +50,23 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
     // clients, so we call it from inside the page: same-origin, real cookies,
     // real browser fingerprint, and in-page fetches don't count as Worker
     // subrequests.
+    // Capture the jobs XHR the careers SPA itself makes and replay that exact
+    // URL: Eightfold 403s plain fetches but answers the site's own request.
+    const apiReq: { url: string } = { url: "https://apply.careers.microsoft.com/api/apply/v2/jobs?num=10&start=0" };
+    await page.setRequestInterception(true);
+    page.on("request", (r: Request) => {
+      if (r.url().includes("/api/apply/v2/jobs")) apiReq.url = r.url();
+      void r.continue();
+    });
     await page.goto("https://apply.careers.microsoft.com/careers", { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForSelector("body", { timeout: 20000 });
-    return page.evaluate(async () => {
+    await new Promise((r) => setTimeout(r, 12000));
+    return page.evaluate(async (reqInfo: { url: string }) => {
       const jobs: { externalId: string; title: string; locationText: string; url: string }[] = [];
       let total = Infinity;
       for (let start = 0; start < 500 && jobs.length < total; start += 100) {
-        const r = await fetch(`/api/apply/v2/jobs?num=100&start=${start}`, {
+        const target = start === 0 ? reqInfo.url : reqInfo.url.replace(/start=[0-9]+/, `start=${start}`).replace(/num=[0-9]+/, "num=100");
+        const r = await fetch(target, {
           headers: { accept: "application/json" },
         });
         if (!r.ok) throw new Error(`eightfold in-page HTTP ${r.status}`);
@@ -73,7 +83,7 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
         if ((body.positions ?? []).length === 0) break;
       }
       return jobs;
-    });
+    }, apiReq);
   });
 }
 
