@@ -56,7 +56,10 @@ interface AiLike {
   // Method-style call: the binding's run needs its receiver intact
   // (a detached `const r = ai.run; r(...)` throws "Cannot set properties
   // of undefined (setting '#options')" — documented pitfall).
-  run(model: string, inputs: Record<string, unknown>): Promise<{ response?: string }>;
+  run(model: string, inputs: Record<string, unknown>): Promise<{
+    response?: string;
+    choices?: { message?: { content?: string } }[];
+  }>;
 }
 
 export async function scoreJob(
@@ -84,8 +87,9 @@ ${job.description ? `- description:\n${job.description}` : "- description: (not 
         { role: "user", content: user },
       ],
     });
+    // Binding returns OpenAI-style chat.completion; REST returns {response}.
+    const text = res.response ?? res.choices?.[0]?.message?.content ?? "";
 
-    const text = res?.response ?? "";
     const parsed = extractJson(text);
     if (!parsed) return { ok: false, error: `unparseable: ${text.slice(0, 80)}` };
     return { ok: true, record: {
