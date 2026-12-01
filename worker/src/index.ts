@@ -7,6 +7,7 @@ import { fetchMicrosoft } from "./fetchers/microsoft.js";
 import { fetchNetflix } from "./fetchers/netflix.js";
 import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { fetchWorkday } from "./fetchers/workday.js";
+import { classifyCategories } from "./categories.js";
 import { persistJob } from "./jobs.js";
 import { normalizeRaw } from "./normalize.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
@@ -216,6 +217,30 @@ async function scoreCatchup(env: Env): Promise<number> {
   return scored;
 }
 
+async function backfillCategories(env: Env, limit = 40): Promise<{ scanned: number; updated: number }> {
+  const { results } = await env.DB.prepare(
+    `SELECT j.board, j.job_id, j.title, c.name AS company
+     FROM jobs j
+     JOIN companies c ON c.board_type || ':' || c.slug = j.board
+     WHERE j.categories = '[]'
+     LIMIT ?`
+  )
+    .bind(limit)
+    .all<{ board: string; job_id: string; title: string; company: string }>();
+  let updated = 0;
+  for (const r of results ?? []) {
+    const cats = classifyCategories(r.title, r.company);
+    const value = cats.length > 0 ? JSON.stringify(cats) : "null";
+    await env.DB.prepare(
+      "UPDATE jobs SET categories = ? WHERE board = ? AND job_id = ?"
+    )
+      .bind(value, r.board, r.job_id)
+      .run();
+    if (cats.length > 0) updated += 1;
+  }
+  return { scanned: (results ?? []).length, updated };
+}
+
 async function buildDigest(env: Env): Promise<string> {
   const last = await env.DB.prepare(
     "SELECT started_at FROM runs WHERE kind = 'digest' ORDER BY started_at DESC LIMIT 1"
@@ -289,11 +314,11 @@ export default {
           message.ack();
         } else {
           const caughtUp = await scoreCatchup(env);
-          void caughtUp;
+          const backfill = await backfillCategories(env);
           const markdown = await buildDigest(env);
           await recordRun(env.DB, "queue-batch", {
             messages: 1,
-            notes: `digest built: ${markdown.length} bytes`,
+            notes: `digest built: ${markdown.length} bytes; scored catch-up: ${caughtUp}; backfill: ${backfill.updated}/${backfill.scanned} labeled`,
           });
           message.ack();
         }
