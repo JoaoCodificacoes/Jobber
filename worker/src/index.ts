@@ -489,9 +489,14 @@ export default {
       if (!Number.isFinite(companyId) || companyId <= 0) {
         return new Response("bad companyId", { status: 400 });
       }
-      const note = await processCompany(env, companyId, true);
-      return new Response(JSON.stringify({ ok: true, note }),
-        { headers: { "content-type": "application/json" } });
+      try {
+        const note = await processCompany(env, companyId, true);
+        return new Response(JSON.stringify({ ok: true, note }),
+          { headers: { "content-type": "application/json" } });
+      } catch (err) {
+        return new Response(JSON.stringify({ ok: false, error: String(err).slice(0, 300) }),
+          { status: 500, headers: { "content-type": "application/json" } });
+      }
     }
 
     // ---- Clerk admin (config fix + e2e test; token-gated, sk stays server-side) ----
