@@ -300,11 +300,7 @@ async function verifyClerkTokenInternal(
   env: Env,
   jwt: string
 ): Promise<{ ok: boolean; userId?: string }> {
-  const fake = new Request("https://internal/", {
-    headers: { authorization: `Bearer ${jwt}` },
-  });
-  const res = await verifyClerkToken(fake, env.CLERK_FAPI_HOST ?? "");
-  void (() => 0);
+  const res = await verifyClerkToken(jwt, env.CLERK_FAPI_HOST ?? "");
   return res.ok ? { ok: true, userId: res.userId } : { ok: false };
 }
 
@@ -589,8 +585,8 @@ export default {
     if (url.pathname === "/applications" || url.pathname.startsWith("/applications/")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) return new Response("not found", { status: 404 });
-      const json = (body: unknown) =>
-        new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
       const now = Math.floor(Date.now() / 1000);
 
       if (request.method === "GET" && url.pathname === "/applications") {
@@ -618,7 +614,7 @@ export default {
           const body = (await request.json().catch(() => ({}))) as { status?: string; notes?: string };
           const valid = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
           if (body.status && !valid.includes(body.status)) {
-            return json({ error: "invalid status" }, );
+            return json({ error: "invalid status" }, 400);
           }
           await env.DB.prepare(
             `UPDATE applications SET status = COALESCE(?, status), notes = COALESCE(?, notes),
@@ -633,12 +629,12 @@ export default {
           await recordRun(env.DB, "application", { notes: `app ${id} -> ${body.status ?? "notes"}` });
           return json({ ok: true });
         }
-        return json({ error: "unsupported" });
+        return json({ error: "unsupported" }, 405);
       }
 
       if (request.method === "POST" && url.pathname === "/applications") {
         const body = (await request.json().catch(() => ({}))) as { job_hash?: string; status?: string; notes?: string };
-        if (!body.job_hash) return json({ error: "job_hash required" });
+        if (!body.job_hash) return json({ error: "job_hash required" }, 400);
         const valid = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
         const status = body.status && valid.includes(body.status) ? body.status : "interested";
         await env.DB.prepare(
@@ -646,6 +642,7 @@ export default {
            VALUES (1, ?, ?, ?, ?, ?)
            ON CONFLICT(profile_id, job_hash) DO UPDATE SET
              status = excluded.status, notes = COALESCE(excluded.notes, applications.notes),
+             applied_at = COALESCE(applications.applied_at, excluded.applied_at),
              updated_at = excluded.updated_at`
         ).bind(body.job_hash, status, body.notes ?? null, status === "applied" ? now : null, now).run();
         const row = await env.DB.prepare(
@@ -657,7 +654,7 @@ export default {
         await recordRun(env.DB, "application", { notes: `tracked ${body.job_hash.slice(0, 12)} -> ${status}` });
         return json({ ok: true, id: row!.id });
       }
-      return json({ error: "unsupported" });
+      return json({ error: "unsupported" }, 405);
     }
 
     // ---- Jobs list API for the UI (auth-gated, scored-first) ----

@@ -45,12 +45,6 @@
 
   /* ---------- tabs ---------- */
   nav { display: flex; gap: 22px; padding: 10px 0 12px; border-bottom: 1px solid var(--rule); position: sticky; top: 0; background: var(--paper); z-index: 5; }
-  nav a {
-    font-family: ui-monospace, Menlo, monospace; font-size: 11px;
-    letter-spacing: 0.14em; text-transform: uppercase; text-decoration: none;
-    color: var(--ink-3); padding-bottom: 9px; cursor: pointer;
-  }
-  nav a.active { color: var(--ink); border-bottom: 2px solid var(--accent); }
 
   /* ---------- section titles ---------- */
   .section-title { margin: 34px 0 4px; }
@@ -75,7 +69,7 @@
   .row .title a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule-dark); }
   .row .title a:hover { color: var(--accent); }
   .row .meta { color: var(--ink-2); font-size: 13px; margin-top: 1px; }
-  .row .side { text-align: right; display: flex; flex-direction: column; gap: 3px; align-items: flex-end; }
+  .row .side { text-align: right; display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-content: flex-start; max-width: 280px; }
   .tag {
     font-family: ui-monospace, Menlo, monospace; font-size: 10px;
     letter-spacing: 0.1em; text-transform: uppercase;
@@ -170,20 +164,78 @@
   .digest a { color: var(--ink); }
   .empty { color: var(--ink-3); font-style: italic; margin-top: 14px; }
   footer { margin-top: 60px; border-top: 1px solid var(--rule); padding-top: 12px; }
+
+  /* ---------- digest (rendered markdown) ---------- */
+  .digest-md { font-size: 14.5px; }
+  .digest-md h1 { font-size: 22px; font-weight: 400; margin: 22px 0 6px; }
+  .digest-md h2 { font-size: 17px; font-weight: 400; font-style: italic; margin: 22px 0 6px;
+    padding-bottom: 6px; border-bottom: 1px solid var(--rule); }
+  .digest-md ul { list-style: none; }
+  .digest-md li { padding: 6px 0; border-bottom: 1px solid var(--rule); }
+  .digest-md p { margin: 10px 0; color: var(--ink-2); }
+  .digest-md a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule-dark); }
+  .digest-md a:hover { color: var(--accent); }
+  .digest-md code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; background: var(--tag-bg); padding: 0 4px; }
+
+  /* ---------- feedback ---------- */
+  .banner { margin-top: 18px; padding: 12px 14px; border: 1px solid var(--warn); color: var(--warn);
+    display: flex; gap: 12px; align-items: center; justify-content: space-between; font-size: 14px; }
+  .loading { color: var(--ink-3); font-style: italic; margin-top: 24px; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0;
+    background: var(--rule-dark); color: var(--paper); padding: 9px 16px; z-index: 60; pointer-events: none;
+    font-family: ui-monospace, Menlo, monospace; font-size: 12px; letter-spacing: 0.04em;
+    transition: opacity 0.15s, transform 0.15s; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast.err { background: var(--warn); }
+  .btn:disabled { opacity: 0.4; cursor: default; }
+  .btn:disabled:hover { background: none; color: var(--ink); }
+  .btn.primary.busy, .btn.busy { opacity: 0.6; cursor: progress; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  nav button { font: inherit; background: none; border: none; border-radius: 0;
+    font-family: ui-monospace, Menlo, monospace; font-size: 11px;
+    letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3);
+    padding: 0 0 9px; cursor: pointer; white-space: nowrap; }
+  nav button.active { color: var(--ink); border-bottom: 2px solid var(--accent); }
+  nav button.cmd { color: var(--accent); margin-left: auto; }
+  #panel .close { background: none; border: none; font-size: 12px; }
+  .help-list { margin-top: 18px; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
+  .help-list kbd { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; background: var(--tag-bg);
+    padding: 1px 6px; border: 1px solid var(--rule); }
+  .whoami-row { display: flex; align-items: center; gap: 10px; }
+
+  /* ---------- small screens ---------- */
+  @media (max-width: 720px) {
+    body { padding: 0 16px 90px; }
+    h1 { font-size: 26px; }
+    .masthead { flex-wrap: wrap; gap: 8px; }
+    .stats { flex-wrap: wrap; gap: 12px 20px; }
+    nav { gap: 16px; overflow-x: auto; scrollbar-width: none; }
+    nav button.cmd { display: none; }
+    .pipeline { grid-template-columns: 1fr; }
+    .col { border-left: none; padding: 0; margin-top: 18px; }
+    .row { grid-template-columns: 40px 1fr; }
+    .row .side { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
+    #panel { width: 100%; padding: 22px 16px; }
+    #cmdk { padding-top: 8vh; }
+    #cmdk .box { width: calc(100% - 32px); }
+    #gate { margin-top: 12vh; padding: 0 4px; }
+  }
 </style>
 </head>
 <body>
 <div id="gate" style="display:none">
-  <h1>Jobber <em>brie­fing</em></h1>
+  <h1>Jobber <em>briefing</em></h1>
   <div class="micro" style="margin-bottom:14px">private — sign in required</div>
   <button class="btn primary" id="clerk-gate-signin" style="display:none">Sign in with Clerk</button>
-  <div id="token-row" style="display:flex;gap:8px">
-    <input id="token-input" type="password" placeholder="digest token (fallback)">
+  <div id="token-row" style="display:flex;gap:8px;margin-top:14px">
+    <input id="token-input" type="password" placeholder="digest token (fallback)" autocomplete="current-password">
     <button class="btn" id="token-save">Enter</button>
   </div>
-  <p>Sign in with Clerk to open the briefing; the digest token is a fallback
+  <p id="gate-msg">Sign in with Clerk to open the briefing; the digest token is a fallback
   if Clerk is unavailable.</p>
 </div>
+
+<div id="boot" class="loading" style="text-align:center;margin-top:30vh">loading…</div>
 
 <div id="app" style="display:none">
   <header>
@@ -191,14 +243,11 @@
       <h1>Jobber <em>briefing</em></h1>
       <div class="date">
         <div class="micro" id="today"></div>
-        <div class="micro" style="color:var(--accent)" id="last-run"></div>
-      </div>
-    </div>
-    <div class="stats">
-      <div style="margin-left:auto;display:flex;align-items:center;gap:10px">
-        <span class="micro" id="whoami"></span>
-        <button class="btn" id="clerk-signin" style="display:none">Sign in</button>
-        <button class="btn" id="clerk-signout" style="display:none">Sign out</button>
+        <div class="micro" style="color:var(--accent)" id="last-run">nightly scan 04:00 UTC</div>
+        <div class="whoami-row" style="justify-content:flex-end;margin-top:6px">
+          <span class="micro" id="whoami"></span>
+          <button class="btn" id="signout" style="display:none">Sign out</button>
+        </div>
       </div>
     </div>
     <div class="stats">
@@ -206,17 +255,16 @@
       <div><span class="micro">applied</span><b id="st-applied">—</b></div>
       <div><span class="micro">interviewing</span><b id="st-interviewing">—</b></div>
       <div><span class="micro">rejected</span><b class="warn" id="st-rejected">—</b></div>
-      <div><span class="micro">live roles</span><b id="st-roles">—</b></div>
-      <div><span class="micro">boards</span><b id="st-boards">—</b></div>
+      <div><span class="micro">new roles</span><b id="st-roles">—</b></div>
     </div>
   </header>
 
   <nav>
-    <a data-view="pipeline" class="active">Pipeline</a>
-    <a data-view="matches">New matches</a>
-    <a data-view="digest">Digest</a>
-    <a data-view="aikeys">AI keys</a>
-    <a id="cmdk-open" style="color:var(--accent)">⌘K — command</a>
+    <button data-view="pipeline" class="active">Pipeline</button>
+    <button data-view="matches">New matches</button>
+    <button data-view="digest">Digest</button>
+    <button data-view="aikeys">AI keys</button>
+    <button id="cmdk-open" class="cmd">⌘K — command</button>
   </nav>
 
   <main id="main"></main>
@@ -226,93 +274,140 @@
   </footer>
 </div>
 
-<aside id="panel">
-  <span class="close" id="panel-close">esc ✕</span>
+<aside id="panel" aria-hidden="true">
+  <button class="close micro" id="panel-close" aria-label="Close">esc ✕</button>
   <div id="panel-body"></div>
 </aside>
 
-<div id="cmdk">
+<div id="cmdk" role="dialog" aria-label="Command bar">
   <div class="box">
     <input id="cmdk-input" placeholder="track, draft, or search — e.g. “track stripe applied”" autocomplete="off">
     <div class="results" id="cmdk-results"></div>
-    <div class="hint micro">enter to run · esc to close</div>
+    <div class="hint micro">↑↓ to pick · enter to run · esc to close</div>
   </div>
 </div>
 
+<div id="toast" role="status" aria-live="polite"></div>
+
 <script>
-let TOKEN = localStorage.getItem("jobber_token");
-let clerkLoaded = false;</script>
-<script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
-  src="https://settled-crane-6668.clerk.accounts.dev/clerk.js?v=5"></script>
+// Set up before the async Clerk script so its onload/onerror can never fire
+// before a handler exists.
+let TOKEN = null;
+try { TOKEN = localStorage.getItem("jobber_token"); } catch {}
+window.__clerk = "pending";
+function onClerkScript(ok) {
+  window.__clerk = ok ? "loaded" : "failed";
+  window.dispatchEvent(new Event("jobber:clerk"));
+}
+</script>
+<script async data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
+  src="https://settled-crane-6668.clerk.accounts.dev/clerk.js?v=5"
+  onload="onClerkScript(true)" onerror="onClerkScript(false)"></script>
 <script>
-const api = (path, opts) =>
-  fetch(path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN), opts)
-    .then(r => r.ok ? r : Promise.reject(r));
-
-const STATUSES = ["interested","drafted","applied","interviewing","offer","rejected","withdrawn"];
-const STATUS_LABEL = { interested: "interested", drafted: "drafted", applied: "applied",
-  interviewing: "interviewing", offer: "offer", rejected: "rejected", withdrawn: "withdrawn" };
-
-let state = { applications: [], jobs: [], view: "pipeline", focus: -1, catFilter: null };
-
-function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
+// ---------- helpers ----------
+const q = sel => document.querySelector(sel);
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+// Scraped URLs go into href: only allow http(s), never javascript:/data:.
+function safeUrl(u) {
+  try { const x = new URL(String(u ?? ""), location.href); return /^https?:$/.test(x.protocol) ? x.href : "#"; }
+  catch { return "#"; }
+}
 function daysAgo(ts) {
   if (!ts) return "";
-  const d = Math.floor((Date.now()/1000 - ts) / 86400);
-  return d === 0 ? "today" : d === 1 ? "1d ago" : d + "d ago";
+  const d = Math.floor((Date.now() / 1000 - ts) / 86400);
+  return d <= 0 ? "today" : d === 1 ? "1d ago" : d + "d ago";
+}
+function flagsText(raw) {
+  if (!raw || raw === "[]") return "";
+  try { const p = JSON.parse(raw); if (Array.isArray(p)) return p.join(", "); } catch {}
+  return String(raw).replace(/[\[\]"]/g, "");
+}
+function parseCats(raw) {
+  if (!raw) return [];
+  try { const p = JSON.parse(raw); return Array.isArray(p) ? p : []; } catch { return []; }
+}
+let toastTimer;
+function toast(msg, isErr = false) {
+  const t = q("#toast");
+  t.textContent = msg;
+  t.classList.toggle("err", isErr);
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
 }
 
-async function clerkAuth() {
-  if (TOKEN) return;
-  if (!window.Clerk?.load) return;
-  if (!clerkLoaded) {
-    await window.Clerk.load();
-    clerkLoaded = true;
-  }
-  if (window.Clerk.session) {
-    const jwt = await window.Clerk.session.getToken();
-    if (jwt) {
-      TOKEN = jwt;
-      localStorage.removeItem("jobber_token");
-      q("#whoami").textContent = "clerk: " + (window.Clerk.user?.username ?? window.Clerk.user?.firstName ?? "signed in");
-      q("#clerk-signout").style.display = "";
-      q("#clerk-signin").style.display = "none";
-      return true;
-    }
-  }
-  q("#clerk-signin").style.display = "";
-  return false;
+// ---------- auth ----------
+// Clerk session JWTs live ~60s, so never cache one: ask Clerk for a token on
+// every call (Clerk caches and refreshes it). The legacy digest token is static.
+const clerkSignedIn = () => Boolean(window.Clerk?.user);
+async function getToken() {
+  if (TOKEN) return TOKEN;
+  if (window.Clerk?.session) return await window.Clerk.session.getToken();
+  return null;
 }
-window.addEventListener("clerk:ready", async () => {
-  document.querySelectorAll("nav a[data-view]").forEach(el => el.addEventListener("click", () => { state.view = el.dataset.view; render(); }));
-  q("#clerk-signin").addEventListener("click", () => window.Clerk.openSignIn());
-  q("#clerk-signout").addEventListener("click", async () => { await window.Clerk.signOut(); location.reload(); });
-  const ok = await clerkAuth();
-  if (ok || await clerkAuth()) { q("#app").style.display = ""; loadAll(); }
-  else {
-    showGate();
-    q("#clerk-gate-signin").style.display = "";
-    const poll = setInterval(async () => {
-      if (await clerkAuth()) {
-        clearInterval(poll);
-        q("#gate").style.display = "none";
-        q("#app").style.display = "";
-        loadAll();
-      }
-    }, 500);
-    setTimeout(() => clearInterval(poll), 120000);
+class HttpError extends Error {
+  constructor(status, body) { super(`HTTP ${status}${body ? ": " + body : ""}`); this.status = status; }
+}
+async function api(path, opts = {}) {
+  const token = await getToken();
+  const headers = { ...(opts.headers ?? {}) };
+  if (token) headers.authorization = "Bearer " + token;
+  if (opts.body && !headers["content-type"]) headers["content-type"] = "application/json";
+  const r = await fetch(path, { ...opts, headers });
+  if (!r.ok) throw new HttpError(r.status, (await r.text().catch(() => "")).slice(0, 120));
+  return r;
+}
+const postJson = (path, body, method = "POST") => api(path, { method, body: JSON.stringify(body) });
+
+// Plain links (draft HTML/PDF) cannot send headers, so the token rides in the
+// URL. Open the tab synchronously (popup blockers) and point it once we have
+// a fresh token.
+async function openWithToken(path) {
+  const w = window.open("about:blank", "_blank");
+  try {
+    const token = await getToken();
+    const url = path + (token ? (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(token) : "");
+    if (w) w.location.href = url; else location.href = url;
+  } catch (e) {
+    w?.close();
+    toast("could not open draft — " + e.message, true);
   }
-});
+}
+
+// ---------- state ----------
+const STATUSES = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
+const CATS = ["Engineering","Product","Data","New grad","Payments","AI","Infra","Defense","Health","Trading","Big Tech","Gaming"];
+const VIEWS = ["pipeline", "matches", "digest", "aikeys"];
+let state = { applications: [], jobs: [], digest: null, view: "pipeline", focus: -1, catFilter: null,
+  loaded: false, error: null };
+try { const v = localStorage.getItem("jobber_view"); if (VIEWS.includes(v)) state.view = v; } catch {}
+
+function setView(v) {
+  state.view = v;
+  try { localStorage.setItem("jobber_view", v); } catch {}
+  render();
+}
+
 async function loadAll() {
   const [apps, jobs, digest] = await Promise.all([
     api("/applications").then(r => r.json()),
     api("/jobs?level=junior").then(r => r.json()),
-    api("/digest").then(r => r.text()).catch(() => "(no digest yet)"),
+    api("/digest").then(r => r.text()).catch(() => null),
   ]);
   state.applications = apps.applications ?? [];
   state.jobs = jobs.jobs ?? [];
   state.digest = digest;
-  renderStats(); render();
+  state.loaded = true;
+  state.error = null;
+  renderStats();
+  render();
+}
+async function reload() {
+  try { await loadAll(); }
+  catch (e) { state.error = e; render(); }
 }
 
 function renderStats() {
@@ -321,20 +416,32 @@ function renderStats() {
   q("#st-applied").textContent = a.filter(x => ["applied","interviewing","offer"].includes(x.status)).length;
   q("#st-interviewing").textContent = a.filter(x => ["interviewing","offer"].includes(x.status)).length;
   q("#st-rejected").textContent = a.filter(x => x.status === "rejected").length;
-  const week = state.jobs.filter(j => (j.first_seen ?? 0) > Date.now()/1000 - 7*86400).length;
+  const week = state.jobs.filter(j => (j.first_seen ?? 0) > Date.now() / 1000 - 7 * 86400).length;
   q("#st-roles").textContent = week + " / 7d";
 }
 
-function q(sel) { return document.querySelector(sel); }
+// ---------- views ----------
 function render() {
-  document.querySelectorAll("nav a[data-view]").forEach(el =>
+  document.querySelectorAll("nav button[data-view]").forEach(el =>
     el.classList.toggle("active", el.dataset.view === state.view));
+  state.focus = -1;
   const main = q("#main");
+  if (state.error && !state.loaded) {
+    main.innerHTML = `<div class="banner"><span>Could not load your data (${esc(state.error.message)}).</span>
+      <button class="btn" id="retry">Retry</button></div>`;
+    q("#retry").addEventListener("click", reload);
+    return;
+  }
+  if (!state.loaded) { main.innerHTML = `<div class="loading">loading…</div>`; return; }
   if (state.view === "pipeline") renderPipeline(main);
   else if (state.view === "matches") renderMatches(main);
   else if (state.view === "aikeys") renderAiKeys(main);
-  else main.innerHTML = `<div class="section-title"><h2>Digest</h2><div class="rule"></div></div>
-    <div class="digest">${esc(state.digest ?? "")}</div>`;
+  else renderDigest(main);
+  if (state.error) {
+    main.insertAdjacentHTML("afterbegin", `<div class="banner"><span>Last refresh failed (${esc(state.error.message)}); showing earlier data.</span>
+      <button class="btn" id="retry">Retry</button></div>`);
+    q("#retry").addEventListener("click", reload);
+  }
 }
 
 function renderPipeline(main) {
@@ -342,55 +449,57 @@ function renderPipeline(main) {
     { title: "Interested", key: "interested" },
     { title: "Drafted", key: "drafted" },
     { title: "Applied", key: "applied" },
-    { title: "Live", key: "interviewing" },
+    { title: "Interviewing", key: "interviewing" },
   ];
   const done = state.applications.filter(a => ["offer","rejected","withdrawn"].includes(a.status));
+  const empty = state.applications.length === 0;
   main.innerHTML = `
     <div class="section-title"><h2>Pipeline</h2><div class="rule"></div></div>
+    ${empty ? `<div class="empty">Nothing tracked yet. Open a role under <a href="#" id="go-matches">New matches</a>
+      and pick a status, or press ⌘K and type “track &lt;company&gt;”.</div>` : ""}
     <div class="pipeline">
       ${cols.map(c => {
         const items = state.applications.filter(a => a.status === c.key);
         return `<div class="col"><h3>${c.title}<span class="count mono">${items.length}</span></h3>
-          <ul>${items.map(a => `<li data-hash="${a.job_hash}">
+          <ul>${items.map(a => `<li data-hash="${esc(a.job_hash)}" tabindex="0">
             ${esc(a.title)}
             <div class="company">${esc(a.company)} · ${daysAgo(a.updated_at)}</div>
-          </li>`).join("") || `<li style="color:var(--ink-3);font-style:italic;border:none">—</li>`}</ul></div>`;
+          </li>`).join("") || `<li style="color:var(--ink-3);font-style:italic;border:none;cursor:default">—</li>`}</ul></div>`;
       }).join("")}
     </div>
     ${done.length ? `<div class="section-title"><h2>Closed</h2><div class="rule"></div></div>
       <div class="rows">${done.map(rowApp).join("")}</div>` : ""}`;
-  bindRows();
+  q("#go-matches")?.addEventListener("click", e => { e.preventDefault(); setView("matches"); });
+  bindRows(main);
 }
 
-function parseCats(raw) {
-  if (!raw) return [];
-  try { const p = JSON.parse(raw); return Array.isArray(p) ? p : []; } catch { return []; }
-}
 function renderMatches(main) {
-  const CATS = ["Engineering","Product","Data","New grad","Payments","AI","Infra","Defense","Health","Trading","Big Tech","Gaming"];
-  const active = state.catFilter ?? null;
+  const active = state.catFilter;
   const jobs = active ? state.jobs.filter(j => parseCats(j.categories).includes(active)) : state.jobs;
   const counts = {};
   for (const j of state.jobs) for (const c of parseCats(j.categories)) counts[c] = (counts[c] ?? 0) + 1;
-  const chips = CATS.map(c => `<button class="cat-chip ${active === c ? "active" : ""}" data-cat="${c}">${c}${counts[c] ? ` ${counts[c]}` : ""}</button>`).join("");
-  const tiers = [["A","Tier A — Portugal / remote Europe"],["B","Tier B — Dublin · London · Amsterdam"],["C","Tier C — rest of Europe"]];
+  const chips = CATS.filter(c => counts[c] || active === c)
+    .map(c => `<button class="cat-chip ${active === c ? "active" : ""}" data-cat="${esc(c)}">${esc(c)} ${counts[c] ?? 0}</button>`).join("");
+  const emptyMsg = state.jobs.length === 0
+    ? "No roles in the last 30 days yet — the nightly run picks up new ones at 04:00 UTC."
+    : `No roles tagged “${esc(active)}”. <a href="#" id="clear-cat">Show all</a>`;
   main.innerHTML = `
     <div class="section-title"><h2>New matches — last 30 days, scored first</h2><div class="rule"></div></div>
-    <div class="cat-bar">${chips}</div>
+    ${chips ? `<div class="cat-bar">${chips}</div>` : ""}
     <div class="rows">${
-      jobs.length === 0 ? `<div class="empty">No scored matches yet — the nightly run scores new roles as they appear.</div>` :
+      jobs.length === 0 ? `<div class="empty">${emptyMsg}</div>` :
       jobs.map(j => `
-      <div class="row" data-hash="${j.repost_hash}">
-        <div class="fit ${j.fit >= 70 ? "high" : ""}">${j.fit != null ? `<b>${j.fit}</b><span style="color:var(--ink-3)">/${j.quality ?? "—"}</span>` : "—"}</div>
+      <div class="row" data-hash="${esc(j.repost_hash)}" tabindex="0">
+        <div class="fit ${j.fit >= 70 ? "high" : ""}">${j.fit != null ? `<b>${esc(j.fit)}</b><span style="color:var(--ink-3)">/${esc(j.quality ?? "—")}</span>` : "—"}</div>
         <div class="main">
-          <div class="title"><a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a></div>
-          <div class="meta">${esc(j.company)}${j.city ? " · " + esc(j.city.split(";")[0]) : ""}${j.level === "senior" ? " · senior" : ""}</div>
+          <div class="title"><a href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${esc(j.title)}</a></div>
+          <div class="meta">${esc(j.company)}${j.city ? " · " + esc(String(j.city).split(";")[0]) : ""}${j.level === "senior" ? " · senior" : ""} · ${daysAgo(j.first_seen)}</div>
         </div>
         <div class="side">
           ${parseCats(j.categories).map(c => `<span class="tag cat">${esc(c)}</span>`).join("")}
-          <span class="tag tier-${esc(j.tier ?? "").toLowerCase()}">tier ${esc(j.tier ?? "")}</span>
-          ${j.application_status ? `<span class="tag status-${esc(j.application_status)}">${STATUS_LABEL[j.application_status] ?? esc(j.application_status)}</span>` : ""}
-          ${j.quality_flags && j.quality_flags !== "[]" ? `<span class="flags">${esc(String(j.quality_flags).replace(/[\[\]"]/g,"").slice(0,30))}</span>` : ""}
+          ${j.tier ? `<span class="tag tier-${esc(j.tier).toLowerCase()}">tier ${esc(j.tier)}</span>` : ""}
+          ${j.application_status ? `<span class="tag status-${esc(j.application_status)}">${esc(j.application_status)}</span>` : ""}
+          ${flagsText(j.quality_flags) ? `<span class="flags">${esc(flagsText(j.quality_flags).slice(0, 30))}</span>` : ""}
         </div>
       </div>`).join("")}
     </div>`;
@@ -399,228 +508,357 @@ function renderMatches(main) {
       state.catFilter = state.catFilter === el.dataset.cat ? null : el.dataset.cat;
       render();
     }));
-  bindRows();
+  q("#clear-cat")?.addEventListener("click", e => { e.preventDefault(); state.catFilter = null; render(); });
+  bindRows(main);
+}
+
+// Minimal, escape-first markdown for the digest: headings, bullets, **bold**,
+// [text](url) and `code`. Everything is escaped before any tag is added.
+function inlineMd(text) {
+  return esc(text)
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) =>
+      `<a href="${esc(safeUrl(u.replace(/&amp;/g, "&")))}" target="_blank" rel="noopener">${t}</a>`)
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+function renderMarkdown(md) {
+  const out = [];
+  let inList = false;
+  for (const line of md.split("\n")) {
+    const li = line.match(/^\s*[-*] (.*)$/);
+    if (li) { if (!inList) { out.push("<ul>"); inList = true; } out.push(`<li>${inlineMd(li[1])}</li>`); continue; }
+    if (inList) { out.push("</ul>"); inList = false; }
+    const h = line.match(/^(#{1,3}) (.*)$/);
+    if (h) out.push(`<h${h[1].length}>${inlineMd(h[2])}</h${h[1].length}>`);
+    else if (line.trim()) out.push(`<p>${inlineMd(line)}</p>`);
+  }
+  if (inList) out.push("</ul>");
+  return out.join("");
+}
+function renderDigest(main) {
+  main.innerHTML = `<div class="section-title"><h2>Digest</h2><div class="rule"></div></div>
+    ${state.digest ? `<div class="digest-md">${renderMarkdown(state.digest)}</div>`
+                   : `<div class="empty">No digest yet — the cron builds one after the 04:00 UTC run.</div>`}`;
 }
 
 // ---------- BYOK AI keys (DESIGN.md §5) ----------
 async function renderAiKeys(main) {
-  let data = null;
-  try { data = await api("/ai/providers").then(r => r.json()); } catch {}
+  main.innerHTML = `<div class="section-title"><h2>AI keys — your own provider</h2><div class="rule"></div></div>
+    <div class="loading">loading providers…</div>`;
+  let data = null, loadErr = null;
+  try { data = await api("/ai/providers").then(r => r.json()); } catch (e) { loadErr = e; }
+  if (state.view !== "aikeys") return; // user moved on while we were loading
   const providers = data?.providers ?? [];
   main.innerHTML = `
     <div class="section-title"><h2>AI keys — your own provider</h2><div class="rule"></div></div>
     <div class="aikeys">
-      <p class="micro" style="margin-bottom:16px">
+      <p class="micro" style="margin-bottom:16px;line-height:1.7">
         Paste your own API key once; drafts use it (billed to your provider account, a draft costs cents).
         The key is stored encrypted and used only for your drafts. Without a key, drafts use the free built-in model.
         Scoring always stays on the free default.${data && !data.masterKeyConfigured ? '<br><b style="color:var(--warn)">worker secret BYOK_MASTER_KEY is not set — saving keys will fail until it is.</b>' : ""}
       </p>
       ${providers.length ? providers.map(p => `
         <div class="row" style="cursor:default">
+          <div class="fit">${p.configured ? "✓" : ""}</div>
           <div class="main">
             <div class="title">${esc(p.label)}</div>
-            <div class="meta">${p.configured ? "key saved \u2713 drafts use this provider first" : "no key"}</div>
+            <div class="meta">${p.configured ? "key saved — drafts use this provider first" : "no key"}</div>
           </div>
           <div class="side"><button class="btn" data-remove="${esc(p.provider)}" ${p.configured ? "" : "disabled"}>Remove</button></div>
-        </div>`).join("") : `<div class="empty">Could not load providers — check the token.</div>`}
-      <div class="btnrow" style="margin-top:22px">
-        <select id="ai-provider" class="ai-select">
+        </div>`).join("") : `<div class="empty">Could not load providers${loadErr ? ` (${esc(loadErr.message)})` : ""}.</div>`}
+      ${providers.length ? `<div class="btnrow" style="margin-top:22px">
+        <select id="ai-provider">
           ${providers.map(p => `<option value="${esc(p.provider)}">${esc(p.label)}</option>`).join("")}
         </select>
         <input id="ai-key" type="password" placeholder="paste API key" autocomplete="off" style="flex:1;min-width:200px">
         <button class="btn primary" id="ai-save">Save key</button>
-      </div>
-      <div class="micro" id="ai-status" style="margin-top:10px"></div>
+      </div>` : ""}
     </div>`;
-  const status = q("#ai-status");
-  q("#ai-save").addEventListener("click", async () => {
+  q("#ai-save")?.addEventListener("click", async e => {
+    const btn = e.currentTarget;
     const provider = q("#ai-provider").value, apiKey = q("#ai-key").value.trim();
-    if (!apiKey) { status.textContent = "paste a key first"; return; }
-    status.textContent = "saving\u2026";
+    if (!apiKey) { toast("paste a key first", true); return; }
+    btn.disabled = true; btn.textContent = "saving…";
     try {
-      await api("/ai/providers", { method: "PUT",
-        headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, apiKey }) });
-      q("#ai-key").value = "";
-      status.textContent = "saved \u2713";
+      await postJson("/ai/providers", { provider, apiKey }, "PUT");
+      toast("key saved ✓");
       renderAiKeys(main);
-    } catch (e) { status.textContent = "save failed — check the key and that BYOK_MASTER_KEY is set"; }
+    } catch (err) {
+      toast("save failed — check the key and that BYOK_MASTER_KEY is set", true);
+      btn.disabled = false; btn.textContent = "Save key";
+    }
   });
-  q("#ai-key").addEventListener("keydown", e => { if (e.key === "Enter") q("#ai-save").click(); });
+  q("#ai-key")?.addEventListener("keydown", e => { if (e.key === "Enter") q("#ai-save").click(); });
   main.querySelectorAll("[data-remove]").forEach(el =>
     el.addEventListener("click", async () => {
-      if (!confirm("remove this key?")) return;
-      await api("/ai/providers/" + el.dataset.remove, { method: "DELETE" });
+      if (!confirm("Remove this key?")) return;
+      try { await api("/ai/providers/" + encodeURIComponent(el.dataset.remove), { method: "DELETE" }); toast("key removed"); }
+      catch (e) { toast("remove failed — " + e.message, true); }
       renderAiKeys(main);
     }));
 }
 
 function rowApp(a) {
-  return `<div class="row" data-hash="${a.job_hash}">
-    <div class="fit">${a.fit != null ? `<b>${a.fit}</b>` : "—"}</div>
+  return `<div class="row" data-hash="${esc(a.job_hash)}" tabindex="0">
+    <div class="fit">${a.fit != null ? `<b>${esc(a.fit)}</b>` : "—"}</div>
     <div class="main">
-      <div class="title"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></div>
+      <div class="title"><a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener">${esc(a.title)}</a></div>
       <div class="meta">${esc(a.company)}${a.notes ? " — " + esc(a.notes) : ""}</div>
     </div>
-    <div class="side"><span class="tag status-${esc(a.status)}">${STATUS_LABEL[a.status] ?? esc(a.status)}</span></div>
+    <div class="side"><span class="tag status-${esc(a.status)}">${esc(a.status)}</span></div>
   </div>`;
 }
 
-function bindRows() {
-  document.querySelectorAll(".row[data-hash], li[data-hash]").forEach(el =>
-    el.addEventListener("click", e => {
-      if (e.target.tagName === "A") return;
-      openPanel(el.dataset.hash);
-    }));
+function bindRows(root) {
+  root.querySelectorAll(".row[data-hash], li[data-hash]").forEach(el => {
+    el.addEventListener("click", e => { if (!e.target.closest("a")) openPanel(el.dataset.hash); });
+    el.addEventListener("keydown", e => { if (e.key === "Enter" && e.target === el) openPanel(el.dataset.hash); });
+  });
 }
 
 // ---------- panel ----------
-let panelHash = null;
 function findJob(hash) {
   return state.jobs.find(j => j.repost_hash === hash)
       ?? state.applications.find(a => a.job_hash === hash)
       ?? null;
 }
-async function openPanel(hash) {
-  panelHash = hash;
+function closePanel() {
+  q("#panel").classList.remove("open");
+  q("#panel").setAttribute("aria-hidden", "true");
+}
+function openPanel(hash) {
   const j = findJob(hash);
   if (!j) return;
   const app = state.applications.find(a => a.job_hash === hash);
-  const title = j.title, company = j.company, url = j.url;
-  const fit = j.fit, quality = j.quality;
+  const flags = flagsText(j.quality_flags);
   q("#panel-body").innerHTML = `
-    <h2>${esc(title)}</h2>
-    <div class="company">${esc(company)}${j.city ? " · " + esc(String(j.city).split(";")[0]) : ""}</div>
-    ${fit != null ? `<div class="fitline">fit ${fit} / quality ${quality ?? "—"}${j.quality_flags && j.quality_flags !== "[]" ? " · " + esc(String(j.quality_flags).replace(/[\[\]"]/g,"")) : ""}</div>` : ""}
+    <h2>${esc(j.title)}</h2>
+    <div class="company">${esc(j.company)}${j.city ? " · " + esc(String(j.city).split(";")[0]) : ""}</div>
+    ${j.fit != null ? `<div class="fitline">fit ${esc(j.fit)} / quality ${esc(j.quality ?? "—")}${flags ? " · " + esc(flags) : ""}</div>` : ""}
     <div class="btnrow">
-      <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open posting ↗</a>
-      <a class="btn primary" href="/draft/${encodeURIComponent(hash)}?token=${encodeURIComponent(TOKEN)}" target="_blank">Draft CV</a>
-      <a class="btn" href="/draft/${encodeURIComponent(hash)}.pdf?token=${encodeURIComponent(TOKEN)}" target="_blank">Draft PDF</a>
+      <a class="btn" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">Open posting ↗</a>
+      <button class="btn primary" data-draft="/draft/${encodeURIComponent(hash)}">Draft CV</button>
+      <button class="btn" data-draft="/draft/${encodeURIComponent(hash)}.pdf">Draft PDF</button>
     </div>
-    <div class="btnrow" id="status-row">
+    <div class="micro" style="margin-top:18px">status</div>
+    <div class="btnrow" id="status-row" style="margin-top:6px">
       ${STATUSES.map(s => `<button class="btn ${s === "rejected" || s === "withdrawn" ? "warn" : ""} ${app?.status === s ? "primary" : ""}"
-        data-status="${s}">${STATUS_LABEL[s]}</button>`).join("")}
+        data-status="${s}" aria-pressed="${app?.status === s}">${s}</button>`).join("")}
     </div>
     <textarea class="notes" id="notes" placeholder="notes — recruiter name, referral, next step…">${esc(app?.notes ?? "")}</textarea>
     <div class="btnrow"><button class="btn" id="save-notes">Save note</button></div>`;
-  q("#panel").classList.add("open");
+  const panel = q("#panel");
+  panel.classList.add("open");
+  panel.setAttribute("aria-hidden", "false");
+  panel.querySelectorAll("[data-draft]").forEach(b =>
+    b.addEventListener("click", () => openWithToken(b.dataset.draft)));
   q("#status-row").addEventListener("click", async e => {
-    const status = e.target.dataset?.status;
-    if (!status) return;
-    await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ job_hash: hash, status }) });
-    await loadAll(); openPanel(hash);
+    const btn = e.target.closest("[data-status]");
+    if (!btn) return;
+    btn.classList.add("busy");
+    try {
+      if (app) await postJson("/applications/" + app.id, { status: btn.dataset.status }, "PATCH");
+      else await postJson("/applications", { job_hash: hash, status: btn.dataset.status });
+      await loadAll();
+      toast("marked " + btn.dataset.status);
+      openPanel(hash);
+    } catch (err) {
+      btn.classList.remove("busy");
+      toast("could not update status — " + err.message, true);
+    }
   });
-  q("#save-notes").addEventListener("click", async () => {
+  q("#save-notes").addEventListener("click", async e => {
+    const btn = e.currentTarget;
     const notes = q("#notes").value;
-    if (app) await api("/applications/" + app.id, { method: "PATCH",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ notes }) });
-    else await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ job_hash: hash, notes }) });
-    await loadAll();
+    btn.disabled = true;
+    try {
+      if (app) await postJson("/applications/" + app.id, { notes }, "PATCH");
+      else await postJson("/applications", { job_hash: hash, notes });
+      await loadAll();
+      toast(app ? "note saved ✓" : "note saved — role tracked as interested");
+      openPanel(hash);
+    } catch (err) {
+      btn.disabled = false;
+      toast("could not save note — " + err.message, true);
+    }
   });
 }
-q("#panel-close").addEventListener("click", () => q("#panel").classList.remove("open"));
+q("#panel-close").addEventListener("click", closePanel);
 
 // ---------- command bar ----------
 const cmdk = q("#cmdk"), cmdkInput = q("#cmdk-input"), cmdkResults = q("#cmdk-results");
 let cmdkSel = 0;
-function openCmdk() { cmdk.classList.add("open"); cmdkInput.value = ""; renderCmdk(""); cmdkInput.focus(); }
+function openCmdk() {
+  if (q("#app").style.display === "none") return;
+  cmdk.classList.add("open"); cmdkInput.value = ""; renderCmdk(""); cmdkInput.focus();
+}
+const closeCmdk = () => cmdk.classList.remove("open");
 q("#cmdk-open").addEventListener("click", openCmdk);
-cmdk.addEventListener("click", e => { if (e.target === cmdk) cmdk.classList.remove("open"); });
+cmdk.addEventListener("click", e => { if (e.target === cmdk) closeCmdk(); });
 cmdkInput.addEventListener("input", () => renderCmdk(cmdkInput.value));
 cmdkInput.addEventListener("keydown", e => {
-  const items = [...cmdkResults.children];
+  const items = [...cmdkResults.querySelectorAll("[data-hash]")];
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
+    if (!items.length) return;
     cmdkSel = Math.max(0, Math.min(items.length - 1, cmdkSel + (e.key === "ArrowDown" ? 1 : -1)));
     items.forEach((el, i) => el.classList.toggle("sel", i === cmdkSel));
+    items[cmdkSel].scrollIntoView({ block: "nearest" });
   } else if (e.key === "Enter") {
     e.preventDefault();
-    const item = items[cmdkSel];
-    if (item) item.click();
+    items[cmdkSel]?.click();
   }
 });
 function renderCmdk(query) {
   cmdkSel = 0;
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  // command parse: track <match> <status>
+  // command parse: track <search words> [status]
   const trackMatch = words[0] === "track" && words.length >= 2;
   const status = STATUSES.find(s => words.includes(s));
   const searchTerms = trackMatch ? words.slice(1).filter(w => w !== status) : words;
-  const matches = state.jobs.filter(j =>
-    searchTerms.every(w => (j.title + " " + j.company).toLowerCase().includes(w)))
-    .slice(0, 7);
+  // Search applications too, so tracked roles older than 30 days are reachable.
+  const pool = [...state.jobs];
+  for (const a of state.applications)
+    if (!pool.some(j => j.repost_hash === a.job_hash)) pool.push({ ...a, repost_hash: a.job_hash });
+  const matches = pool.filter(j =>
+    searchTerms.every(w => `${j.title} ${j.company}`.toLowerCase().includes(w))).slice(0, 8);
+  const next = trackMatch ? (status ?? "interested") : "";
   cmdkResults.innerHTML = matches.map((j, i) => `
-    <div data-hash="${j.repost_hash}" data-status="${trackMatch ? (status ?? "interested") : ""}">
-      <span>${esc(j.title)}</span><span class="sub">${esc(j.company)}${trackMatch && status ? " → " + status : ""}</span>
+    <div data-hash="${esc(j.repost_hash)}" data-status="${next}" class="${i === 0 ? "sel" : ""}">
+      <span>${esc(j.title)}</span><span class="sub">${esc(j.company)}${next ? " → " + next : ""}</span>
     </div>`).join("")
-    || `<div><span class="sub">no matches${query ? ` for “${esc(query)}”` : ""}</span></div>`;
-  [...cmdkResults.children].forEach(el => el.addEventListener("click", async () => {
+    || `<div style="cursor:default"><span class="sub">no matches${query ? ` for “${esc(query)}”` : ""}</span></div>`;
+  cmdkResults.querySelectorAll("[data-hash]").forEach(el => el.addEventListener("click", async () => {
     const hash = el.dataset.hash;
-    if (!hash) return;
-    if (el.dataset.status) {
-      await api("/applications", { method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ job_hash: hash, status: el.dataset.status }) });
+    closeCmdk();
+    if (!el.dataset.status) { openPanel(hash); return; }
+    const app = state.applications.find(a => a.job_hash === hash);
+    try {
+      if (app) await postJson("/applications/" + app.id, { status: el.dataset.status }, "PATCH");
+      else await postJson("/applications", { job_hash: hash, status: el.dataset.status });
       await loadAll();
-      cmdk.classList.remove("open");
-    } else {
-      cmdk.classList.remove("open");
-      openPanel(hash);
-    }
+      toast("tracked → " + el.dataset.status);
+    } catch (err) { toast("could not track — " + err.message, true); }
   }));
+}
+
+// ---------- help ----------
+function showHelp() {
+  q("#panel-body").innerHTML = `<h2>Keyboard</h2>
+    <div class="help-list">
+      <kbd>1</kbd><span>Pipeline</span><kbd>2</kbd><span>New matches</span>
+      <kbd>3</kbd><span>Digest</span><kbd>4</kbd><span>AI keys</span>
+      <kbd>j</kbd><span>next row</span><kbd>k</kbd><span>previous row</span>
+      <kbd>enter</kbd><span>open focused row</span>
+      <kbd>⌘K / Ctrl K</kbd><span>command bar — e.g. “track stripe applied”</span>
+      <kbd>esc</kbd><span>close panel / command bar</span>
+    </div>`;
+  q("#panel").classList.add("open");
+  q("#panel").setAttribute("aria-hidden", "false");
 }
 
 // ---------- keys ----------
 document.addEventListener("keydown", e => {
-  if (e.key === "k" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openCmdk(); return; }
-  if (e.key === "Escape") { cmdk.classList.remove("open"); q("#panel").classList.remove("open"); return; }
-  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
-  const views = ["pipeline","matches","digest"];
-  if (e.key === "1" || e.key === "2" || e.key === "3") { state.view = views[+e.key - 1]; render(); }
-  if (e.key === "?") alert("1/2/3 — views · ⌘K — command (e.g. “track stripe applied”) · j/k — move · enter — open");
-  const rows = [...document.querySelectorAll(".row[data-hash]")];
-  if (e.key === "j" || e.key === "k") {
+  if (q("#app").style.display === "none") return;
+  if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openCmdk(); return; }
+  if (e.key === "Escape") { closeCmdk(); closePanel(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.closest("input, textarea, select, [contenteditable]") || cmdk.classList.contains("open")) return;
+  if (/^[1-4]$/.test(e.key)) { setView(VIEWS[+e.key - 1]); return; }
+  if (e.key === "?") { showHelp(); return; }
+  const rows = [...q("#main").querySelectorAll(".row[data-hash], li[data-hash]")];
+  if ((e.key === "j" || e.key === "k") && rows.length) {
     state.focus = Math.max(0, Math.min(rows.length - 1, state.focus + (e.key === "j" ? 1 : -1)));
     rows.forEach((r, i) => r.classList.toggle("kbd-focus", i === state.focus));
-    rows[state.focus]?.scrollIntoView({ block: "nearest" });
+    rows[state.focus].scrollIntoView({ block: "nearest" });
+    rows[state.focus].focus({ preventScroll: true });
   }
-  if (e.key === "Enter" && state.focus >= 0 && rows[state.focus]) openPanel(rows[state.focus].dataset.hash);
 });
 
-document.querySelectorAll("nav a[data-view]").forEach(el =>
-  el.addEventListener("click", () => { state.view = el.dataset.view; render(); }));
+document.querySelectorAll("nav button[data-view]").forEach(el =>
+  el.addEventListener("click", () => setView(el.dataset.view)));
 
 // ---------- boot ----------
-q("#today").textContent = new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-q("#last-run").textContent = "nightly scan 04:00 UTC";
-function boot() {
-  if (TOKEN) {
-    api("/jobs").then(loadAll).then(() => { q("#app").style.display = ""; }).catch(() => { localStorage.removeItem("jobber_token"); TOKEN = null; boot(); });
-  } else if (!window.Clerk?.load) {
-    showGate();
-  } else {
-    // wait for clerk:ready event; if no session after it, show the gate
-    setTimeout(() => { if (!q("#app").style.display) showGate(); }, 4000);
+q("#today").textContent = new Date().toLocaleDateString("en-GB",
+  { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+
+let appShown = false;
+function showApp(who) {
+  q("#boot").style.display = "none";
+  q("#gate").style.display = "none";
+  q("#app").style.display = "";
+  q("#whoami").textContent = who;
+  q("#signout").style.display = "";
+  if (!appShown) { appShown = true; render(); reload(); }
+}
+function showGate({ clerk, message } = {}) {
+  q("#boot").style.display = "none";
+  q("#app").style.display = "none";
+  q("#gate").style.display = "";
+  q("#clerk-gate-signin").style.display = clerk ? "" : "none";
+  if (message) q("#gate-msg").textContent = message;
+  if (!clerk) q("#token-input").focus();
+}
+q("#clerk-gate-signin").addEventListener("click", () => window.Clerk?.openSignIn());
+q("#token-save").addEventListener("click", async () => {
+  const v = q("#token-input").value.trim();
+  if (!v) return;
+  TOKEN = v;
+  try {
+    await api("/applications");
+    try { localStorage.setItem("jobber_token", v); } catch {}
+    showApp("token");
+  } catch (e) {
+    TOKEN = null;
+    q("#gate-msg").textContent = e.status === 404 ? "That token was not accepted." : "Could not reach the server — " + e.message;
   }
+});
+q("#token-input").addEventListener("keydown", e => { if (e.key === "Enter") q("#token-save").click(); });
+q("#signout").addEventListener("click", async () => {
+  try { localStorage.removeItem("jobber_token"); } catch {}
+  TOKEN = null;
+  if (clerkSignedIn()) await window.Clerk.signOut();
+  location.reload();
+});
+
+function waitForClerkScript(ms) {
+  return new Promise(resolve => {
+    if (window.__clerk !== "pending") return resolve(window.__clerk === "loaded");
+    const t = setTimeout(() => resolve(false), ms);
+    window.addEventListener("jobber:clerk", () => { clearTimeout(t); resolve(window.__clerk === "loaded"); }, { once: true });
+  });
+}
+function clerkName() {
+  const u = window.Clerk.user;
+  return u?.username ?? u?.firstName ?? u?.primaryEmailAddress?.emailAddress ?? "signed in";
+}
+
+async function boot() {
+  // 1. Legacy token saved from a previous visit.
+  if (TOKEN) {
+    try { await api("/applications"); showApp("token"); return; }
+    catch (e) {
+      if (e.status === 404 || e.status === 401) {
+        TOKEN = null;
+        try { localStorage.removeItem("jobber_token"); } catch {}
+      } else { showApp("token"); return; } // network blip: show app, it will offer retry
+    }
+  }
+  // 2. Clerk.
+  const loaded = await waitForClerkScript(8000);
+  if (!loaded || !window.Clerk?.load) {
+    showGate({ clerk: false, message: "Clerk could not be loaded — enter the digest token instead." });
+    return;
+  }
+  try { await window.Clerk.load(); }
+  catch { showGate({ clerk: false, message: "Clerk failed to start — enter the digest token instead." }); return; }
+  window.Clerk.addListener(({ user }) => {
+    if (user && !appShown) showApp("clerk: " + clerkName());
+  });
+  if (clerkSignedIn()) showApp("clerk: " + clerkName());
+  else showGate({ clerk: true });
 }
 boot();
-let gateShown = false;
-function showGate() {
-  if (gateShown) return;
-  gateShown = true;
-  q("#gate").style.display = "";
-  if (window.Clerk?.load) q("#clerk-gate-signin").style.display = "";
-  else q("#token-input").focus();
-  q("#clerk-gate-signin").addEventListener("click", () => window.Clerk.openSignIn());
-  q("#token-save").addEventListener("click", () => {
-    const v = q("#token-input").value.trim();
-    if (v) { localStorage.setItem("jobber_token", v); location.reload(); }
-  });
-  q("#token-input").addEventListener("keydown", e => { if (e.key === "Enter") q("#token-save").click(); });
-}
 </script>
 </body>
 </html>
