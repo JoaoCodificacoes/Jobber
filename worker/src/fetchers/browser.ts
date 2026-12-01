@@ -114,7 +114,7 @@ export async function fetchAppleWeb(opts: { browser?: unknown }): Promise<RawJob
     for (const city of cities) {
       await page.goto(`https://jobs.apple.com/en-us/search/result?location=${encodeURIComponent(city)}`, { waitUntil: "domcontentloaded", timeout: 30000 });
       await new Promise((r) => setTimeout(r, 8000));
-      const pageJobs: RawJob[] = await page.evaluate(domExtractor("/detail/"));
+      const pageJobs: RawJob[] = await page.evaluate(domExtractor, "/detail/");
       for (const j of pageJobs) {
         if (!seen.has(j.externalId)) {
           seen.add(j.externalId);
@@ -128,7 +128,7 @@ export async function fetchAppleWeb(opts: { browser?: unknown }): Promise<RawJob
 }
 
 // ---- Meta + JetBrains: rendered-DOM anchor extraction -----------------------
-const domExtractor = (hrefPattern: string) => async () => {
+const domExtractor = async (hrefPattern: string) => {
   const doc: any = (globalThis as any).document;
   const anchors: any[] = [...doc.querySelectorAll(`a[href*="${hrefPattern}"]`)];
   const seen = new Set<string>();
@@ -164,7 +164,7 @@ export async function fetchMetaWeb(opts: { browser?: unknown }): Promise<RawJob[
     } catch {
       /* fall through: extract whatever rendered */
     }
-    return page.evaluate(domExtractor("/jobs/"));
+    return page.evaluate(domExtractor, "/jobs/");
   });
 }
 
@@ -177,6 +177,6 @@ export async function fetchJetBrainsWeb(opts: { browser?: unknown }): Promise<Ra
     } catch {
       /* fall through */
     }
-    return page.evaluate(domExtractor("job"));
+    return page.evaluate(domExtractor, "job");
   });
 }
