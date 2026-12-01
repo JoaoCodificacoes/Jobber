@@ -6,7 +6,7 @@ account_id = "fc5a8e8e2638cc3800104d7a41b0fb00"
 
 # Step 1 skeleton: cron (1 of 5 free triggers) enqueues one message per company.
 [triggers]
-crons = ["0 0 31 2 ?"]  # never fires: placeholder to clear the legacy cron slot
+crons = ["0 0 31 2 *"]  # Feb 31 never occurs: clears the legacy cron slot
 
 [[queues.producers]]
 binding = "SCRAPE_QUEUE"
