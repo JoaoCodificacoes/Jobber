@@ -108,12 +108,12 @@ export async function fetchAppleWeb(opts: { browser?: unknown }): Promise<RawJob
     // Chrome, so scrape the rendered results page instead. Results are
     // client-rendered; give each city a few seconds to paint before
     // extracting detail links from the DOM.
-    const cities = ["Lisbon", "London", "Dublin", "Cork", "Munich", "Berlin", "Paris", "Amsterdam", "Barcelona", "Madrid", "Zurich", "Stockholm"];
+    const cities = ["Lisbon", "London", "Dublin", "Munich", "Berlin", "Paris", "Amsterdam", "Barcelona", "Madrid", "Zurich"];
     const jobs: RawJob[] = [];
     const seen = new Set<string>();
     for (const city of cities) {
       await page.goto(`https://jobs.apple.com/en-us/search/result?location=${encodeURIComponent(city)}`, { waitUntil: "domcontentloaded", timeout: 30000 });
-      await new Promise((r) => setTimeout(r, 8000));
+      await new Promise((r) => setTimeout(r, 20000));
       const pageJobs: RawJob[] = await page.evaluate(domExtractor, "/detail/");
       for (const j of pageJobs) {
         if (!seen.has(j.externalId)) {
@@ -130,7 +130,7 @@ export async function fetchAppleWeb(opts: { browser?: unknown }): Promise<RawJob
           .map((a: any) => a.getAttribute("href"))
           .filter((h: string) => h && h.length > 1)
           .slice(0, 25);
-        return `${hrefs.join(" | ")};;BODY ${(doc.body?.innerText ?? "").replace(/\n+/g, " / ").slice(0, 250)}`;
+        return `BODY ${(doc.body?.innerText ?? "").replace(/\n+/g, " / ").slice(0, 350)};;HREFS ${hrefs.join(" | ").slice(0, 120)}`;
       });
       throw new Error(`apple 0 jobs; hrefs: ${info.slice(0, 450)}`);
     }
