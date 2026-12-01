@@ -1,0 +1,93 @@
+// Clerk JWT verification, Workers-native (WebCrypto, no deps).
+// The JWKS comes from the instance's Frontend API host, derived from the
+// publishable key (public by design; lives in wrangler [vars]).
+
+export type AuthResult = { ok: true; userId: string } | { ok: false };
+
+function b64urlToBytes(input: string): Uint8Array {
+  const pad = input.length % 4 === 0 ? "" : "=".repeat(4 - (input.length % 4));
+  const b64 = input.replace(/-/g, "+").replace(/_/g, "/") + pad;
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+interface JwtHeader {
+  alg?: string;
+  kid?: string;
+}
+
+interface JwtPayload {
+  sub?: string;
+  exp?: number;
+  iss?: string;
+}
+
+interface Jwks {
+  keys?: { kid?: string; kty?: string; n?: string; e?: string; alg?: string; use?: string }[];
+}
+
+let jwksCache: { at: number; keys: NonNullable<Jwks["keys"]> } | null = null;
+
+async function getJwks(fapiHost: string): Promise<NonNullable<Jwks["keys"]>> {
+  if (jwksCache && Date.now() - jwksCache.at < 3600_000) return jwksCache.keys;
+  const res = await fetch(`https://${fapiHost}/.well-known/jwks.json`);
+  if (!res.ok) throw new Error(`jwks: HTTP ${res.status}`);
+  const json = (await res.json()) as Jwks;
+  jwksCache = { at: Date.now(), keys: json.keys ?? [] };
+  return jwksCache.keys;
+}
+
+export async function verifyClerkToken(
+  request: Request,
+  fapiHost: string
+): Promise<AuthResult> {
+  const auth = request.headers.get("authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return { ok: false };
+  const token = auth.slice(7);
+  const parts = token.split(".");
+  if (parts.length !== 3) return { ok: false };
+
+  let header: JwtHeader;
+  let payload: JwtPayload;
+  try {
+    header = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[0])));
+    payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[1])));
+  } catch {
+    return { ok: false };
+  }
+  if (header.alg !== "RS256" || !payload.sub) return { ok: false };
+  if (typeof payload.exp === "number" && payload.exp * 1000 < Date.now()) return { ok: false };
+  if (payload.iss && payload.iss !== `https://${fapiHost}`) return { ok: false };
+
+  const keys = await getJwks(fapiHost);
+  const jwk = keys.find((k) => k.kid === header.kid && k.kty === "RSA" && k.n && k.e);
+  if (!jwk) return { ok: false };
+
+  const cryptoKey = await crypto.subtle.importKey(
+    "jwk",
+    { kty: jwk.kty ?? "RSA", n: jwk.n!, e: jwk.e! },
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["verify"]
+  );
+  const data = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+  const signature = b64urlToBytes(parts[2]);
+  const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", cryptoKey, signature, data);
+  return valid ? { ok: true, userId: payload.sub } : { ok: false };
+}
+
+// Combined gate during the migration: Clerk JWT or the legacy token.
+export async function authorize(
+  request: Request,
+  env: { DIGEST_TOKEN?: string; CLERK_FAPI_HOST?: string },
+  urlToken?: string | null
+): Promise<{ ok: true; via: "clerk" | "token" } | { ok: false }> {
+  const clerk = env.CLERK_FAPI_HOST ? await verifyClerkToken(request, env.CLERK_FAPI_HOST) : null;
+  if (clerk?.ok) return { ok: true, via: "clerk" };
+  const token =
+    urlToken ?? request.headers.get("authorization")?.replace(/^Bearer /, "");
+  if (env.DIGEST_TOKEN && token === env.DIGEST_TOKEN) return { ok: true, via: "token" };
+  return { ok: false };
+}

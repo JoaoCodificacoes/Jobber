@@ -7,6 +7,7 @@ import { normalizeRaw } from "./normalize.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, scoreJob } from "./ai.js";
 import puppeteer from "@cloudflare/puppeteer";
+import { authorize } from "./auth.js";
 import { loadFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
@@ -219,8 +220,8 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/draft/")) {
-      const token = url.searchParams.get("token") ?? request.headers.get("authorization")?.replace(/^Bearer /, "");
-      if (!env.DIGEST_TOKEN || token !== env.DIGEST_TOKEN) {
+      const auth = await authorize(request, env, url.searchParams.get("token"));
+      if (!auth.ok) {
         return new Response("not found", { status: 404 });
       }
       const raw = decodeURIComponent(url.pathname.slice("/draft/".length));
@@ -267,8 +268,8 @@ export default {
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
     }
     if (url.pathname === "/digest") {
-      const token = url.searchParams.get("token") ?? request.headers.get("authorization")?.replace(/^Bearer /, "");
-      if (!env.DIGEST_TOKEN || token !== env.DIGEST_TOKEN) {
+      const auth = await authorize(request, env, url.searchParams.get("token"));
+      if (!auth.ok) {
         return new Response("not found", { status: 404 });
       }
       const latest = await env.DB.prepare(

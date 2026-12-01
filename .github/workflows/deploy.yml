@@ -27,6 +27,12 @@ jobs:
           SCRAPINGANT_API_KEY: ${{ secrets.SCRAPINGANT_API_KEY }}
         if: env.SCRAPINGANT_API_KEY != ''
         run: echo "$SCRAPINGANT_API_KEY" | npx wrangler secret put SCRAPINGANT_API_KEY
+      - name: Sync CLERK_SECRET_KEY secret
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+        if: env.CLERK_SECRET_KEY != ''
+        run: echo "$CLERK_SECRET_KEY" | npx wrangler secret put CLERK_SECRET_KEY
       - run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
