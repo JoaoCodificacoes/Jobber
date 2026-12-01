@@ -48,16 +48,24 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
     // one gets a rendered 404). Capture the pcsx XHR the page itself makes,
     // then replay it in the same browser context to read the JSON.
     const pcsxUrls: string[] = [];
+    const apiUrls: string[] = [];
     await page.setRequestInterception(true);
     page.on("request", (r: Request) => {
       if (r.url().includes("pcsx")) pcsxUrls.push(r.url());
+      if (/api|search|graphql|jobs/i.test(r.url()) && r.url().includes("microsoft")) apiUrls.push(r.url());
       void r.continue();
     });
     await page.goto("https://careers.microsoft.com/v2/global/en/search.html", { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForSelector("body", { timeout: 20000 });
     // give the page a few seconds to fire its search XHR
     await new Promise((r) => setTimeout(r, 8000));
-    if (pcsxUrls.length === 0) throw new Error("microsoft: no pcsx XHR observed on the search page");
+    if (pcsxUrls.length === 0) {
+      const info: string = await page.evaluate(async () => {
+        const doc: any = (globalThis as any).document;
+        return `${(globalThis as any).location?.href}\nbody: ${(doc.body?.innerText ?? "").slice(0, 200)}`;
+      });
+      throw new Error(`microsoft: no pcsx XHR; other api urls: ${apiUrls.slice(0, 6).join(" | ").slice(0, 300)}; ${info.slice(0, 200)}`);
+    }
     const first = pcsxUrls[0];
     const jobs: RawJob[] = [];
     let total = Infinity;
