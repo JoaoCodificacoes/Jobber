@@ -16,7 +16,7 @@ jobs:
           TARGET="https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&%24top=10&%24skip=0"
           run_case () {
             desc="$1"; shift
-            code=$(curl -s -o /tmp/sa.out -w "%{http_code}" "https://api.scrapingant.com/v2/general" \
+            code=$(curl -sG -o /tmp/sa.out -w "%{http_code}" "https://api.scrapingant.com/v2/general" \
               --data-urlencode "x-api-key=$SCRAPINGANT_API_KEY" \
               --data-urlencode "url=$TARGET" "$@" )
             echo "[$desc] outer HTTP $code"
@@ -29,7 +29,7 @@ jobs:
       - name: ScrapingAnt Netflix
         run: |
           TARGET="https://explore.jobs.netflix.net/api/apply/v2/jobs?num=10&start=0"
-          code=$(curl -s -o /tmp/sa2.out -w "%{http_code}" "https://api.scrapingant.com/v2/general" \
+          code=$(curl -sG -o /tmp/sa2.out -w "%{http_code}" "https://api.scrapingant.com/v2/general" \
             --data-urlencode "x-api-key=$SCRAPINGANT_API_KEY" \
             --data-urlencode "url=$TARGET" --data-urlencode "browser=false" --data-urlencode "proxy_type=residential" --data-urlencode "proxy_country=us")
           echo "netflix outer HTTP $code"
