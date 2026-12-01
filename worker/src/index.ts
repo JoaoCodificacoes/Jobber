@@ -354,7 +354,7 @@ export default {
           { headers: { "content-type": "application/json" } });
       }
       if (url.pathname === "/admin/clerk-cleanup" && request.method === "POST") {
-        const listRes = await bapi("/users?limit=100&email_address=[\"jobber-e2e-\"]");
+        const listRes = await bapi("/users?limit=100");
         const list = (await listRes.json()) as { data?: { id: string; email_addresses?: { email_address: string }[] }[] };
         const targets = (list.data ?? []).filter(u =>
           (u.email_addresses ?? []).some(e => e.email_address.startsWith("jobber-e2e-")));
