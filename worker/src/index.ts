@@ -6,6 +6,8 @@ import { persistJob } from "./jobs.js";
 import { normalizeRaw } from "./normalize.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, scoreJob } from "./ai.js";
+import { loadFacts } from "./facts.js";
+import { renderCvHtml, tailorSummary } from "./draft.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
 
 async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob; company: string }[]): Promise<{ scored: number; errors: string[] }> {
@@ -215,6 +217,34 @@ export default {
 
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/draft/")) {
+      const token = url.searchParams.get("token") ?? request.headers.get("authorization")?.replace(/^Bearer /, "");
+      if (!env.DIGEST_TOKEN || token !== env.DIGEST_TOKEN) {
+        return new Response("not found", { status: 404 });
+      }
+      const jobHash = decodeURIComponent(url.pathname.slice("/draft/".length));
+      const job = await env.DB.prepare(
+        `SELECT j.title, j.city, j.country, c.name AS company
+         FROM jobs j JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         WHERE j.repost_hash = ?`
+      ).bind(jobHash).first<{ title: string; city: string | null; country: string | null; company: string }>();
+      if (!job) return new Response("job not found", { status: 404 });
+      const facts = await loadFacts(env.DB, 1);
+      if (!facts) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
+      const ai = env.AI as unknown as Parameters<typeof tailorSummary>[0];
+      const location = `${job.city ?? ""} ${job.country ?? ""}`.trim() || "Europe";
+      const { summary, unsupported } = await tailorSummary(ai, facts, {
+        company: job.company,
+        title: job.title,
+        location,
+      });
+      const html = renderCvHtml(facts, { company: job.company, title: job.title, location }, summary);
+      await env.DB.prepare(
+        "INSERT INTO drafts (profile_id, job_hash, status, html, created_at) VALUES (1, ?, 'drafted', ?, ?)"
+      ).bind(jobHash, html, Math.floor(Date.now() / 1000)).run();
+      await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title}${unsupported ? " (HAS [UNSUPPORTED] MARKS - facts missing)" : ""}` });
+      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
     if (url.pathname === "/digest") {
       const token = url.searchParams.get("token") ?? request.headers.get("authorization")?.replace(/^Bearer /, "");
       if (!env.DIGEST_TOKEN || token !== env.DIGEST_TOKEN) {
