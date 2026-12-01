@@ -1,4 +1,5 @@
 import { fetchAmazon } from "./fetchers/amazon.js";
+import { fetchAppleWeb, fetchJetBrainsWeb, fetchMetaWeb, fetchMicrosoftWeb } from "./fetchers/browser.js";
 import { fetchAshby } from "./fetchers/ashby.js";
 import { fetchGoogle } from "./fetchers/google.js";
 import { fetchGreenhouse, fetchGreenhouseJobDescription } from "./fetchers/greenhouse.js";
@@ -76,6 +77,7 @@ type Fetcher = (opts: {
   slug: string;
   config?: Record<string, unknown>;
   proxy?: { scrapingantApiKey?: string; scraperApiKey?: string };
+  browser?: unknown;
 }) => Promise<{ externalId: string; title: string; locationText: string; url: string }[]>;
 
 const FETCHERS: Record<string, Fetcher> = {
@@ -85,6 +87,10 @@ const FETCHERS: Record<string, Fetcher> = {
   microsoft: fetchMicrosoft as unknown as Fetcher,
   netflix: fetchNetflix as unknown as Fetcher,
   workday: fetchWorkday as unknown as Fetcher,
+  "microsoft-web": fetchMicrosoftWeb as unknown as Fetcher,
+  "apple-web": fetchAppleWeb as unknown as Fetcher,
+  "meta-web": fetchMetaWeb as unknown as Fetcher,
+  "jetbrains-web": fetchJetBrainsWeb as unknown as Fetcher,
   greenhouse: fetchGreenhouse as Fetcher,
   lever: fetchLever as Fetcher,
   smartrecruiters: fetchSmartrecruiters as Fetcher,
@@ -137,6 +143,7 @@ async function processCompany(env: Env, companyId: number): Promise<string> {
         scrapingantApiKey: env.SCRAPINGANT_API_KEY,
         scraperApiKey: env.SCRAPER_API_KEY,
       },
+      browser: env.BROWSER,
     });
   } catch (err) {
     throw new Error(`${company.name} (${company.board_type}:${company.slug}): ${String(err instanceof Error ? err.message : err).slice(0, 120)}`);

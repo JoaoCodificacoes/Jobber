@@ -299,8 +299,8 @@
     {
       "name": "Microsoft",
       "active": true,
-      "board_type": "needs-browser",
-      "notes": "pcsx 429s all serverless egress incl ScrapingAnt browser path; needs Browser Rendering"
+      "board_type": "microsoft-web",
+      "notes": "Browser Rendering: real Chrome runs the site JS, then in-page API call (Microsoft/Apple) or rendered-DOM extraction (Meta/JetBrains)"
     },
     {
       "name": "CrowdStrike",
@@ -871,8 +871,8 @@
     {
       "name": "JetBrains",
       "active": true,
-      "board_type": "needs-browser",
-      "notes": "static JSON endpoint retired; careers page is a JS app"
+      "board_type": "jetbrains-web",
+      "notes": "Browser Rendering: real Chrome runs the site JS, then in-page API call (Microsoft/Apple) or rendered-DOM extraction (Meta/JetBrains)"
     },
     {
       "name": "Atlassian",
@@ -889,14 +889,14 @@
     {
       "name": "Meta",
       "active": true,
-      "board_type": "needs-browser",
-      "notes": "metacareers GraphQL requires browser-side tokens"
+      "board_type": "meta-web",
+      "notes": "Browser Rendering: real Chrome runs the site JS, then in-page API call (Microsoft/Apple) or rendered-DOM extraction (Meta/JetBrains)"
     },
     {
       "name": "Apple",
       "active": true,
-      "board_type": "needs-browser",
-      "notes": "search API soft-blocks datacenter (200 with empty results); page is client-rendered"
+      "board_type": "apple-web",
+      "notes": "Browser Rendering: real Chrome runs the site JS, then in-page API call (Microsoft/Apple) or rendered-DOM extraction (Meta/JetBrains)"
     },
     {
       "name": "Netflix",
