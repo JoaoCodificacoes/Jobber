@@ -131,6 +131,15 @@ export async function fetchAppleWeb(opts: { browser?: unknown }): Promise<RawJob
         }
         if ((res.searchResults ?? []).length === 0) break;
       }
+      if (jobs.length === 0) {
+        const r2 = await fetch("/api/v1/search", {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ query: "software", filters: {}, page: 1, locale: "en-us", sort: "newest" }),
+        });
+        const t2 = await r2.text();
+        throw new Error(`apple 0 jobs; probe HTTP ${r2.status}; body=${t2.slice(0, 200)}`);
+      }
       return jobs;
     });
   });
