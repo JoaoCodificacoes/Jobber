@@ -33,6 +33,10 @@ jobs:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
         if: env.CLERK_SECRET_KEY != ''
         run: echo "$CLERK_SECRET_KEY" | npx wrangler secret put CLERK_SECRET_KEY
+      - name: Remove legacy worker (frees queue consumer and cron slot)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler delete jobber --force || echo "legacy worker already gone"
       - run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
