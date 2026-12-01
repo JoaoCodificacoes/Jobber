@@ -116,13 +116,32 @@ async function recordRun(
     .run();
 }
 
-async function processCompany(env: Env, companyId: number): Promise<string> {
+const WORKER_URL = "https://jobber-pipeline.joao-david-ferreira14.workers.dev";
+const BROWSER_BOARDS = new Set(["microsoft-web", "apple-web", "meta-web", "jetbrains-web"]);
+
+async function processCompany(env: Env, companyId: number, inFetchHandler = false): Promise<string> {
   const company = await env.DB.prepare(
     "SELECT id, name, board_type, slug, config_json FROM companies WHERE id = ?"
   )
     .bind(companyId)
     .first<CompanyRow>();
   if (!company) return `company ${companyId}: not found`;
+
+  // Browser Rendering launches get 429'd from queue-consumer invocations but
+  // work from fetch invocations (verified with the /draft PDF route). When a
+  // browser board is processed from the queue, self-fetch this worker's
+  // /admin/browser-scrape route so the browser session runs in a fetch context.
+  if (BROWSER_BOARDS.has(company.board_type) && !inFetchHandler) {
+    const r = await fetch(
+      `${WORKER_URL}/admin/browser-scrape?companyId=${company.id}&token=${env.DIGEST_TOKEN ?? ""}`,
+      { method: "POST" }
+    );
+    if (!r.ok) {
+      throw new Error(`${company.name}: browser-scrape self-fetch HTTP ${r.status}`);
+    }
+    const j = (await r.json()) as { note?: string };
+    return j.note ?? `${company.name}: browser-scrape returned no note`;
+  }
 
   const fetcher = FETCHERS[company.board_type];
   if (!fetcher) return `${company.name}: board_type ${company.board_type} not fetchable yet`;
@@ -478,6 +497,15 @@ export default {
         });
       const workerUrl = "https://jobber-pipeline.joao-david-ferreira14.workers.dev";
 
+      if (url.pathname === "/admin/browser-scrape" && request.method === "POST") {
+        const companyId = Number(url.searchParams.get("companyId"));
+        if (!Number.isFinite(companyId) || companyId <= 0) {
+          return new Response("bad companyId", { status: 400 });
+        }
+        const note = await processCompany(env, companyId, true);
+        return new Response(JSON.stringify({ ok: true, note }),
+          { headers: { "content-type": "application/json" } });
+      }
       if (url.pathname === "/admin/clerk" && request.method === "GET") {
         const r = await bapi("/instance");
         const j = (await r.json()) as Record<string, unknown>;
