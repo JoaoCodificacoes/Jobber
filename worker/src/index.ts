@@ -135,6 +135,18 @@ async function processCompany(env: Env, companyId: number): Promise<string> {
     if (isNew) newJobs.push({ job, raw, company: company.name });
   }
 
+  // Greenhouse: fetch real descriptions for the jobs we will score
+  // (cap 20: subrequest headroom - list pages + descriptions + D1 stay under 50).
+  if (company.board_type === "greenhouse") {
+    let fetched = 0;
+    for (const nj of newJobs) {
+      if (fetched >= 20) break;
+      if (nj.job.level === "senior" || nj.raw.description) continue;
+      const desc = await fetchGreenhouseJobDescription(company.slug, nj.job.jobId);
+      if (desc) { nj.raw.description = desc; fetched++; }
+    }
+  }
+
   const { scored, errors } = await scoreNewJobs(env, newJobs);
   const errNote = errors.length > 0 ? `; ${errors.length} score errors: ${errors.slice(0, 2).join(" | ").slice(0, 120)}` : "";
 
