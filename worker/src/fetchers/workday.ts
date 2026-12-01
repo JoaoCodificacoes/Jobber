@@ -3,6 +3,8 @@ import type { RawJob } from "../types.js";
 const UA = "jobber/0.2 (+https://github.com/JoaoCodificacoes/Jobber)";
 
 const PAGE_SIZE = 20;
+// Workday sorts newest-first; paging 200 deep nightly catches new EU roles
+// while staying inside the free-tier subrequest budget (50/invocation).
 const MAX_PAGES = 10;
 
 interface WdPosting {

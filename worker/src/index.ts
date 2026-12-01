@@ -3,6 +3,7 @@ import { fetchAshby } from "./fetchers/ashby.js";
 import { fetchGreenhouse, fetchGreenhouseJobDescription } from "./fetchers/greenhouse.js";
 import { fetchLever } from "./fetchers/lever.js";
 import { fetchMicrosoft } from "./fetchers/microsoft.js";
+import { fetchNetflix } from "./fetchers/netflix.js";
 import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { fetchWorkday } from "./fetchers/workday.js";
 import { persistJob } from "./jobs.js";
@@ -69,6 +70,7 @@ const FETCHERS: Record<string, Fetcher> = {
   amazon: fetchAmazon as unknown as Fetcher,
   ashby: fetchAshby as Fetcher,
   microsoft: fetchMicrosoft as unknown as Fetcher,
+  netflix: fetchNetflix as unknown as Fetcher,
   workday: fetchWorkday as unknown as Fetcher,
   greenhouse: fetchGreenhouse as Fetcher,
   lever: fetchLever as Fetcher,

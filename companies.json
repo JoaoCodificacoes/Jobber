@@ -308,8 +308,8 @@
       "board_type": "workday",
       "notes": "Workday JSON search; multi-location needs detail calls",
       "config": {
-        "host": "crowdstrike.wd3.myworkdayjobs.com",
-        "site": "CrowdStrikeCareersSite"
+        "host": "crowdstrike.wd5.myworkdayjobs.com",
+        "site": "crowdstrikecareers"
       }
     },
     {
@@ -871,8 +871,8 @@
     {
       "name": "JetBrains",
       "active": true,
-      "board_type": "json-api",
-      "notes": "static JSON; only 2 roles worldwide (hiring freeze) — auto-deactivate on empty"
+      "board_type": "needs-browser",
+      "notes": "static JSON endpoint retired; careers page is a JS app"
     },
     {
       "name": "Atlassian",
@@ -901,8 +901,8 @@
     {
       "name": "Netflix",
       "active": true,
-      "board_type": "json-api",
-      "notes": "browser.py JSON"
+      "board_type": "netflix",
+      "notes": "Phenom CMS /api/apply/v2/jobs; verified 456 roles"
     },
     {
       "name": "Bloomberg",
@@ -1207,8 +1207,8 @@
       "board_type": "workday",
       "notes": "Workday JSON search per HANDOFF; multi-location needs detail calls; Workday JSON search per HANDOFF; multi-location needs detail calls",
       "config": {
-        "host": "nvidia.wd1.myworkdayjobs.com",
-        "site": "NVIDIAExternalJobSite"
+        "host": "nvidia.wd5.myworkdayjobs.com",
+        "site": "NVIDIAExternalCareerSite"
       }
     },
     {
