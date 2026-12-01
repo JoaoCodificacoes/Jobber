@@ -328,6 +328,7 @@ export default {
         const userRes = await bapi("/users", {
           method: "POST",
           body: JSON.stringify({
+            username: `jobber_e2e_${suffix}`,
             email_address: [`jobber-e2e-${suffix}@example.com`],
             first_name: "E2E",
             last_name: "Test",
