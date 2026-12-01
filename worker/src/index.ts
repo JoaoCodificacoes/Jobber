@@ -238,24 +238,20 @@ export default {
         inputs: Record<string, unknown>
       ) => Promise<{ response?: string }>;
       const out: Record<string, string> = {};
-      for (const model of [
-        "@cf/mistralai/mistral-small-3.1-24b-instruct",
-        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-        "@cf/openai/gpt-oss-20b",
-        "@cf/meta/llama-4-scout-17b-16e-instruct",
-      ]) {
+      const probes: [string, Record<string, unknown>][] = [
+        ["@cf/mistralai/mistral-small-3.1-24b-instruct", { messages: [{ role: "user", content: "Reply with strict JSON: {\"ok\":true}" }] }],
+        ["@cf/baai/bge-small-en-v1.5", { text: ["payments engineer"] }],
+        ["@cf/meta/llama-3.2-11b-vision-instruct", { messages: [{ role: "user", content: "say ok" }] }],
+      ];
+      for (const [model, inputs] of probes) {
         try {
-          const r = await run(model, {
-            messages: [
-              { role: "system", content: "Reply with strict JSON: {\"ok\":true}" },
-              { role: "user", content: "test" },
-            ],
-          });
-          out[model] = `OK: ${(r.response ?? "").slice(0, 80)}`;
+          const r = await run(model, inputs);
+          out[model] = `OK: ${JSON.stringify(r).slice(0, 100)}`;
         } catch (e) {
-          out[model] = `ERR: ${String(e instanceof Error ? e.message : e).slice(0, 120)}`;
+          out[model] = `ERR: ${String(e instanceof Error ? e.message : e).slice(0, 140)}`;
         }
       }
+      out["binding-keys"] = Object.keys(env.AI ?? {}).join(",");
       return new Response(JSON.stringify(out, null, 2), {
         headers: { "content-type": "application/json" },
       });
