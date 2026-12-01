@@ -235,7 +235,8 @@ export default {
       }
       const run = env.AI.run as unknown as (
         model: string,
-        inputs: Record<string, unknown>
+        inputs: Record<string, unknown>,
+        options?: unknown
       ) => Promise<{ response?: string }>;
       const out: Record<string, string> = {};
       const probes: [string, Record<string, unknown>][] = [
@@ -245,7 +246,7 @@ export default {
       ];
       for (const [model, inputs] of probes) {
         try {
-          const r = await run(model, inputs);
+          const r = await run(model, inputs, {});
           out[model] = `OK: ${JSON.stringify(r).slice(0, 100)}`;
         } catch (e) {
           out[model] = `ERR: ${String(e instanceof Error ? e.message : e).slice(0, 140)}`;
