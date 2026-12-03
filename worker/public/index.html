@@ -410,6 +410,7 @@
 <script>
 let TOKEN = localStorage.getItem("jobber_token");
 let clerkLoaded = false;
+let clerkSignedIn = false;
 let appRevealed = false;
 </script>
 <script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
@@ -417,9 +418,17 @@ let appRevealed = false;
   onerror="(function(){var s=document.createElement('script');s.async=true;s.setAttribute('data-clerk-publishable-key','pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ');s.onload=function(){window.__clerkScriptOk=true};s.onerror=function(){window.__clerkFailed=true};s.src='https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.browser.js?r='+Date.now();document.body.appendChild(s);})()"
   src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>
 <script>
-const api = (path, opts) =>
-  fetch(path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN), opts)
-    .then(r => r.ok ? r : Promise.reject(r));
+// Clerk session JWTs live ~60s, so ask Clerk for a fresh one per call and
+// send it as a Bearer header. The legacy static token rides the query string.
+async function api(path, opts = {}) {
+  const headers = { ...(opts.headers ?? {}) };
+  if (!TOKEN) {
+    const jwt = await window.Clerk?.session?.getToken?.();
+    if (jwt) headers["authorization"] = "Bearer " + jwt;
+  }
+  const r = await fetch(path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN ?? ""), { ...opts, headers });
+  return r.ok ? r : Promise.reject(r);
+}
 
 const STATUSES = ["interested","drafted","applied","interviewing","offer","rejected","withdrawn"];
 const STATUS_LABEL = { interested: "interested", drafted: "drafted", applied: "applied",
@@ -454,16 +463,19 @@ function mdToHtml(md) {
 
 // ---------- auth ----------
 async function clerkAuth() {
-  if (TOKEN) return true;
+  if (TOKEN || clerkSignedIn) return true;
   if (!window.Clerk?.load) return false;
   if (!clerkLoaded) {
     clerkLoaded = true;
-    try { await window.Clerk.load(); } catch { return false; }
+    try {
+      await window.Clerk.load();
+      window.Clerk.addListener?.(() => { if (!appRevealed && window.Clerk.session) revealApp(); });
+    } catch { return false; }
   }
   if (window.Clerk.session) {
     const jwt = await window.Clerk.session.getToken();
     if (jwt) {
-      TOKEN = jwt;
+      clerkSignedIn = true;
       localStorage.removeItem("jobber_token");
       q("#whoami").textContent = "clerk: " + (window.Clerk.user?.username ?? window.Clerk.user?.firstName ?? "signed in");
       return true;
@@ -492,6 +504,21 @@ async function signOut() {
   try { if (window.Clerk?.session) await window.Clerk.signOut(); } catch {}
   localStorage.removeItem("jobber_token");
   location.reload();
+}
+
+// Draft links cannot send headers: open the tab synchronously (popup
+// blockers), then point it at the URL once a fresh token is in hand.
+function openDraft(path) {
+  const w = window.open("about:blank", "_blank");
+  (async () => {
+    try {
+      let token = TOKEN;
+      if (!token) token = (await window.Clerk?.session?.getToken?.()) ?? "";
+      const url = path + (token ? (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(token) : "");
+      if (w) w.location.href = url; else location.href = url;
+    } catch { w?.close(); }
+  })();
+  return false;
 }
 
 // ---------- data ----------
@@ -680,8 +707,8 @@ async function sendChat() {
     } else if (data.intent === "draft") {
       inner += jobs.map(j => jobCard(j, `
         <div class="card-actions">
-          <a class="btn primary" href="/draft/${encodeURIComponent(j.repost_hash)}?token=${encodeURIComponent(TOKEN)}" target="_blank">Draft CV &#8599;</a>
-          <a class="btn" href="/draft/${encodeURIComponent(j.repost_hash)}.pdf?token=${encodeURIComponent(TOKEN)}" target="_blank">Draft PDF &#8599;</a>
+          <a class="btn primary" href="#" onclick="return openDraft('/draft/${encodeURIComponent(j.repost_hash)}')">Draft CV &#8599;</a>
+          <a class="btn" href="#" onclick="return openDraft('/draft/${encodeURIComponent(j.repost_hash)}.pdf')">Draft PDF &#8599;</a>
         </div>`)).join("");
     } else {
       inner += jobs.map(j => jobCard(j)).join("");
@@ -783,8 +810,8 @@ function renderDrafts(main) {
             <div class="when">${esc(d.company)} &middot; ${daysAgo(d.created_at)} &middot; ${esc(d.draft_status ?? "drafted")}</div>
           </div>
           <div class="btnrow" style="margin-top:0">
-            <a class="btn primary" href="/draft/${encodeURIComponent(d.job_hash)}?token=${encodeURIComponent(TOKEN)}" target="_blank">Open draft &#8599;</a>
-            <a class="btn" href="/draft/${encodeURIComponent(d.job_hash)}.pdf?token=${encodeURIComponent(TOKEN)}" target="_blank">PDF &#8599;</a>
+            <a class="btn primary" href="#" onclick="return openDraft('/draft/${encodeURIComponent(d.job_hash)}')">Open draft &#8599;</a>
+            <a class="btn" href="#" onclick="return openDraft('/draft/${encodeURIComponent(d.job_hash)}.pdf')">PDF &#8599;</a>
           </div>
         </div>`).join("")}</div>`}`;
 }
@@ -862,8 +889,8 @@ async function openPanel(hash) {
     ${j.fit != null ? `<div class="fitline">fit ${j.fit} / quality ${j.quality ?? "&mdash;"}${j.quality_flags && j.quality_flags !== "[]" ? " &middot; " + esc(String(j.quality_flags).replace(/[\[\]"]/g,"")) : ""}</div>` : ""}
     <div class="btnrow">
       <a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">Open posting &#8599;</a>
-      <a class="btn primary" href="/draft/${encodeURIComponent(hash)}?token=${encodeURIComponent(TOKEN)}" target="_blank">Draft CV</a>
-      <a class="btn" href="/draft/${encodeURIComponent(hash)}.pdf?token=${encodeURIComponent(TOKEN)}" target="_blank">Draft PDF</a>
+      <a class="btn primary" href="#" onclick="return openDraft('/draft/${encodeURIComponent(hash)}')">Draft CV</a>
+      <a class="btn" href="#" onclick="return openDraft('/draft/${encodeURIComponent(hash)}.pdf')">Draft PDF</a>
     </div>
     <div class="btnrow" id="status-row">
       ${STATUSES.map(s => `<button class="btn ${s === "rejected" || s === "withdrawn" ? "warn" : ""} ${app?.status === s ? "primary" : ""}"

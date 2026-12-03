@@ -45,7 +45,13 @@ export async function verifyClerkToken(
 ): Promise<AuthResult> {
   const auth = request.headers.get("authorization") ?? "";
   if (!auth.startsWith("Bearer ")) return { ok: false };
-  const token = auth.slice(7);
+  return verifyClerkJwt(auth.slice(7), fapiHost);
+}
+
+export async function verifyClerkJwt(
+  token: string,
+  fapiHost: string
+): Promise<AuthResult> {
   const parts = token.split(".");
   if (parts.length !== 3) return { ok: false };
 
@@ -79,15 +85,23 @@ export async function verifyClerkToken(
 }
 
 // Combined gate during the migration: Clerk JWT or the legacy token.
+// A Clerk JWT is accepted from either the Authorization header or the
+// ?token= query param (plain links like /draft/... cannot set headers);
+// the legacy static token works from either place too.
 export async function authorize(
   request: Request,
   env: { DIGEST_TOKEN?: string; CLERK_FAPI_HOST?: string },
   urlToken?: string | null
 ): Promise<{ ok: true; via: "clerk" | "token" } | { ok: false }> {
-  const clerk = env.CLERK_FAPI_HOST ? await verifyClerkToken(request, env.CLERK_FAPI_HOST) : null;
-  if (clerk?.ok) return { ok: true, via: "clerk" };
-  const token =
-    urlToken ?? request.headers.get("authorization")?.replace(/^Bearer /, "");
+  const headerToken = request.headers.get("authorization")?.replace(/^Bearer /, "");
+  if (env.CLERK_FAPI_HOST) {
+    for (const t of [headerToken, urlToken]) {
+      if (!t) continue;
+      const clerk = await verifyClerkJwt(t, env.CLERK_FAPI_HOST);
+      if (clerk.ok) return { ok: true, via: "clerk" };
+    }
+  }
+  const token = urlToken ?? headerToken;
   if (env.DIGEST_TOKEN && token === env.DIGEST_TOKEN) return { ok: true, via: "token" };
   return { ok: false };
 }
