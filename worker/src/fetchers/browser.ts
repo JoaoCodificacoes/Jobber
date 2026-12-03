@@ -52,38 +52,51 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
     // subrequests.
     // Capture the jobs XHR the careers SPA itself makes and replay that exact
     // URL: Eightfold 403s plain fetches but answers the site's own request.
-    const apiReq: { url: string } = { url: "https://apply.careers.microsoft.com/api/apply/v2/jobs?num=10&start=0" };
+    const apiReq: { url: string } = { url: "https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&domain=microsoft.com&%24top=100&%24skip=0" };
+    const seenApi: string[] = [];
+    const reqHeaders: Record<string, string> = {};
+    let sawJobsXhr = false;
     await page.setRequestInterception(true);
     page.on("request", (r: Request) => {
-      if (r.url().includes("/api/apply/v2/jobs")) apiReq.url = r.url();
+      if (r.url().includes("/api/")) {
+        seenApi.push(r.url());
+        if (r.url().includes("/api/pcsx/search")) {
+          sawJobsXhr = true;
+          apiReq.url = r.url();
+          Object.assign(reqHeaders, r.headers());
+        }
+      }
       void r.continue();
     });
     await page.goto("https://apply.careers.microsoft.com/careers", { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForSelector("body", { timeout: 20000 });
     await new Promise((r) => setTimeout(r, 12000));
-    return page.evaluate(async (reqInfo: { url: string }) => {
+    return page.evaluate(async (reqInfo: { url: string; headers?: Record<string, string>; sawJobsXhr?: boolean; seenApi?: string[] }) => {
       const jobs: { externalId: string; title: string; locationText: string; url: string }[] = [];
       let total = Infinity;
-      for (let start = 0; start < 500 && jobs.length < total; start += 100) {
-        const target = start === 0 ? reqInfo.url : reqInfo.url.replace(/start=[0-9]+/, `start=${start}`).replace(/num=[0-9]+/, "num=100");
+      for (let start = 0; start < 1200 && jobs.length < total; start += 100) {
+        const target = reqInfo.url.replace(/start=[0-9]+/, `start=${start}`);
         const r = await fetch(target, {
-          headers: { accept: "application/json" },
+          headers: { accept: "application/json", ...(reqInfo.headers ?? {}) },
         });
-        if (!r.ok) throw new Error(`eightfold in-page HTTP ${r.status}`);
+        if (!r.ok) throw new Error(`pcsx in-page HTTP ${r.status} for ${target.slice(0, 200)}`);
         const body: any = await r.json();
-        total = body.count ?? 0;
-        for (const p of body.positions ?? []) {
+        const data = body.data ?? body;
+        const positions = data.positions ?? [];
+        total = data.count ?? data.total ?? body.totalJobs ?? positions.length;
+        for (const p of positions) {
+          const loc = p.locationsText ?? p.location ?? (p.locations ?? []).map((l: any) => l.name ?? l).filter(Boolean).join(", ") ?? "";
           jobs.push({
-            externalId: String(p.id ?? ""),
-            title: (p.name ?? "").trim(),
-            locationText: (p.location ?? "").trim(),
+            externalId: String(p.id ?? p.displayJobId ?? ""),
+            title: (p.name ?? p.title ?? "").trim(),
+            locationText: String(loc).trim(),
             url: p.canonicalPositionUrl ?? "",
           });
         }
-        if ((body.positions ?? []).length === 0) break;
+        if (positions.length === 0) break;
       }
       return jobs;
-    }, apiReq);
+    }, { ...apiReq, headers: reqHeaders, sawJobsXhr, seenApi });
   });
 }
 
@@ -91,40 +104,42 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
 export async function fetchAppleWeb(opts: { browser?: unknown }): Promise<RawJob[]> {
   const env = { BROWSER: opts.browser };
   return withPage(env, async (page) => {
-    await page.goto("https://jobs.apple.com/en-us/search", NAV);
-    await page.waitForSelector("body", WAIT);
-    return page.evaluate(async () => {
-      const jobs: { externalId: string; title: string; locationText: string; url: string }[] = [];
-      let total = Infinity;
-      for (let p = 1; p <= 20 && jobs.length < total; p++) {
-        const body = { query: "", filters: {}, page: p, locale: "en-us", sort: "newest" };
-        const r = await fetch("/api/v1/search", {
-          method: "POST",
-          headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify(body),
-        });
-        if (!r.ok) throw new Error(`apple in-page HTTP ${r.status}`);
-        const j: any = await r.json();
-        const res = j.res ?? {};
-        total = res.totalRecords ?? 0;
-        for (const s of res.searchResults ?? []) {
-          const posting = s.postings?.[0] ?? s;
-          jobs.push({
-            externalId: String(posting.postingId ?? s.id ?? ""),
-            title: (posting.postingName ?? s.postingName ?? "").trim(),
-            locationText: (s.jobSummary?.locationsText ?? posting.locationsText ?? (s.jobLocations ?? []).map((l: any) => l.label).join(", ") ?? "").trim(),
-            url: `https://jobs.apple.com/en-us/posting/${posting.postingId ?? ""}`.replace(/\/$/, ""),
-          });
+    // Apple's search API serves an empty 200 even to a real (headless)
+    // Chrome, so scrape the rendered results page instead. Results are
+    // client-rendered; give each city a few seconds to paint before
+    // extracting detail links from the DOM.
+    const cities = ["Lisbon", "London", "Dublin"];
+    const jobs: RawJob[] = [];
+    const seen = new Set<string>();
+    for (const city of cities) {
+      await page.goto(`https://jobs.apple.com/en-us/search/result?location=${encodeURIComponent(city)}`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await new Promise((r) => setTimeout(r, 12000));
+      const pageJobs: RawJob[] = await page.evaluate(domExtractor, "/detail/");
+      for (const j of pageJobs) {
+        if (!seen.has(j.externalId)) {
+          seen.add(j.externalId);
+          if (!j.locationText) j.locationText = city;
+          jobs.push(j);
         }
-        if ((res.searchResults ?? []).length === 0) break;
       }
-      return jobs;
-    });
+    }
+    if (jobs.length === 0) {
+      const info: string = await page.evaluate(async () => {
+        const doc: any = (globalThis as any).document;
+        const hrefs: string[] = [...doc.querySelectorAll("a[href]")]
+          .map((a: any) => a.getAttribute("href"))
+          .filter((h: string) => h && h.length > 1)
+          .slice(0, 25);
+        return `BODY ${(doc.body?.innerText ?? "").replace(/\n+/g, " / ").slice(0, 350)};;HREFS ${hrefs.join(" | ").slice(0, 120)}`;
+      });
+      throw new Error(`apple 0 jobs; hrefs: ${info.slice(0, 450)}`);
+    }
+    return jobs;
   });
 }
 
 // ---- Meta + JetBrains: rendered-DOM anchor extraction -----------------------
-const domExtractor = (hrefPattern: string) => async () => {
+const domExtractor = async (hrefPattern: string) => {
   const doc: any = (globalThis as any).document;
   const anchors: any[] = [...doc.querySelectorAll(`a[href*="${hrefPattern}"]`)];
   const seen = new Set<string>();
@@ -160,7 +175,7 @@ export async function fetchMetaWeb(opts: { browser?: unknown }): Promise<RawJob[
     } catch {
       /* fall through: extract whatever rendered */
     }
-    return page.evaluate(domExtractor("/jobs/"));
+    return page.evaluate(domExtractor, "/jobs/");
   });
 }
 
@@ -173,6 +188,6 @@ export async function fetchJetBrainsWeb(opts: { browser?: unknown }): Promise<Ra
     } catch {
       /* fall through */
     }
-    return page.evaluate(domExtractor("job"));
+    return page.evaluate(domExtractor, "job");
   });
 }

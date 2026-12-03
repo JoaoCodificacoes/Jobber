@@ -15,6 +15,7 @@ import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, MODEL, scoreJob } from "./ai.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
+import { parseChatIntent } from "./chat.js";
 import { loadFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import {
@@ -677,6 +678,91 @@ export default {
       ).bind(...(tier ? [Math.floor(Date.now() / 1000) - 30 * 86400, tier] : [Math.floor(Date.now() / 1000) - 30 * 86400]))
        .all<Record<string, unknown>>();
       return new Response(JSON.stringify({ jobs: results ?? [] }), {
+        headers: { "content-type": "application/json" },
+      });
+    }
+
+    // ---- Chat endpoint (DESIGN.md §4): parse intent, answer with data,
+    // but never write — track/draft come back as candidates the UI confirms.
+    if (url.pathname === "/chat" && request.method === "POST") {
+      const auth = await authorize(request, env, url.searchParams.get("token"));
+      if (!auth.ok) return new Response("not found", { status: 404 });
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      const body = (await request.json().catch(() => ({}))) as { message?: string };
+      const message = (body.message ?? "").slice(0, 500);
+      if (!message.trim()) return json({ error: "message required" }, 400);
+
+      const parsed = await parseChatIntent(env.AI as unknown as Parameters<typeof scoreJob>[0], message);
+
+      const like = (terms: string[]) =>
+        terms
+          .map((t) => t.replace(/[^a-z0-9äöüßàéíóúñç ]/gi, "").trim())
+          .filter((t) => t.length > 1)
+          .slice(0, 6);
+
+      if (parsed.intent === "digest") {
+        const latest = await env.DB.prepare(
+          "SELECT markdown FROM digests ORDER BY created_at DESC LIMIT 1"
+        ).first<{ markdown: string }>();
+        return json({ reply: parsed.reply, intent: parsed.intent, parsed, digest: latest?.markdown ?? "" });
+      }
+
+      if (parsed.intent === "pipeline") {
+        const { results } = await env.DB.prepare(
+          `SELECT a.id, a.job_hash, a.status, a.notes, a.updated_at,
+                  j.title, c.name AS company
+           FROM applications a
+           JOIN jobs j ON j.repost_hash = a.job_hash
+           JOIN companies c ON c.board_type || ':' || c.slug = j.board
+           WHERE a.profile_id = 1
+           ORDER BY a.updated_at DESC LIMIT 50`
+        ).all<Record<string, unknown>>();
+        return json({ reply: parsed.reply, intent: parsed.intent, parsed, applications: results ?? [] });
+      }
+
+      const terms = like(parsed.terms);
+      const where: string[] = ["j.first_seen > ?"];
+      const binds: unknown[] = [Math.floor(Date.now() / 1000) - 30 * 86400];
+      if (parsed.intent === "search" && parsed.level !== "senior") where.push("j.level != 'senior'");
+      if (parsed.level === "senior") where.push("j.level = 'senior'");
+      if (parsed.tier) {
+        where.push("j.tier = ?");
+        binds.push(parsed.tier);
+      }
+      for (const t of terms) {
+        where.push("(lower(j.title) LIKE ? OR lower(c.name) LIKE ? OR lower(coalesce(j.city, '')) LIKE ?)");
+        binds.push(`%${t}%`, `%${t}%`, `%${t}%`);
+      }
+      const { results } = await env.DB.prepare(
+        `SELECT j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen,
+                c.name AS company, s.fit, s.quality, s.quality_flags,
+                a.id AS application_id, a.status AS application_status
+         FROM jobs j
+         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
+         LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
+         WHERE ${where.join(" AND ")}
+         ORDER BY s.fit DESC NULLS LAST, j.first_seen DESC
+         LIMIT ${parsed.intent === "search" ? 20 : 5}`
+      ).bind(...binds).all<Record<string, unknown>>();
+      return json({ reply: parsed.reply, intent: parsed.intent, parsed, jobs: results ?? [] });
+    }
+
+    // ---- Drafts list (generated CVs, regenerated on demand) ----
+    if (url.pathname === "/drafts") {
+      const auth = await authorize(request, env, url.searchParams.get("token"));
+      if (!auth.ok) return new Response("not found", { status: 404 });
+      const { results } = await env.DB.prepare(
+        `SELECT d.id, d.job_hash, d.created_at, d.status AS draft_status,
+                j.title, c.name AS company
+         FROM drafts d
+         JOIN jobs j ON j.repost_hash = d.job_hash
+         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         WHERE d.profile_id = 1
+         ORDER BY d.created_at DESC LIMIT 50`
+      ).all<Record<string, unknown>>();
+      return new Response(JSON.stringify({ drafts: results ?? [] }), {
         headers: { "content-type": "application/json" },
       });
     }

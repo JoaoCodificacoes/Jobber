@@ -3,18 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jobber — daily briefing</title>
+<title>Jobber — your job hunt, in conversation</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1917'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' font-style='italic' fill='%231d5c3f' text-anchor='middle'%3EJ%3C/text%3E%3C/svg%3E">
 <style>
   :root {
     --paper: #faf9f7;
+    --paper-2: #f3f1ec;
     --ink: #1a1917;
     --ink-2: #55534e;
     --ink-3: #8a867e;
     --rule: #e3e0da;
     --rule-dark: #1a1917;
-    --accent: #1d5c3f;        /* deep green: the only color */
-    --warn: #8a2b1d;          /* oxblood: rejections, flags */
+    --accent: #1d5c3f;
+    --accent-2: #164e34;
+    --warn: #8a2b1d;
     --tag-bg: #efede8;
+    --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+    --ease-lift: cubic-bezier(0.7, 0, 0.2, 1);
+    --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { background: var(--paper); }
@@ -23,7 +29,6 @@
     color: var(--ink);
     font-size: 15px; line-height: 1.45;
     -webkit-font-smoothing: antialiased;
-    max-width: 920px; margin: 0 auto; padding: 0 24px 120px;
   }
   .mono { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
   .micro {
@@ -31,420 +36,738 @@
     font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase;
     color: var(--ink-3);
   }
+  a { color: var(--ink); }
+  button { font: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  /* ---------- masthead ---------- */
-  header { border-bottom: 2px solid var(--rule-dark); padding: 28px 0 14px; }
-  .masthead { display: flex; justify-content: space-between; align-items: baseline; }
-  h1 { font-size: 34px; font-weight: 400; letter-spacing: -0.01em; }
-  h1 em { font-style: italic; color: var(--accent); }
-  .masthead .date { text-align: right; }
-  .stats { display: flex; gap: 28px; margin-top: 10px; }
-  .stats > div { display: flex; flex-direction: column; }
-  .stats b { font-family: ui-monospace, Menlo, monospace; font-size: 19px; font-weight: 400; }
-  .stats b.warn { color: var(--warn); }
-
-  /* ---------- tabs ---------- */
-  nav { display: flex; gap: 22px; padding: 10px 0 12px; border-bottom: 1px solid var(--rule); position: sticky; top: 0; background: var(--paper); z-index: 5; }
-
-  /* ---------- section titles ---------- */
-  .section-title { margin: 34px 0 4px; }
-  .section-title h2 { font-size: 21px; font-weight: 400; font-style: italic; }
-  .section-title .rule { height: 1px; background: var(--rule); margin-top: 8px; }
-
-  /* ---------- job rows ---------- */
-  .rows { margin-top: 6px; }
-  .row {
-    display: grid;
-    grid-template-columns: 52px 1fr auto;
-    gap: 14px; padding: 11px 6px 10px; align-items: baseline;
-    border-bottom: 1px solid var(--rule);
-    cursor: pointer; position: relative;
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: none; }
   }
-  .row:hover, .row.kbd-focus { background: #f3f1ec; }
-  .row .fit { font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
-  .row .fit b { font-weight: 400; }
-  .fit.high { color: var(--accent); }
-  .row .main { min-width: 0; }
-  .row .title { font-size: 15.5px; }
-  .row .title a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule-dark); }
-  .row .title a:hover { color: var(--accent); }
-  .row .meta { color: var(--ink-2); font-size: 13px; margin-top: 1px; }
-  .row .side { text-align: right; display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-content: flex-start; max-width: 280px; }
+  @keyframes dotBounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+    30% { transform: translateY(-4px); opacity: 1; }
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+  @keyframes coverIn {
+    from { opacity: 0; transform: translateY(22px) scale(0.96); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* ============ cover (login) ============ */
+  #cover {
+    position: fixed; inset: 0; z-index: 60; background: var(--paper);
+    display: flex; align-items: center; justify-content: center;
+    transition: transform 0.7s var(--ease-lift), opacity 0.7s var(--ease-lift);
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #cover::before, #cover::after, .cover-blob {
+    content: ""; position: absolute; border-radius: 50%; filter: blur(70px);
+    opacity: 0.55; will-change: transform;
+  }
+  #cover::before {
+    width: 46vmax; height: 46vmax; left: -12vmax; top: -14vmax;
+    background: radial-gradient(circle at 30% 30%, #b9e2cd, transparent 65%);
+    animation: blobDrift 18s ease-in-out infinite alternate;
+  }
+  #cover::after {
+    width: 40vmax; height: 40vmax; right: -10vmax; bottom: -12vmax;
+    background: radial-gradient(circle at 70% 70%, #f3d9c4, transparent 65%);
+    animation: blobDrift 22s ease-in-out infinite alternate-reverse;
+  }
+  .cover-blob {
+    width: 30vmax; height: 30vmax; left: 55%; top: 8%;
+    background: radial-gradient(circle at 50% 50%, #cfd9f2, transparent 65%);
+    animation: blobDrift 15s ease-in-out infinite alternate;
+  }
+  @keyframes blobDrift {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(6vmax, 4vmax, 0) scale(1.15); }
+  }
+  #cover.out { transform: translateY(-100%); opacity: 0.4; pointer-events: none; }
+  .cover-inner { position: relative; text-align: center; padding: 0 24px; max-width: 420px; }
+  .cover-mark {
+    font-size: clamp(56px, 13vw, 118px); font-weight: 700;
+    letter-spacing: -0.045em; line-height: 1;
+    display: inline-block;
+    white-space: nowrap;
+  }
+  .cover-mark span { display: inline-block; animation: coverIn 0.8s var(--ease-spring) both; }
+  .cover-mark span:nth-child(1) { animation-delay: 0.05s; }
+  .cover-mark span:nth-child(2) { animation-delay: 0.12s; }
+  .cover-mark span:nth-child(3) { animation-delay: 0.19s; }
+  .cover-mark span:nth-child(4) { animation-delay: 0.26s; }
+  .cover-mark span:nth-child(5) { animation-delay: 0.33s; }
+  .cover-mark span:nth-child(6) { animation-delay: 0.4s; }
+  #cover-cta { margin-top: 44px; animation: coverIn 0.8s var(--ease-spring) 0.55s both; }
+  #cover-cta[hidden] { display: none; }
+  #cover .btn {
+    border-radius: 999px; border: none; font-family: inherit;
+    font-size: 15px; letter-spacing: 0; text-transform: none; font-weight: 600;
+    padding: 15px 30px; min-height: 52px; color: var(--paper);
+    background: linear-gradient(180deg, var(--accent-2), var(--accent));
+    box-shadow: 0 10px 24px rgba(29,92,63,0.35), inset 0 1px 0 rgba(255,255,255,0.25);
+    transition: transform 0.25s var(--ease-spring), box-shadow 0.25s ease, filter 0.25s ease;
+  }
+  #cover .btn:hover { transform: translateY(-2px) scale(1.02); filter: brightness(1.06);
+    box-shadow: 0 14px 32px rgba(29,92,63,0.42), inset 0 1px 0 rgba(255,255,255,0.25); }
+  #cover .btn:active { transform: scale(0.97); }
+  #cover-cta .btn.primary { position: relative; overflow: hidden; animation: ctaBreathe 2.8s ease-in-out infinite; }
+  #cover-cta .btn.primary::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit;
+    background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.35) 50%, transparent 70%);
+    transform: translateX(-120%);
+    animation: ctaShine 3.4s var(--ease-out) infinite;
+    pointer-events: none;
+  }
+  @keyframes ctaShine { 0%, 60% { transform: translateX(-120%); } 90%, 100% { transform: translateX(120%); } }
+  @keyframes ctaBreathe {
+    0%, 100% { box-shadow: 0 10px 24px rgba(29,92,63,0.35), 0 0 0 0 rgba(29,92,63,0.35), inset 0 1px 0 rgba(255,255,255,0.25); }
+    50% { box-shadow: 0 12px 28px rgba(29,92,63,0.42), 0 0 0 14px rgba(29,92,63,0), inset 0 1px 0 rgba(255,255,255,0.25); }
+  }
+  .cta-arrows { display: inline-block; position: relative; width: 1.1em; height: 1em;
+    margin-left: 6px; overflow: hidden; vertical-align: -0.1em; }
+  .cta-arrows i { position: absolute; left: 0; top: 0; font-style: normal; line-height: 1;
+    transition: transform 0.4s var(--ease-spring), opacity 0.3s ease; }
+  .cta-arrows i:nth-child(2) { transform: translateX(-110%); opacity: 0; }
+  #cover-cta .btn.primary:hover .cta-arrows i:nth-child(1) { transform: translateX(110%); opacity: 0; }
+  #cover-cta .btn.primary:hover .cta-arrows i:nth-child(2) { transform: none; opacity: 1; }
+  #cover .btn:not(.primary) {
+    background: rgba(26,25,23,0.06); color: var(--ink); box-shadow: none;
+    border: 1px solid rgba(26,25,23,0.1); font-weight: 500;
+  }
+  #cover .btn:not(.primary):hover { background: rgba(26,25,23,0.1); filter: none; box-shadow: none; }
+  .cover-or { display: none; }
+  #cover .micro { font-family: inherit; font-size: 12.5px; letter-spacing: 0.02em;
+    text-transform: none; }
+
+  /* ============ app shell ============ */
+  #app { max-width: 980px; margin: 0 auto; padding: 0 24px 120px; }
+  #app[hidden] { display: none; }
+  .topbar {
+    position: sticky; top: 0; z-index: 10; background: var(--paper);
+    display: flex; align-items: center; gap: 22px;
+    padding: 20px 0 12px; border-bottom: 2px solid var(--rule-dark);
+  }
+  .brand { font-size: 24px; letter-spacing: -0.01em; white-space: nowrap; }
+  .brand em { font-style: italic; color: var(--accent); }
+  #app.in .topbar, #app.in main, #app.in footer { animation: fadeUp 0.55s var(--ease-out) both; }
+  #app.in main { animation-delay: 0.08s; }
+  #app.in footer { animation-delay: 0.16s; }
+  .topnav { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
+  .topnav a {
+    font-family: ui-monospace, Menlo, monospace; font-size: 11px;
+    letter-spacing: 0.14em; text-transform: uppercase; text-decoration: none;
+    color: var(--ink-3); padding: 10px 12px 12px; cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -14px; white-space: nowrap;
+    transition: color 0.15s ease;
+  }
+  .topnav a:hover { color: var(--ink); }
+  .topnav a.active { color: var(--ink); border-bottom-color: var(--accent); }
+  .userbox { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+  #whoami { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ============ buttons / tags ============ */
+  .btn {
+    font-family: ui-monospace, Menlo, monospace; font-size: 10.5px;
+    letter-spacing: 0.1em; text-transform: uppercase; padding: 10px 14px;
+    min-height: 40px; background: none; border: 1px solid var(--rule-dark);
+    cursor: pointer; color: var(--ink); text-decoration: none;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .btn:hover { background: var(--rule-dark); color: var(--paper); }
+  .btn.primary { background: var(--accent); color: var(--paper); border-color: var(--accent); }
+  .btn.primary:hover { background: var(--accent-2); }
+  .btn.warn { border-color: var(--warn); color: var(--warn); }
+  .btn.warn:hover { background: var(--warn); color: var(--paper); }
+  .btn.big { padding: 14px 22px; min-height: 52px; font-size: 11.5px; justify-content: center; }
+  .btn:disabled { opacity: 0.4; cursor: default; }
+  .btn:disabled:hover { background: none; color: var(--ink); }
   .tag {
     font-family: ui-monospace, Menlo, monospace; font-size: 10px;
     letter-spacing: 0.1em; text-transform: uppercase;
-    padding: 2px 7px; background: var(--tag-bg); color: var(--ink-2);
+    padding: 3px 8px; background: var(--tag-bg); color: var(--ink-2);
+    display: inline-block;
   }
   .tag.status-applied { background: var(--accent); color: var(--paper); }
-  .tag.status-interviewing { background: var(--rule-dark); color: var(--paper); }
+  .tag.status-interviewing, .tag.status-offer { background: var(--rule-dark); color: var(--paper); }
   .tag.status-rejected, .tag.status-withdrawn { background: transparent; color: var(--warn); border: 1px solid var(--warn); }
   .tag.tier-a { background: var(--rule-dark); color: var(--paper); }
   .tag.cat { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
-  .cat-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+  .flags { color: var(--warn); font-family: ui-monospace, Menlo, monospace; font-size: 10px; letter-spacing: 0.06em; }
+
+  /* ============ section headers ============ */
+  .section-title { margin: 30px 0 6px; }
+  .section-title h2 { font-size: 21px; font-weight: 400; font-style: italic; }
+  .section-title .rule { height: 1px; background: var(--rule); margin-top: 8px; }
+  .empty { color: var(--ink-3); font-style: italic; margin-top: 14px; }
+
+  /* ============ chat ============ */
+  .chat-wrap { display: flex; flex-direction: column; min-height: calc(100vh - 220px); }
+  .stat-strip { display: flex; flex-wrap: wrap; gap: 26px; padding: 14px 0 16px;
+    border-bottom: 1px solid var(--rule); }
+  .stat-strip > div { display: flex; flex-direction: column; }
+  .stat-strip b { font-family: ui-monospace, Menlo, monospace; font-size: 19px; font-weight: 400; }
+  .stat-strip b.warn { color: var(--warn); }
+  #chat-log { flex: 1; padding: 18px 0 8px; display: flex; flex-direction: column; gap: 4px; }
+  .msg { max-width: 88%; animation: fadeUp 0.35s var(--ease-out) both; }
+  .msg.user { align-self: flex-end; text-align: right; }
+  .msg .bubble {
+    background: var(--paper-2); border: 1px solid var(--rule);
+    padding: 10px 14px; font-size: 14.5px; text-align: left;
+  }
+  .msg.user .bubble { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .msg .who { margin-bottom: 4px; }
+  .msg .reply { font-size: 14.5px; margin-bottom: 4px; }
+  .parsed {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    margin: 6px 0 10px; padding: 6px 10px; border-left: 2px solid var(--accent);
+    background: var(--paper-2);
+  }
+  .parsed .micro { color: var(--accent); }
+  .msg .digest { white-space: pre-wrap; font-size: 14px; }
+  .msg .digest h1, .msg .digest h2 { font-weight: 400; margin: 14px 0 4px; font-size: 16px; }
+  .msg .digest ul { list-style: none; }
+  .typing { display: inline-flex; gap: 4px; padding: 12px 14px; }
+  .typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3);
+    animation: dotBounce 1.1s infinite ease-in-out; }
+  .typing i:nth-child(2) { animation-delay: 0.15s; }
+  .typing i:nth-child(3) { animation-delay: 0.3s; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 0 10px; }
+  .chip {
+    font-family: ui-monospace, Menlo, monospace; font-size: 10.5px;
+    letter-spacing: 0.1em; text-transform: uppercase; padding: 9px 13px;
+    border: 1px solid var(--rule); border-radius: 999px; background: transparent;
+    color: var(--ink-2); cursor: pointer; min-height: 36px;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .composer { display: flex; gap: 10px; padding: 12px 0 6px;
+    border-top: 2px solid var(--rule-dark); margin-top: 8px; }
+  .composer input {
+    flex: 1; min-width: 0; border: none; outline: none; background: transparent;
+    font-family: Georgia, serif; font-size: 16px; color: var(--ink); padding: 10px 2px;
+  }
+  .composer input::placeholder { color: var(--ink-3); font-style: italic; }
+
+  /* ============ job cards ============ */
+  .jobs { display: flex; flex-direction: column; }
+  .job {
+    display: grid; grid-template-columns: 52px 1fr auto; gap: 16px;
+    padding: 15px 8px 14px; align-items: center;
+    border-bottom: 1px solid var(--rule); cursor: pointer; position: relative;
+    transition: background 0.15s ease;
+  }
+  .job:hover, .job.kbd-focus { background: var(--paper-2); }
+  .jobs .job { animation: fadeUp 0.4s var(--ease-out) both; }
+  .jobs .job:nth-child(1) { animation-delay: 0.02s; }
+  .jobs .job:nth-child(2) { animation-delay: 0.06s; }
+  .jobs .job:nth-child(3) { animation-delay: 0.10s; }
+  .jobs .job:nth-child(4) { animation-delay: 0.14s; }
+  .jobs .job:nth-child(5) { animation-delay: 0.18s; }
+  .jobs .job:nth-child(6) { animation-delay: 0.22s; }
+  .jobs .job:nth-child(7) { animation-delay: 0.26s; }
+  .jobs .job:nth-child(8) { animation-delay: 0.30s; }
+  .jobs .job:nth-child(n+9) { animation-delay: 0.34s; }
+  .ring { width: 44px; height: 44px; position: relative; }
+  .ring circle { fill: none; stroke-width: 3.5; }
+  .ring .ring-bg { stroke: var(--rule); }
+  .ring .ring-fg { stroke: var(--accent); stroke-linecap: round;
+    stroke-dasharray: 100.5; stroke-dashoffset: 100.5;
+    transform: rotate(-90deg); transform-origin: 50% 50%;
+    transition: stroke-dashoffset 0.9s var(--ease-out); }
+  .ring .ring-num {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-family: ui-monospace, Menlo, monospace; font-size: 13px;
+  }
+  .job .main { min-width: 0; }
+  .job .title { font-size: 15.5px; }
+  .job .title a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule-dark); }
+  .job .title a:hover { color: var(--accent); }
+  .job .meta { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+  .job .side { text-align: right; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+  .job .side .tagrow { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; max-width: 260px; }
+  .cat-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
   .cat-chip {
     font-family: ui-monospace, Menlo, monospace; font-size: 10.5px;
     letter-spacing: 0.1em; text-transform: uppercase;
-    padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px;
-    background: transparent; color: var(--ink-2); cursor: pointer;
+    padding: 9px 13px; border: 1px solid var(--rule); border-radius: 999px;
+    background: transparent; color: var(--ink-2); cursor: pointer; min-height: 36px;
+    transition: border-color 0.15s ease, color 0.15s ease;
   }
-  .cat-chip.active { border-color: var(--accent); color: var(--accent); }
-  .flags { color: var(--warn); font-family: ui-monospace, Menlo, monospace; font-size: 10px; letter-spacing: 0.06em; }
+  .cat-chip.active, .cat-chip:hover { border-color: var(--accent); color: var(--accent); }
+  .confirm-note { font-style: italic; color: var(--accent); padding: 8px 0 2px; }
+  .card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 
-  /* ---------- pipeline columns ---------- */
+  /* ============ pipeline board ============ */
   .pipeline { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-top: 8px; }
   .col { border-left: 1px solid var(--rule); padding: 0 14px; }
   .col:first-child { border-left: none; padding-left: 0; }
   .col h3 { font-size: 12px; font-family: ui-monospace, Menlo, monospace; font-weight: 400;
-    letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3); }
+    letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3); padding: 8px 0; }
   .col .count { float: right; }
-  .col ul { list-style: none; margin-top: 8px; }
-  .col li { padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 14px; cursor: pointer; }
-  .col li:hover { background: #f3f1ec; }
+  .col ul { list-style: none; }
+  .col li { padding: 10px 4px; border-bottom: 1px solid var(--rule); font-size: 14px;
+    cursor: pointer; transition: background 0.15s ease; }
+  .col li:hover { background: var(--paper-2); }
   .col .company { color: var(--ink-2); font-size: 12.5px; }
   .col .when { color: var(--ink-3); font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; }
+  .col li.empty-col { color: var(--ink-3); font-style: italic; border: none; cursor: default; }
+  .col li.empty-col:hover { background: none; }
 
-  /* ---------- detail panel ---------- */
+  /* ============ detail panel ============ */
   #panel {
-    position: fixed; right: 0; top: 0; bottom: 0; width: 380px;
+    position: fixed; right: 0; top: 0; bottom: 0; width: min(400px, 100vw);
     background: #fff; border-left: 1px solid var(--rule-dark);
     box-shadow: -8px 0 24px rgba(0,0,0,0.07);
     padding: 26px 24px; overflow-y: auto; transform: translateX(105%);
-    transition: transform 0.18s ease; z-index: 20; display: flex; flex-direction: column;
+    transition: transform 0.22s var(--ease-out); z-index: 20; display: flex; flex-direction: column;
   }
   #panel.open { transform: none; }
   #panel h2 { font-size: 19px; font-weight: 400; line-height: 1.3; }
   #panel .company { font-style: italic; color: var(--ink-2); margin-top: 3px; }
-  #panel .close { position: absolute; top: 18px; right: 18px; cursor: pointer; font-family: ui-monospace, Menlo, monospace; color: var(--ink-3); }
+  #panel .close { position: absolute; top: 14px; right: 16px; cursor: pointer;
+    font-family: ui-monospace, Menlo, monospace; color: var(--ink-3); padding: 8px; }
   .btnrow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
-  .btn {
-    font-family: ui-monospace, Menlo, monospace; font-size: 10.5px;
-    letter-spacing: 0.1em; text-transform: uppercase; padding: 6px 10px;
-    background: none; border: 1px solid var(--rule-dark); cursor: pointer; color: var(--ink);
-  }
-  .btn:hover { background: var(--rule-dark); color: var(--paper); }
-  .btn.primary { background: var(--accent); color: var(--paper); border-color: var(--accent); }
-  .btn.primary:hover { background: #164e34; }
-  .btn.warn { border-color: var(--warn); color: var(--warn); }
-  .btn.warn:hover { background: var(--warn); color: var(--paper); }
   #panel .fitline { font-family: ui-monospace, Menlo, monospace; font-size: 12px; margin-top: 14px; color: var(--ink-2); }
   #panel .notes { width: 100%; margin-top: 14px; border: 1px solid var(--rule); padding: 8px;
     font-family: Georgia, serif; font-size: 13.5px; min-height: 70px; background: var(--paper); }
   #panel .flags-line { color: var(--warn); font-size: 12.5px; margin-top: 10px; }
 
-  /* ---------- BYOK AI keys ---------- */
+  /* ============ settings / drafts ============ */
   .aikeys input, .aikeys select {
     font-family: ui-monospace, Menlo, monospace; font-size: 12.5px;
-    border: 1px solid var(--rule-dark); padding: 6px 8px; background: var(--paper); color: var(--ink);
+    border: 1px solid var(--rule-dark); padding: 9px 8px; background: var(--paper); color: var(--ink);
+    min-height: 40px;
   }
   .aikeys select { text-transform: none; }
+  .draft-row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center;
+    padding: 13px 6px; border-bottom: 1px solid var(--rule); }
+  .draft-row .when { color: var(--ink-3); font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; margin-top: 2px; }
 
-  /* ---------- command bar ---------- */
-  #cmdk { position: fixed; z-index: 40; inset: 0; display: none;
-    background: rgba(26,25,23,0.25); align-items: flex-start; justify-content: center; padding-top: 14vh; }
-  #cmdk.open { display: flex; }
-  #cmdk .box { width: 560px; background: #fff; border: 1px solid var(--rule-dark); box-shadow: 0 18px 50px rgba(0,0,0,0.18); }
-  #cmdk input { width: 100%; border: none; outline: none; padding: 15px 18px;
-    font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
-  #cmdk .results { max-height: 300px; overflow-y: auto; border-top: 1px solid var(--rule); }
-  #cmdk .results div { padding: 9px 18px; font-size: 14px; cursor: pointer; display: flex; justify-content: space-between; }
-  #cmdk .results div.sel, #cmdk .results div:hover { background: #f3f1ec; }
-  #cmdk .results .sub { color: var(--ink-3); font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
-  #cmdk .hint { padding: 8px 18px; border-top: 1px solid var(--rule); }
-
-  /* ---------- gate ---------- */
-  #gate { max-width: 420px; margin: 18vh auto 0; text-align: center; }
-  #gate h1 { margin-bottom: 6px; }
-  #gate input { width: 100%; padding: 12px 14px; font-family: ui-monospace, Menlo, monospace;
-    font-size: 13px; border: 1px solid var(--rule-dark); background: #fff; outline: none; }
-  #gate .btn { margin-top: 14px; padding: 11px 22px; }
-  #gate p { color: var(--ink-2); font-size: 13.5px; margin-top: 12px; }
-
-  .digest { white-space: pre-wrap; font-size: 14.5px; }
-  .digest h1, .digest h2 { font-weight: 400; margin: 18px 0 6px; }
-  .digest a { color: var(--ink); }
-  .empty { color: var(--ink-3); font-style: italic; margin-top: 14px; }
   footer { margin-top: 60px; border-top: 1px solid var(--rule); padding-top: 12px; }
 
-  /* ---------- digest (rendered markdown) ---------- */
-  .digest-md { font-size: 14.5px; }
-  .digest-md h1 { font-size: 22px; font-weight: 400; margin: 22px 0 6px; }
-  .digest-md h2 { font-size: 17px; font-weight: 400; font-style: italic; margin: 22px 0 6px;
-    padding-bottom: 6px; border-bottom: 1px solid var(--rule); }
-  .digest-md ul { list-style: none; }
-  .digest-md li { padding: 6px 0; border-bottom: 1px solid var(--rule); }
-  .digest-md p { margin: 10px 0; color: var(--ink-2); }
-  .digest-md a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule-dark); }
-  .digest-md a:hover { color: var(--accent); }
-  .digest-md code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; background: var(--tag-bg); padding: 0 4px; }
-
-  /* ---------- feedback ---------- */
-  .banner { margin-top: 18px; padding: 12px 14px; border: 1px solid var(--warn); color: var(--warn);
-    display: flex; gap: 12px; align-items: center; justify-content: space-between; font-size: 14px; }
-  .loading { color: var(--ink-3); font-style: italic; margin-top: 24px; }
-  #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0;
-    background: var(--rule-dark); color: var(--paper); padding: 9px 16px; z-index: 60; pointer-events: none;
-    font-family: ui-monospace, Menlo, monospace; font-size: 12px; letter-spacing: 0.04em;
-    transition: opacity 0.15s, transform 0.15s; }
-  #toast.show { opacity: 1; transform: translate(-50%, 0); }
-  #toast.err { background: var(--warn); }
-  .btn:disabled { opacity: 0.4; cursor: default; }
-  .btn:disabled:hover { background: none; color: var(--ink); }
-  .btn.primary.busy, .btn.busy { opacity: 0.6; cursor: progress; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  nav button { font: inherit; background: none; border: none; border-radius: 0;
-    font-family: ui-monospace, Menlo, monospace; font-size: 11px;
-    letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3);
-    padding: 0 0 9px; cursor: pointer; white-space: nowrap; }
-  nav button.active { color: var(--ink); border-bottom: 2px solid var(--accent); }
-  nav button.cmd { color: var(--accent); margin-left: auto; }
-  #panel .close { background: none; border: none; font-size: 12px; }
-  .help-list { margin-top: 18px; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
-  .help-list kbd { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; background: var(--tag-bg);
-    padding: 1px 6px; border: 1px solid var(--rule); }
-  .whoami-row { display: flex; align-items: center; gap: 10px; }
-
-  /* ---------- small screens ---------- */
-  @media (max-width: 720px) {
-    body { padding: 0 16px 90px; }
-    h1 { font-size: 26px; }
-    .masthead { flex-wrap: wrap; gap: 8px; }
-    .stats { flex-wrap: wrap; gap: 12px 20px; }
-    nav { gap: 16px; overflow-x: auto; scrollbar-width: none; }
-    nav button.cmd { display: none; }
-    .pipeline { grid-template-columns: 1fr; }
-    .col { border-left: none; padding: 0; margin-top: 18px; }
-    .row { grid-template-columns: 40px 1fr; }
-    .row .side { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
-    #panel { width: 100%; padding: 22px 16px; }
-    #cmdk { padding-top: 8vh; }
-    #cmdk .box { width: calc(100% - 32px); }
-    #gate { margin-top: 12vh; padding: 0 4px; }
+  @media (max-width: 760px) {
+    .pipeline { grid-template-columns: 1fr 1fr; }
+    .col:nth-child(3) { border-left: none; padding-left: 0; }
+    .job { grid-template-columns: 44px 1fr; }
+    .job .side { grid-column: 1 / -1; align-items: flex-start; }
+    .job .side .tagrow { justify-content: flex-start; max-width: none; }
+    .topnav { gap: 0; }
+    .userbox .micro { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 </style>
 </head>
 <body>
-<div id="gate" style="display:none">
-  <h1>Jobber <em>briefing</em></h1>
-  <div class="micro" style="margin-bottom:14px">private — sign in required</div>
-  <button class="btn primary" id="clerk-gate-signin" style="display:none">Sign in with Clerk</button>
-  <div id="token-row" style="display:flex;gap:8px;margin-top:14px">
-    <input id="token-input" type="password" placeholder="digest token (fallback)" autocomplete="current-password">
-    <button class="btn" id="token-save">Enter</button>
+
+<div id="cover">
+  <div class="cover-blob" aria-hidden="true"></div>
+  <div class="cover-inner">
+    <div class="cover-mark" aria-hidden="true"><span>J</span><span>o</span><span>b</span><span>b</span><span>e</span><span>r</span></div>
+    <div id="cover-cta" hidden>
+      <button class="btn primary big" id="cover-signin">Find jobs<span class="cta-arrows" aria-hidden="true"><i>&rarr;</i><i>&rarr;</i></span></button>
+    </div>
   </div>
-  <p id="gate-msg">Sign in with Clerk to open the briefing; the digest token is a fallback
-  if Clerk is unavailable.</p>
 </div>
 
-<div id="boot" class="loading" style="text-align:center;margin-top:30vh">loading…</div>
-
-<div id="app" style="display:none">
-  <header>
-    <div class="masthead">
-      <h1>Jobber <em>briefing</em></h1>
-      <div class="date">
-        <div class="micro" id="today"></div>
-        <div class="micro" style="color:var(--accent)" id="last-run">nightly scan 04:00 UTC</div>
-        <div class="whoami-row" style="justify-content:flex-end;margin-top:6px">
-          <span class="micro" id="whoami"></span>
-          <button class="btn" id="signout" style="display:none">Sign out</button>
-        </div>
-      </div>
-    </div>
-    <div class="stats">
-      <div><span class="micro">tracked</span><b id="st-tracked">—</b></div>
-      <div><span class="micro">applied</span><b id="st-applied">—</b></div>
-      <div><span class="micro">interviewing</span><b id="st-interviewing">—</b></div>
-      <div><span class="micro">rejected</span><b class="warn" id="st-rejected">—</b></div>
-      <div><span class="micro">new roles</span><b id="st-roles">—</b></div>
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand">Jobber <em>briefing</em></div>
+    <nav class="topnav" aria-label="views">
+      <a data-view="chat" class="active">Chat</a>
+      <a data-view="jobs">Jobs</a>
+      <a data-view="applications">Applications</a>
+      <a data-view="drafts">Drafts</a>
+      <a data-view="settings">Settings</a>
+    </nav>
+    <div class="userbox">
+      <span class="micro" id="whoami"></span>
+      <button class="btn" id="signout">Sign out</button>
     </div>
   </header>
-
-  <nav>
-    <button data-view="pipeline" class="active">Pipeline</button>
-    <button data-view="matches">New matches</button>
-    <button data-view="digest">Digest</button>
-    <button data-view="aikeys">AI keys</button>
-    <button id="cmdk-open" class="cmd">⌘K — command</button>
-  </nav>
 
   <main id="main"></main>
 
   <footer class="micro">
-    jobber pipeline — drafts and prefills only; you press Submit. press <b>?</b> for keys.
+    jobber pipeline &mdash; drafts and prefills only; you press submit. press <b>?</b> for keys.
   </footer>
 </div>
 
-<aside id="panel" aria-hidden="true">
-  <button class="close micro" id="panel-close" aria-label="Close">esc ✕</button>
+<aside id="panel" aria-label="job detail">
+  <span class="close" id="panel-close">esc &#10005;</span>
   <div id="panel-body"></div>
 </aside>
 
-<div id="cmdk" role="dialog" aria-label="Command bar">
-  <div class="box">
-    <input id="cmdk-input" placeholder="track, draft, or search — e.g. “track stripe applied”" autocomplete="off">
-    <div class="results" id="cmdk-results"></div>
-    <div class="hint micro">↑↓ to pick · enter to run · esc to close</div>
-  </div>
-</div>
-
-<div id="toast" role="status" aria-live="polite"></div>
-
 <script>
-// Set up before the async Clerk script so its onload/onerror can never fire
-// before a handler exists.
-let TOKEN = null;
-try { TOKEN = localStorage.getItem("jobber_token"); } catch {}
-window.__clerk = "pending";
-function onClerkScript(ok) {
-  window.__clerk = ok ? "loaded" : "failed";
-  window.dispatchEvent(new Event("jobber:clerk"));
-}
+let TOKEN = localStorage.getItem("jobber_token");
+let clerkLoaded = false;
+let appRevealed = false;
 </script>
-<script async data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
-  src="https://settled-crane-6668.clerk.accounts.dev/clerk.js?v=5"
-  onload="onClerkScript(true)" onerror="onClerkScript(false)"></script>
+<script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
+  onload="window.__clerkScriptOk=true"
+  onerror="(function(){var s=document.createElement('script');s.async=true;s.setAttribute('data-clerk-publishable-key','pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ');s.onload=function(){window.__clerkScriptOk=true};s.onerror=function(){window.__clerkFailed=true};s.src='https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.browser.js?r='+Date.now();document.body.appendChild(s);})()"
+  src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>
 <script>
-// ---------- helpers ----------
-const q = sel => document.querySelector(sel);
-function esc(s) {
-  return String(s ?? "").replace(/[&<>"']/g, c =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+// Clerk session JWTs live ~60s, so fetch a fresh one per request instead of caching it.
+async function freshToken() {
+  if (window.Clerk?.session) {
+    try {
+      const t = await window.Clerk.session.getToken();
+      if (t) { TOKEN = t; return t; }
+    } catch {}
+  }
+  return TOKEN;
 }
-// Scraped URLs go into href: only allow http(s), never javascript:/data:.
-function safeUrl(u) {
-  try { const x = new URL(String(u ?? ""), location.href); return /^https?:$/.test(x.protocol) ? x.href : "#"; }
-  catch { return "#"; }
-}
+
+const api = async (path, opts = {}) => {
+  const t = await freshToken();
+  const headers = new Headers(opts.headers || {});
+  if (t) headers.set("Authorization", "Bearer " + t);
+  return fetch(path, { ...opts, headers }).then(r => r.ok ? r : Promise.reject(r));
+};
+
+// Draft links fetch with a fresh header token instead of putting it in the URL.
+document.addEventListener("click", async e => {
+  const a = e.target.closest("a[data-draft]");
+  if (!a) return;
+  e.preventDefault();
+  const t = await freshToken();
+  const w = window.open("", "_blank");
+  try {
+    const res = await fetch(a.getAttribute("href"), t ? { headers: { "Authorization": "Bearer " + t } } : undefined);
+    if (!res.ok) throw new Error("draft failed");
+    const blobUrl = URL.createObjectURL(await res.blob());
+    if (w) w.location.href = blobUrl; else location.href = blobUrl;
+  } catch {
+    if (w) w.close();
+    location.href = a.getAttribute("href") + (t ? (a.getAttribute("href").includes("?") ? "&" : "?") + "token=" + encodeURIComponent(t) : "");
+  }
+});
+
+const STATUSES = ["interested","drafted","applied","interviewing","offer","rejected","withdrawn"];
+const STATUS_LABEL = { interested: "interested", drafted: "drafted", applied: "applied",
+  interviewing: "interviewing", offer: "offer", rejected: "rejected", withdrawn: "withdrawn" };
+const VIEWS = ["chat","jobs","applications","drafts","settings"];
+
+let state = { applications: [], jobs: [], drafts: [], digest: "", view: "chat", focus: -1, catFilter: null };
+
+function q(sel) { return document.querySelector(sel); }
+function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
 function daysAgo(ts) {
   if (!ts) return "";
-  const d = Math.floor((Date.now() / 1000 - ts) / 86400);
-  return d <= 0 ? "today" : d === 1 ? "1d ago" : d + "d ago";
-}
-function flagsText(raw) {
-  if (!raw || raw === "[]") return "";
-  try { const p = JSON.parse(raw); if (Array.isArray(p)) return p.join(", "); } catch {}
-  return String(raw).replace(/[\[\]"]/g, "");
+  const d = Math.floor((Date.now()/1000 - ts) / 86400);
+  return d === 0 ? "today" : d === 1 ? "1d ago" : d + "d ago";
 }
 function parseCats(raw) {
   if (!raw) return [];
   try { const p = JSON.parse(raw); return Array.isArray(p) ? p : []; } catch { return []; }
 }
-let toastTimer;
-function toast(msg, isErr = false) {
-  const t = q("#toast");
-  t.textContent = msg;
-  t.classList.toggle("err", isErr);
-  t.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+
+// minimal markdown for the digest (headers, links, bold, list dashes)
+function mdToHtml(md) {
+  let out = esc(md);
+  out = out.replace(/^### (.*)$/gm, "<h2>$1</h2>")
+          .replace(/^## (.*)$/gm, "<h2>$1</h2>")
+          .replace(/^# (.*)$/gm, "<h1>$1</h1>")
+          .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+          .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+          .replace(/^- /gm, "&bull; ");
+  return out;
 }
 
 // ---------- auth ----------
-// Clerk session JWTs live ~60s, so never cache one: ask Clerk for a token on
-// every call (Clerk caches and refreshes it). The legacy digest token is static.
-const clerkSignedIn = () => Boolean(window.Clerk?.user);
-async function getToken() {
-  if (TOKEN) return TOKEN;
-  if (window.Clerk?.session) return await window.Clerk.session.getToken();
-  return null;
-}
-class HttpError extends Error {
-  constructor(status, body) { super(`HTTP ${status}${body ? ": " + body : ""}`); this.status = status; }
-}
-async function api(path, opts = {}) {
-  const token = await getToken();
-  const headers = { ...(opts.headers ?? {}) };
-  if (token) headers.authorization = "Bearer " + token;
-  if (opts.body && !headers["content-type"]) headers["content-type"] = "application/json";
-  const r = await fetch(path, { ...opts, headers });
-  if (!r.ok) throw new HttpError(r.status, (await r.text().catch(() => "")).slice(0, 120));
-  return r;
-}
-const postJson = (path, body, method = "POST") => api(path, { method, body: JSON.stringify(body) });
-
-// Plain links (draft HTML/PDF) cannot send headers, so the token rides in the
-// URL. Open the tab synchronously (popup blockers) and point it once we have
-// a fresh token.
-async function openWithToken(path) {
-  const w = window.open("about:blank", "_blank");
-  try {
-    const token = await getToken();
-    const url = path + (token ? (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(token) : "");
-    if (w) w.location.href = url; else location.href = url;
-  } catch (e) {
-    w?.close();
-    toast("could not open draft — " + e.message, true);
+async function clerkAuth() {
+  if (TOKEN) return true;
+  if (!window.Clerk?.load) return false;
+  if (!clerkLoaded) {
+    clerkLoaded = true;
+    try { await window.Clerk.load(); } catch { return false; }
   }
+  if (window.Clerk.session) {
+    const jwt = await window.Clerk.session.getToken();
+    if (jwt) {
+      TOKEN = jwt;
+      localStorage.removeItem("jobber_token");
+      q("#whoami").textContent = "clerk: " + (window.Clerk.user?.username ?? window.Clerk.user?.firstName ?? "signed in");
+      return true;
+    }
+  }
+  return false;
 }
 
-// ---------- state ----------
-const STATUSES = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
-const CATS = ["Engineering","Product","Data","New grad","Payments","AI","Infra","Defense","Health","Trading","Big Tech","Gaming"];
-const VIEWS = ["pipeline", "matches", "digest", "aikeys"];
-let state = { applications: [], jobs: [], digest: null, view: "pipeline", focus: -1, catFilter: null,
-  loaded: false, error: null };
-try { const v = localStorage.getItem("jobber_view"); if (VIEWS.includes(v)) state.view = v; } catch {}
-
-function setView(v) {
-  state.view = v;
-  try { localStorage.setItem("jobber_view", v); } catch {}
-  render();
+function revealApp() {
+  if (appRevealed) return;
+  appRevealed = true;
+  const cover = q("#cover");
+  cover.classList.add("out");
+  setTimeout(() => cover.style.display = "none", 750);
+  const app = q("#app");
+  app.hidden = false;
+  requestAnimationFrame(() => requestAnimationFrame(() => app.classList.add("in")));
+  loadAll();
 }
 
+function showCoverCard() {
+  q("#cover-cta").hidden = false;
+}
+
+async function signOut() {
+  try { if (window.Clerk?.session) await window.Clerk.signOut(); } catch {}
+  localStorage.removeItem("jobber_token");
+  location.reload();
+}
+
+// ---------- data ----------
 async function loadAll() {
-  const [apps, jobs, digest] = await Promise.all([
+  const [apps, jobs, drafts] = await Promise.all([
     api("/applications").then(r => r.json()),
     api("/jobs?level=junior").then(r => r.json()),
-    api("/digest").then(r => r.text()).catch(() => null),
+    api("/drafts").then(r => r.json()).catch(() => ({ drafts: [] })),
   ]);
   state.applications = apps.applications ?? [];
   state.jobs = jobs.jobs ?? [];
-  state.digest = digest;
-  state.loaded = true;
-  state.error = null;
-  renderStats();
+  state.drafts = drafts.drafts ?? [];
   render();
 }
-async function reload() {
-  try { await loadAll(); }
-  catch (e) { state.error = e; render(); }
-}
 
-function renderStats() {
-  const a = state.applications;
-  q("#st-tracked").textContent = a.length;
-  q("#st-applied").textContent = a.filter(x => ["applied","interviewing","offer"].includes(x.status)).length;
-  q("#st-interviewing").textContent = a.filter(x => ["interviewing","offer"].includes(x.status)).length;
-  q("#st-rejected").textContent = a.filter(x => x.status === "rejected").length;
-  const week = state.jobs.filter(j => (j.first_seen ?? 0) > Date.now() / 1000 - 7 * 86400).length;
-  q("#st-roles").textContent = week + " / 7d";
+// ---------- job card ----------
+function ringSvg(fit) {
+  if (fit == null) return `<div class="ring"><span class="ring-num" style="color:var(--ink-3)">&mdash;</span></div>`;
+  const dash = (100.5 * (1 - Math.max(0, Math.min(100, fit)) / 100)).toFixed(1);
+  return `<div class="ring" aria-label="fit ${fit}">
+    <svg viewBox="0 0 44 44"><circle class="ring-bg" cx="22" cy="22" r="16"/>
+    <circle class="ring-fg" cx="22" cy="22" r="16" data-dash="${dash}"/></svg>
+    <span class="ring-num">${fit}</span></div>`;
+}
+function animateRings(root) {
+  requestAnimationFrame(() => {
+    root.querySelectorAll(".ring-fg").forEach(el => {
+      el.style.strokeDashoffset = el.dataset.dash;
+    });
+  });
+}
+function tagsFor(j) {
+  return `${parseCats(j.categories).map(c => `<span class="tag cat">${esc(c)}</span>`).join("")}
+    ${j.tier ? `<span class="tag tier-${esc(String(j.tier).toLowerCase())}">tier ${esc(j.tier)}</span>` : ""}
+    ${j.application_status ? `<span class="tag status-${esc(j.application_status)}">${STATUS_LABEL[j.application_status] ?? esc(j.application_status)}</span>` : ""}
+    ${j.quality_flags && j.quality_flags !== "[]" ? `<span class="flags">${esc(String(j.quality_flags).replace(/[\[\]"]/g,"").slice(0,30))}</span>` : ""}`;
+}
+function jobCard(j, actions = "") {
+  return `<article class="job" data-hash="${esc(j.repost_hash)}">
+    ${ringSvg(j.fit)}
+    <div class="main">
+      <div class="title"><a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a></div>
+      <div class="meta">${esc(j.company)}${j.city ? " &middot; " + esc(String(j.city).split(";")[0]) : ""}${j.level === "senior" ? " &middot; senior" : ""}</div>
+    </div>
+    <div class="side"><div class="tagrow">${tagsFor(j)}</div>${actions}</div>
+  </article>`;
 }
 
 // ---------- views ----------
 function render() {
-  document.querySelectorAll("nav button[data-view]").forEach(el =>
+  document.querySelectorAll(".topnav a[data-view]").forEach(el =>
     el.classList.toggle("active", el.dataset.view === state.view));
-  state.focus = -1;
   const main = q("#main");
-  if (state.error && !state.loaded) {
-    main.innerHTML = `<div class="banner"><span>Could not load your data (${esc(state.error.message)}).</span>
-      <button class="btn" id="retry">Retry</button></div>`;
-    q("#retry").addEventListener("click", reload);
-    return;
-  }
-  if (!state.loaded) { main.innerHTML = `<div class="loading">loading…</div>`; return; }
-  if (state.view === "pipeline") renderPipeline(main);
-  else if (state.view === "matches") renderMatches(main);
-  else if (state.view === "aikeys") renderAiKeys(main);
-  else renderDigest(main);
-  if (state.error) {
-    main.insertAdjacentHTML("afterbegin", `<div class="banner"><span>Last refresh failed (${esc(state.error.message)}); showing earlier data.</span>
-      <button class="btn" id="retry">Retry</button></div>`);
-    q("#retry").addEventListener("click", reload);
-  }
+  if (state.view === "chat") renderChat(main);
+  else if (state.view === "jobs") renderJobs(main);
+  else if (state.view === "applications") renderApplications(main);
+  else if (state.view === "drafts") renderDrafts(main);
+  else renderSettings(main);
 }
 
-function renderPipeline(main) {
+function statStrip() {
+  const a = state.applications;
+  const week = state.jobs.filter(j => (j.first_seen ?? 0) > Date.now()/1000 - 7*86400).length;
+  return `<div class="stat-strip">
+    <div><span class="micro">tracked</span><b id="st-tracked">${a.length}</b></div>
+    <div><span class="micro">applied</span><b>${a.filter(x => ["applied","interviewing","offer"].includes(x.status)).length}</b></div>
+    <div><span class="micro">interviewing</span><b>${a.filter(x => ["interviewing","offer"].includes(x.status)).length}</b></div>
+    <div><span class="micro">rejected</span><b class="warn">${a.filter(x => x.status === "rejected").length}</b></div>
+    <div><span class="micro">live roles / 7d</span><b>${week}</b></div>
+  </div>`;
+}
+
+// ---------- chat view ----------
+let chatBooted = false;
+function renderChat(main) {
+  main.innerHTML = `
+    <section class="chat-wrap" aria-label="chat">
+      ${statStrip()}
+      <div id="chat-log" aria-live="polite"></div>
+      <div class="chips" id="chat-chips"></div>
+      <div class="composer">
+        <input id="chat-input" placeholder="ask anything &mdash; &ldquo;what&rsquo;s new today?&rdquo;, &ldquo;payments roles in Dublin&rdquo;, &ldquo;track stripe as applied&rdquo;&hellip;"
+          autocomplete="off" aria-label="message jobber">
+        <button class="btn primary" id="chat-send">Send</button>
+      </div>
+    </section>`;
+  const log = q("#chat-log");
+  if (!chatBooted) {
+    chatBooted = true;
+    assistantBubble(log, `
+      <div class="reply">Morning. I&rsquo;m your briefing &mdash; ask what&rsquo;s new, search roles, track applications, or draft a CV. Nothing gets recorded or sent without you confirming it.</div>`);
+  } else {
+    log.innerHTML = chatLogCache;
+    animateRings(log);
+    log.scrollTop = log.scrollHeight;
+  }
+  const chips = q("#chat-chips");
+  chips.innerHTML = ["What's new today?", "Payments roles in Dublin", "Show my pipeline", "Track Stripe as applied", "Draft a CV for Adyen"]
+    .map(c => `<button class="chip">${esc(c)}</button>`).join("");
+  chips.querySelectorAll(".chip").forEach(el => el.addEventListener("click", () => {
+    q("#chat-input").value = el.textContent;
+    sendChat();
+  }));
+  const input = q("#chat-input");
+  input.addEventListener("keydown", e => { if (e.key === "Enter") sendChat(); });
+  q("#chat-send").addEventListener("click", sendChat);
+  if (!chatBooted) input.focus();
+}
+let chatLogCache = "";
+
+function userBubble(log, text) {
+  const el = document.createElement("div");
+  el.className = "msg user";
+  el.innerHTML = `<div class="bubble">${esc(text)}</div>`;
+  log.appendChild(el);
+}
+function assistantBubble(log, inner) {
+  const el = document.createElement("div");
+  el.className = "msg assistant";
+  el.innerHTML = `<div class="who micro">jobber</div><div class="bubble">${inner}</div>`;
+  log.appendChild(el);
+  animateRings(el);
+  log.scrollTop = log.scrollHeight;
+  return el;
+}
+function typingBubble(log) {
+  const el = document.createElement("div");
+  el.className = "msg assistant";
+  el.innerHTML = `<div class="who micro">jobber</div><div class="bubble typing"><i></i><i></i><i></i></div>`;
+  log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+  return el;
+}
+function parsedRow(parsed) {
+  const bits = [`intent: ${esc(parsed.intent)}`];
+  if (parsed.terms?.length) bits.push(`terms: ${parsed.terms.map(esc).join(", ")}`);
+  if (parsed.tier) bits.push(`tier ${esc(parsed.tier)}`);
+  if (parsed.level) bits.push(esc(parsed.level));
+  if (parsed.status) bits.push(`status: ${esc(parsed.status)}`);
+  return `<div class="parsed"><span class="micro">parsed as</span>${bits.map(b => `<span class="mono" style="font-size:11px">${b}</span>`).join("")}</div>`;
+}
+
+async function sendChat() {
+  const input = q("#chat-input");
+  const text = input.value.trim();
+  if (!text) return;
+  const log = q("#chat-log");
+  q("#chat-chips").style.display = "none";
+  userBubble(log, text);
+  input.value = "";
+  const typing = typingBubble(log);
+  let data;
+  try {
+    const chatToken = await freshToken();
+    const res = await fetch("/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(chatToken ? { "Authorization": "Bearer " + chatToken } : {}) },
+      body: JSON.stringify({ message: text }),
+    });
+    if (!res.ok) throw new Error("chat failed");
+    data = await res.json();
+  } catch {
+    typing.remove();
+    assistantBubble(log, `<div class="reply">That didn&rsquo;t go through &mdash; check the connection and try again.</div>`);
+    return;
+  }
+  typing.remove();
+  let inner = parsedRow(data.parsed) + `<div class="reply">${esc(data.reply || "")}</div>`;
+  if (data.intent === "digest") {
+    inner += `<div class="digest">${data.digest ? mdToHtml(data.digest) : "no digest yet &mdash; the nightly run is at 04:00 UTC."}</div>`;
+  } else if (data.intent === "pipeline") {
+    const apps = data.applications ?? [];
+    inner += apps.length
+      ? apps.map(a => `<div class="draft-row"><div><b style="font-weight:400">${esc(a.title)}</b>
+          <div class="meta" style="color:var(--ink-2);font-size:13px">${esc(a.company)} &middot; ${daysAgo(a.updated_at)}</div></div>
+          <span class="tag status-${esc(a.status)}">${STATUS_LABEL[a.status] ?? esc(a.status)}</span></div>`).join("")
+      : `<div class="empty">Nothing tracked yet &mdash; ask me to track a role, or open it from Jobs.</div>`;
+  } else {
+    const jobs = data.jobs ?? [];
+    if (!jobs.length) {
+      inner += `<div class="empty">No matches in the last 30 days &mdash; try different terms.</div>`;
+    } else if (data.intent === "track") {
+      inner += jobs.map(j => jobCard(j, `
+        <div class="card-actions">
+          <button class="btn primary" data-track="${esc(j.repost_hash)}" data-status="${esc(data.parsed.status)}">Track &mdash; ${STATUS_LABEL[data.parsed.status] ?? esc(data.parsed.status)}</button>
+        </div>`)).join("");
+    } else if (data.intent === "draft") {
+      inner += jobs.map(j => jobCard(j, `
+        <div class="card-actions">
+          <a class="btn primary" data-draft href="/draft/${encodeURIComponent(j.repost_hash)}" target="_blank">Draft CV &#8599;</a>
+          <a class="btn" data-draft href="/draft/${encodeURIComponent(j.repost_hash)}.pdf" target="_blank">Draft PDF &#8599;</a>
+        </div>`)).join("");
+    } else {
+      inner += jobs.map(j => jobCard(j)).join("");
+    }
+  }
+  const el = assistantBubble(log, inner);
+  el.querySelectorAll("[data-track]").forEach(btn => btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    btn.textContent = "tracking\u2026";
+    await api("/applications", { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ job_hash: btn.dataset.track, status: btn.dataset.status }) });
+    btn.outerHTML = `<div class="confirm-note">tracked as ${STATUS_LABEL[btn.dataset.status] ?? btn.dataset.status} &#10003;</div>`;
+    loadAll().catch(() => {});
+  }));
+  el.querySelectorAll(".job").forEach(jel => jel.addEventListener("click", e => {
+    if (e.target.closest("a, button")) return;
+    openPanel(jel.dataset.hash);
+  }));
+  chatLogCache = log.innerHTML;
+}
+
+// ---------- jobs view ----------
+function renderJobs(main) {
+  const CATS = ["Engineering","Product","Data","New grad","Payments","AI","Infra","Defense","Health","Trading","Big Tech","Gaming"];
+  const active = state.catFilter ?? null;
+  const jobs = active ? state.jobs.filter(j => parseCats(j.categories).includes(active)) : state.jobs;
+  const counts = {};
+  for (const j of state.jobs) for (const c of parseCats(j.categories)) counts[c] = (counts[c] ?? 0) + 1;
+  const chips = CATS.map(c => `<button class="cat-chip ${active === c ? "active" : ""}" data-cat="${c}">${c}${counts[c] ? ` ${counts[c]}` : ""}</button>`).join("");
+  main.innerHTML = `
+    <div class="section-title"><h2>Live roles &mdash; last 30 days, scored first</h2><div class="rule"></div></div>
+    <div class="cat-bar">${chips}</div>
+    <div class="jobs">${
+      jobs.length === 0
+        ? `<div class="empty">No scored matches yet &mdash; the nightly run scores new roles as they appear.</div>`
+        : jobs.map(j => jobCard(j)).join("")
+    }</div>`;
+  main.querySelectorAll(".cat-chip").forEach(el =>
+    el.addEventListener("click", () => {
+      state.catFilter = state.catFilter === el.dataset.cat ? null : el.dataset.cat;
+      render();
+    }));
+  main.querySelectorAll(".job").forEach(el =>
+    el.addEventListener("click", e => {
+      if (e.target.closest("a")) return;
+      openPanel(el.dataset.hash);
+    }));
+  animateRings(main);
+}
+
+// ---------- applications view ----------
+function renderApplications(main) {
   const cols = [
     { title: "Interested", key: "interested" },
     { title: "Drafted", key: "drafted" },
@@ -452,413 +775,211 @@ function renderPipeline(main) {
     { title: "Interviewing", key: "interviewing" },
   ];
   const done = state.applications.filter(a => ["offer","rejected","withdrawn"].includes(a.status));
-  const empty = state.applications.length === 0;
   main.innerHTML = `
-    <div class="section-title"><h2>Pipeline</h2><div class="rule"></div></div>
-    ${empty ? `<div class="empty">Nothing tracked yet. Open a role under <a href="#" id="go-matches">New matches</a>
-      and pick a status, or press ⌘K and type “track &lt;company&gt;”.</div>` : ""}
+    <div class="section-title"><h2>Applications &mdash; where everything stands</h2><div class="rule"></div></div>
     <div class="pipeline">
       ${cols.map(c => {
         const items = state.applications.filter(a => a.status === c.key);
         return `<div class="col"><h3>${c.title}<span class="count mono">${items.length}</span></h3>
-          <ul>${items.map(a => `<li data-hash="${esc(a.job_hash)}" tabindex="0">
+          <ul>${items.map(a => `<li data-hash="${esc(a.job_hash)}">
             ${esc(a.title)}
-            <div class="company">${esc(a.company)} · ${daysAgo(a.updated_at)}</div>
-          </li>`).join("") || `<li style="color:var(--ink-3);font-style:italic;border:none;cursor:default">—</li>`}</ul></div>`;
+            <div class="company">${esc(a.company)} &middot; <span class="when">${daysAgo(a.updated_at)}</span></div>
+          </li>`).join("") || `<li class="empty-col">&mdash;</li>`}</ul></div>`;
       }).join("")}
     </div>
     ${done.length ? `<div class="section-title"><h2>Closed</h2><div class="rule"></div></div>
-      <div class="rows">${done.map(rowApp).join("")}</div>` : ""}`;
-  q("#go-matches")?.addEventListener("click", e => { e.preventDefault(); setView("matches"); });
-  bindRows(main);
-}
-
-function renderMatches(main) {
-  const active = state.catFilter;
-  const jobs = active ? state.jobs.filter(j => parseCats(j.categories).includes(active)) : state.jobs;
-  const counts = {};
-  for (const j of state.jobs) for (const c of parseCats(j.categories)) counts[c] = (counts[c] ?? 0) + 1;
-  const chips = CATS.filter(c => counts[c] || active === c)
-    .map(c => `<button class="cat-chip ${active === c ? "active" : ""}" data-cat="${esc(c)}">${esc(c)} ${counts[c] ?? 0}</button>`).join("");
-  const emptyMsg = state.jobs.length === 0
-    ? "No roles in the last 30 days yet — the nightly run picks up new ones at 04:00 UTC."
-    : `No roles tagged “${esc(active)}”. <a href="#" id="clear-cat">Show all</a>`;
-  main.innerHTML = `
-    <div class="section-title"><h2>New matches — last 30 days, scored first</h2><div class="rule"></div></div>
-    ${chips ? `<div class="cat-bar">${chips}</div>` : ""}
-    <div class="rows">${
-      jobs.length === 0 ? `<div class="empty">${emptyMsg}</div>` :
-      jobs.map(j => `
-      <div class="row" data-hash="${esc(j.repost_hash)}" tabindex="0">
-        <div class="fit ${j.fit >= 70 ? "high" : ""}">${j.fit != null ? `<b>${esc(j.fit)}</b><span style="color:var(--ink-3)">/${esc(j.quality ?? "—")}</span>` : "—"}</div>
-        <div class="main">
-          <div class="title"><a href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${esc(j.title)}</a></div>
-          <div class="meta">${esc(j.company)}${j.city ? " · " + esc(String(j.city).split(";")[0]) : ""}${j.level === "senior" ? " · senior" : ""} · ${daysAgo(j.first_seen)}</div>
-        </div>
-        <div class="side">
-          ${parseCats(j.categories).map(c => `<span class="tag cat">${esc(c)}</span>`).join("")}
-          ${j.tier ? `<span class="tag tier-${esc(j.tier).toLowerCase()}">tier ${esc(j.tier)}</span>` : ""}
-          ${j.application_status ? `<span class="tag status-${esc(j.application_status)}">${esc(j.application_status)}</span>` : ""}
-          ${flagsText(j.quality_flags) ? `<span class="flags">${esc(flagsText(j.quality_flags).slice(0, 30))}</span>` : ""}
-        </div>
-      </div>`).join("")}
-    </div>`;
-  main.querySelectorAll(".cat-chip").forEach(el =>
-    el.addEventListener("click", () => {
-      state.catFilter = state.catFilter === el.dataset.cat ? null : el.dataset.cat;
-      render();
+      <div class="jobs">${done.map(a => `
+        <article class="job" data-hash="${esc(a.job_hash)}">
+          <div class="ring"><span class="ring-num" style="color:var(--ink-3)">${a.fit ?? "&mdash;"}</span></div>
+          <div class="main">
+            <div class="title"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></div>
+            <div class="meta">${esc(a.company)}${a.notes ? " &mdash; " + esc(a.notes) : ""}</div>
+          </div>
+          <div class="side"><span class="tag status-${esc(a.status)}">${STATUS_LABEL[a.status] ?? esc(a.status)}</span></div>
+        </article>`).join("")}</div>` : ""}`;
+  main.querySelectorAll("li[data-hash], article.job").forEach(el =>
+    el.addEventListener("click", e => {
+      if (e.target.closest("a")) return;
+      openPanel(el.dataset.hash);
     }));
-  q("#clear-cat")?.addEventListener("click", e => { e.preventDefault(); state.catFilter = null; render(); });
-  bindRows(main);
 }
 
-// Minimal, escape-first markdown for the digest: headings, bullets, **bold**,
-// [text](url) and `code`. Everything is escaped before any tag is added.
-function inlineMd(text) {
-  return esc(text)
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) =>
-      `<a href="${esc(safeUrl(u.replace(/&amp;/g, "&")))}" target="_blank" rel="noopener">${t}</a>`)
-    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-    .replace(/`([^`]+)`/g, "<code>$1</code>");
-}
-function renderMarkdown(md) {
-  const out = [];
-  let inList = false;
-  for (const line of md.split("\n")) {
-    const li = line.match(/^\s*[-*] (.*)$/);
-    if (li) { if (!inList) { out.push("<ul>"); inList = true; } out.push(`<li>${inlineMd(li[1])}</li>`); continue; }
-    if (inList) { out.push("</ul>"); inList = false; }
-    const h = line.match(/^(#{1,3}) (.*)$/);
-    if (h) out.push(`<h${h[1].length}>${inlineMd(h[2])}</h${h[1].length}>`);
-    else if (line.trim()) out.push(`<p>${inlineMd(line)}</p>`);
-  }
-  if (inList) out.push("</ul>");
-  return out.join("");
-}
-function renderDigest(main) {
-  main.innerHTML = `<div class="section-title"><h2>Digest</h2><div class="rule"></div></div>
-    ${state.digest ? `<div class="digest-md">${renderMarkdown(state.digest)}</div>`
-                   : `<div class="empty">No digest yet — the cron builds one after the 04:00 UTC run.</div>`}`;
+// ---------- drafts view ----------
+function renderDrafts(main) {
+  main.innerHTML = `
+    <div class="section-title"><h2>Drafts &mdash; tailored CVs, regenerated on demand</h2><div class="rule"></div></div>
+    ${state.drafts.length === 0 ? `<div class="empty">No drafts yet &mdash; ask the chat to draft a CV for a role, or use the buttons in any job.</div>` :
+      `<div>${state.drafts.map(d => `
+        <div class="draft-row">
+          <div>
+            <b style="font-weight:400">${esc(d.title)}</b>
+            <div class="when">${esc(d.company)} &middot; ${daysAgo(d.created_at)} &middot; ${esc(d.draft_status ?? "drafted")}</div>
+          </div>
+          <div class="btnrow" style="margin-top:0">
+            <a class="btn primary" data-draft href="/draft/${encodeURIComponent(d.job_hash)}" target="_blank">Open draft &#8599;</a>
+            <a class="btn" data-draft href="/draft/${encodeURIComponent(d.job_hash)}.pdf" target="_blank">PDF &#8599;</a>
+          </div>
+        </div>`).join("")}</div>`}`;
 }
 
-// ---------- BYOK AI keys (DESIGN.md §5) ----------
-async function renderAiKeys(main) {
-  main.innerHTML = `<div class="section-title"><h2>AI keys — your own provider</h2><div class="rule"></div></div>
-    <div class="loading">loading providers…</div>`;
-  let data = null, loadErr = null;
-  try { data = await api("/ai/providers").then(r => r.json()); } catch (e) { loadErr = e; }
-  if (state.view !== "aikeys") return; // user moved on while we were loading
+// ---------- settings view (BYOK, DESIGN.md §5) ----------
+async function renderSettings(main) {
+  let data = null;
+  try { data = await api("/ai/providers").then(r => r.json()); } catch {}
   const providers = data?.providers ?? [];
   main.innerHTML = `
-    <div class="section-title"><h2>AI keys — your own provider</h2><div class="rule"></div></div>
+    <div class="section-title"><h2>Settings &mdash; AI keys &amp; session</h2><div class="rule"></div></div>
     <div class="aikeys">
-      <p class="micro" style="margin-bottom:16px;line-height:1.7">
+      <p class="micro" style="margin-bottom:16px">
         Paste your own API key once; drafts use it (billed to your provider account, a draft costs cents).
         The key is stored encrypted and used only for your drafts. Without a key, drafts use the free built-in model.
-        Scoring always stays on the free default.${data && !data.masterKeyConfigured ? '<br><b style="color:var(--warn)">worker secret BYOK_MASTER_KEY is not set — saving keys will fail until it is.</b>' : ""}
+        Scoring always stays on the free default.${data && !data.masterKeyConfigured ? '<br><b style="color:var(--warn)">worker secret BYOK_MASTER_KEY is not set &mdash; saving keys will fail until it is.</b>' : ""}
       </p>
       ${providers.length ? providers.map(p => `
-        <div class="row" style="cursor:default">
-          <div class="fit">${p.configured ? "✓" : ""}</div>
-          <div class="main">
-            <div class="title">${esc(p.label)}</div>
-            <div class="meta">${p.configured ? "key saved — drafts use this provider first" : "no key"}</div>
+        <div class="draft-row" style="cursor:default">
+          <div>
+            <b style="font-weight:400">${esc(p.label)}</b>
+            <div class="when">${p.configured ? "key saved &#10003; drafts use this provider first" : "no key"}</div>
           </div>
-          <div class="side"><button class="btn" data-remove="${esc(p.provider)}" ${p.configured ? "" : "disabled"}>Remove</button></div>
-        </div>`).join("") : `<div class="empty">Could not load providers${loadErr ? ` (${esc(loadErr.message)})` : ""}.</div>`}
-      ${providers.length ? `<div class="btnrow" style="margin-top:22px">
-        <select id="ai-provider">
+          <button class="btn" data-remove="${esc(p.provider)}" ${p.configured ? "" : "disabled"}>Remove</button>
+        </div>`).join("") : `<div class="empty">Could not load providers &mdash; check the token.</div>`}
+      <div class="btnrow" style="margin-top:22px">
+        <select id="ai-provider" aria-label="provider">
           ${providers.map(p => `<option value="${esc(p.provider)}">${esc(p.label)}</option>`).join("")}
         </select>
         <input id="ai-key" type="password" placeholder="paste API key" autocomplete="off" style="flex:1;min-width:200px">
         <button class="btn primary" id="ai-save">Save key</button>
-      </div>` : ""}
+      </div>
+      <div class="micro" id="ai-status" style="margin-top:10px"></div>
+      <div class="section-title"><h2>Session</h2><div class="rule"></div></div>
+      <div class="btnrow"><button class="btn warn" id="settings-signout">Sign out</button></div>
     </div>`;
-  q("#ai-save")?.addEventListener("click", async e => {
-    const btn = e.currentTarget;
+  const status = q("#ai-status");
+  q("#ai-save").addEventListener("click", async () => {
     const provider = q("#ai-provider").value, apiKey = q("#ai-key").value.trim();
-    if (!apiKey) { toast("paste a key first", true); return; }
-    btn.disabled = true; btn.textContent = "saving…";
+    if (!apiKey) { status.textContent = "paste a key first"; return; }
+    status.textContent = "saving\u2026";
     try {
-      await postJson("/ai/providers", { provider, apiKey }, "PUT");
-      toast("key saved ✓");
-      renderAiKeys(main);
-    } catch (err) {
-      toast("save failed — check the key and that BYOK_MASTER_KEY is set", true);
-      btn.disabled = false; btn.textContent = "Save key";
-    }
+      await api("/ai/providers", { method: "PUT",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, apiKey }) });
+      q("#ai-key").value = "";
+      status.textContent = "saved \u2713";
+      renderSettings(main);
+    } catch { status.textContent = "save failed \u2014 check the key and that BYOK_MASTER_KEY is set"; }
   });
-  q("#ai-key")?.addEventListener("keydown", e => { if (e.key === "Enter") q("#ai-save").click(); });
+  q("#ai-key").addEventListener("keydown", e => { if (e.key === "Enter") q("#ai-save").click(); });
   main.querySelectorAll("[data-remove]").forEach(el =>
     el.addEventListener("click", async () => {
-      if (!confirm("Remove this key?")) return;
-      try { await api("/ai/providers/" + encodeURIComponent(el.dataset.remove), { method: "DELETE" }); toast("key removed"); }
-      catch (e) { toast("remove failed — " + e.message, true); }
-      renderAiKeys(main);
+      if (!confirm("remove this key?")) return;
+      await api("/ai/providers/" + el.dataset.remove, { method: "DELETE" });
+      renderSettings(main);
     }));
+  q("#settings-signout").addEventListener("click", signOut);
 }
 
-function rowApp(a) {
-  return `<div class="row" data-hash="${esc(a.job_hash)}" tabindex="0">
-    <div class="fit">${a.fit != null ? `<b>${esc(a.fit)}</b>` : "—"}</div>
-    <div class="main">
-      <div class="title"><a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener">${esc(a.title)}</a></div>
-      <div class="meta">${esc(a.company)}${a.notes ? " — " + esc(a.notes) : ""}</div>
-    </div>
-    <div class="side"><span class="tag status-${esc(a.status)}">${esc(a.status)}</span></div>
-  </div>`;
-}
-
-function bindRows(root) {
-  root.querySelectorAll(".row[data-hash], li[data-hash]").forEach(el => {
-    el.addEventListener("click", e => { if (!e.target.closest("a")) openPanel(el.dataset.hash); });
-    el.addEventListener("keydown", e => { if (e.key === "Enter" && e.target === el) openPanel(el.dataset.hash); });
-  });
-}
-
-// ---------- panel ----------
+// ---------- detail panel ----------
+let panelHash = null;
 function findJob(hash) {
   return state.jobs.find(j => j.repost_hash === hash)
       ?? state.applications.find(a => a.job_hash === hash)
       ?? null;
 }
-function closePanel() {
-  q("#panel").classList.remove("open");
-  q("#panel").setAttribute("aria-hidden", "true");
-}
-function openPanel(hash) {
+async function openPanel(hash) {
+  panelHash = hash;
   const j = findJob(hash);
   if (!j) return;
   const app = state.applications.find(a => a.job_hash === hash);
-  const flags = flagsText(j.quality_flags);
   q("#panel-body").innerHTML = `
     <h2>${esc(j.title)}</h2>
-    <div class="company">${esc(j.company)}${j.city ? " · " + esc(String(j.city).split(";")[0]) : ""}</div>
-    ${j.fit != null ? `<div class="fitline">fit ${esc(j.fit)} / quality ${esc(j.quality ?? "—")}${flags ? " · " + esc(flags) : ""}</div>` : ""}
+    <div class="company">${esc(j.company)}${j.city ? " &middot; " + esc(String(j.city).split(";")[0]) : ""}</div>
+    ${j.fit != null ? `<div class="fitline">fit ${j.fit} / quality ${j.quality ?? "&mdash;"}${j.quality_flags && j.quality_flags !== "[]" ? " &middot; " + esc(String(j.quality_flags).replace(/[\[\]"]/g,"")) : ""}</div>` : ""}
     <div class="btnrow">
-      <a class="btn" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">Open posting ↗</a>
-      <button class="btn primary" data-draft="/draft/${encodeURIComponent(hash)}">Draft CV</button>
-      <button class="btn" data-draft="/draft/${encodeURIComponent(hash)}.pdf">Draft PDF</button>
+      <a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">Open posting &#8599;</a>
+      <a class="btn primary" data-draft href="/draft/${encodeURIComponent(hash)}" target="_blank">Draft CV</a>
+      <a class="btn" data-draft href="/draft/${encodeURIComponent(hash)}.pdf" target="_blank">Draft PDF</a>
     </div>
-    <div class="micro" style="margin-top:18px">status</div>
-    <div class="btnrow" id="status-row" style="margin-top:6px">
+    <div class="btnrow" id="status-row">
       ${STATUSES.map(s => `<button class="btn ${s === "rejected" || s === "withdrawn" ? "warn" : ""} ${app?.status === s ? "primary" : ""}"
-        data-status="${s}" aria-pressed="${app?.status === s}">${s}</button>`).join("")}
+        data-status="${s}">${STATUS_LABEL[s]}</button>`).join("")}
     </div>
-    <textarea class="notes" id="notes" placeholder="notes — recruiter name, referral, next step…">${esc(app?.notes ?? "")}</textarea>
+    <textarea class="notes" id="notes" placeholder="notes &mdash; recruiter name, referral, next step&hellip;">${esc(app?.notes ?? "")}</textarea>
     <div class="btnrow"><button class="btn" id="save-notes">Save note</button></div>`;
-  const panel = q("#panel");
-  panel.classList.add("open");
-  panel.setAttribute("aria-hidden", "false");
-  panel.querySelectorAll("[data-draft]").forEach(b =>
-    b.addEventListener("click", () => openWithToken(b.dataset.draft)));
-  q("#status-row").addEventListener("click", async e => {
-    const btn = e.target.closest("[data-status]");
-    if (!btn) return;
-    btn.classList.add("busy");
-    try {
-      if (app) await postJson("/applications/" + app.id, { status: btn.dataset.status }, "PATCH");
-      else await postJson("/applications", { job_hash: hash, status: btn.dataset.status });
-      await loadAll();
-      toast("marked " + btn.dataset.status);
-      openPanel(hash);
-    } catch (err) {
-      btn.classList.remove("busy");
-      toast("could not update status — " + err.message, true);
-    }
-  });
-  q("#save-notes").addEventListener("click", async e => {
-    const btn = e.currentTarget;
-    const notes = q("#notes").value;
-    btn.disabled = true;
-    try {
-      if (app) await postJson("/applications/" + app.id, { notes }, "PATCH");
-      else await postJson("/applications", { job_hash: hash, notes });
-      await loadAll();
-      toast(app ? "note saved ✓" : "note saved — role tracked as interested");
-      openPanel(hash);
-    } catch (err) {
-      btn.disabled = false;
-      toast("could not save note — " + err.message, true);
-    }
-  });
-}
-q("#panel-close").addEventListener("click", closePanel);
-
-// ---------- command bar ----------
-const cmdk = q("#cmdk"), cmdkInput = q("#cmdk-input"), cmdkResults = q("#cmdk-results");
-let cmdkSel = 0;
-function openCmdk() {
-  if (q("#app").style.display === "none") return;
-  cmdk.classList.add("open"); cmdkInput.value = ""; renderCmdk(""); cmdkInput.focus();
-}
-const closeCmdk = () => cmdk.classList.remove("open");
-q("#cmdk-open").addEventListener("click", openCmdk);
-cmdk.addEventListener("click", e => { if (e.target === cmdk) closeCmdk(); });
-cmdkInput.addEventListener("input", () => renderCmdk(cmdkInput.value));
-cmdkInput.addEventListener("keydown", e => {
-  const items = [...cmdkResults.querySelectorAll("[data-hash]")];
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    if (!items.length) return;
-    cmdkSel = Math.max(0, Math.min(items.length - 1, cmdkSel + (e.key === "ArrowDown" ? 1 : -1)));
-    items.forEach((el, i) => el.classList.toggle("sel", i === cmdkSel));
-    items[cmdkSel].scrollIntoView({ block: "nearest" });
-  } else if (e.key === "Enter") {
-    e.preventDefault();
-    items[cmdkSel]?.click();
-  }
-});
-function renderCmdk(query) {
-  cmdkSel = 0;
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  // command parse: track <search words> [status]
-  const trackMatch = words[0] === "track" && words.length >= 2;
-  const status = STATUSES.find(s => words.includes(s));
-  const searchTerms = trackMatch ? words.slice(1).filter(w => w !== status) : words;
-  // Search applications too, so tracked roles older than 30 days are reachable.
-  const pool = [...state.jobs];
-  for (const a of state.applications)
-    if (!pool.some(j => j.repost_hash === a.job_hash)) pool.push({ ...a, repost_hash: a.job_hash });
-  const matches = pool.filter(j =>
-    searchTerms.every(w => `${j.title} ${j.company}`.toLowerCase().includes(w))).slice(0, 8);
-  const next = trackMatch ? (status ?? "interested") : "";
-  cmdkResults.innerHTML = matches.map((j, i) => `
-    <div data-hash="${esc(j.repost_hash)}" data-status="${next}" class="${i === 0 ? "sel" : ""}">
-      <span>${esc(j.title)}</span><span class="sub">${esc(j.company)}${next ? " → " + next : ""}</span>
-    </div>`).join("")
-    || `<div style="cursor:default"><span class="sub">no matches${query ? ` for “${esc(query)}”` : ""}</span></div>`;
-  cmdkResults.querySelectorAll("[data-hash]").forEach(el => el.addEventListener("click", async () => {
-    const hash = el.dataset.hash;
-    closeCmdk();
-    if (!el.dataset.status) { openPanel(hash); return; }
-    const app = state.applications.find(a => a.job_hash === hash);
-    try {
-      if (app) await postJson("/applications/" + app.id, { status: el.dataset.status }, "PATCH");
-      else await postJson("/applications", { job_hash: hash, status: el.dataset.status });
-      await loadAll();
-      toast("tracked → " + el.dataset.status);
-    } catch (err) { toast("could not track — " + err.message, true); }
-  }));
-}
-
-// ---------- help ----------
-function showHelp() {
-  q("#panel-body").innerHTML = `<h2>Keyboard</h2>
-    <div class="help-list">
-      <kbd>1</kbd><span>Pipeline</span><kbd>2</kbd><span>New matches</span>
-      <kbd>3</kbd><span>Digest</span><kbd>4</kbd><span>AI keys</span>
-      <kbd>j</kbd><span>next row</span><kbd>k</kbd><span>previous row</span>
-      <kbd>enter</kbd><span>open focused row</span>
-      <kbd>⌘K / Ctrl K</kbd><span>command bar — e.g. “track stripe applied”</span>
-      <kbd>esc</kbd><span>close panel / command bar</span>
-    </div>`;
   q("#panel").classList.add("open");
-  q("#panel").setAttribute("aria-hidden", "false");
+  q("#status-row").addEventListener("click", async e => {
+    const status = e.target.dataset?.status;
+    if (!status) return;
+    await api("/applications", { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ job_hash: hash, status }) });
+    await loadAll(); openPanel(hash);
+  });
+  q("#save-notes").addEventListener("click", async () => {
+    const notes = q("#notes").value;
+    if (app) await api("/applications/" + app.id, { method: "PATCH",
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ notes }) });
+    else await api("/applications", { method: "POST",
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ job_hash: hash, notes }) });
+    await loadAll();
+  });
 }
+q("#panel-close").addEventListener("click", () => q("#panel").classList.remove("open"));
 
 // ---------- keys ----------
 document.addEventListener("keydown", e => {
-  if (q("#app").style.display === "none") return;
-  if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openCmdk(); return; }
-  if (e.key === "Escape") { closeCmdk(); closePanel(); return; }
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.target.closest("input, textarea, select, [contenteditable]") || cmdk.classList.contains("open")) return;
-  if (/^[1-4]$/.test(e.key)) { setView(VIEWS[+e.key - 1]); return; }
-  if (e.key === "?") { showHelp(); return; }
-  const rows = [...q("#main").querySelectorAll(".row[data-hash], li[data-hash]")];
-  if ((e.key === "j" || e.key === "k") && rows.length) {
-    state.focus = Math.max(0, Math.min(rows.length - 1, state.focus + (e.key === "j" ? 1 : -1)));
-    rows.forEach((r, i) => r.classList.toggle("kbd-focus", i === state.focus));
-    rows[state.focus].scrollIntoView({ block: "nearest" });
-    rows[state.focus].focus({ preventScroll: true });
-  }
-});
-
-document.querySelectorAll("nav button[data-view]").forEach(el =>
-  el.addEventListener("click", () => setView(el.dataset.view)));
-
-// ---------- boot ----------
-q("#today").textContent = new Date().toLocaleDateString("en-GB",
-  { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-
-let appShown = false;
-function showApp(who) {
-  q("#boot").style.display = "none";
-  q("#gate").style.display = "none";
-  q("#app").style.display = "";
-  q("#whoami").textContent = who;
-  q("#signout").style.display = "";
-  if (!appShown) { appShown = true; render(); reload(); }
-}
-function showGate({ clerk, message } = {}) {
-  q("#boot").style.display = "none";
-  q("#app").style.display = "none";
-  q("#gate").style.display = "";
-  q("#clerk-gate-signin").style.display = clerk ? "" : "none";
-  if (message) q("#gate-msg").textContent = message;
-  if (!clerk) q("#token-input").focus();
-}
-q("#clerk-gate-signin").addEventListener("click", () => window.Clerk?.openSignIn());
-q("#token-save").addEventListener("click", async () => {
-  const v = q("#token-input").value.trim();
-  if (!v) return;
-  TOKEN = v;
-  try {
-    await api("/applications");
-    try { localStorage.setItem("jobber_token", v); } catch {}
-    showApp("token");
-  } catch (e) {
-    TOKEN = null;
-    q("#gate-msg").textContent = e.status === 404 ? "That token was not accepted." : "Could not reach the server — " + e.message;
-  }
-});
-q("#token-input").addEventListener("keydown", e => { if (e.key === "Enter") q("#token-save").click(); });
-q("#signout").addEventListener("click", async () => {
-  try { localStorage.removeItem("jobber_token"); } catch {}
-  TOKEN = null;
-  if (clerkSignedIn()) await window.Clerk.signOut();
-  location.reload();
-});
-
-function waitForClerkScript(ms) {
-  return new Promise(resolve => {
-    if (window.__clerk !== "pending") return resolve(window.__clerk === "loaded");
-    const t = setTimeout(() => resolve(false), ms);
-    window.addEventListener("jobber:clerk", () => { clearTimeout(t); resolve(window.__clerk === "loaded"); }, { once: true });
-  });
-}
-function clerkName() {
-  const u = window.Clerk.user;
-  return u?.username ?? u?.firstName ?? u?.primaryEmailAddress?.emailAddress ?? "signed in";
-}
-
-async function boot() {
-  // 1. Legacy token saved from a previous visit.
-  if (TOKEN) {
-    try { await api("/applications"); showApp("token"); return; }
-    catch (e) {
-      if (e.status === 404 || e.status === 401) {
-        TOKEN = null;
-        try { localStorage.removeItem("jobber_token"); } catch {}
-      } else { showApp("token"); return; } // network blip: show app, it will offer retry
-    }
-  }
-  // 2. Clerk.
-  const loaded = await waitForClerkScript(8000);
-  if (!loaded || !window.Clerk?.load) {
-    showGate({ clerk: false, message: "Clerk could not be loaded — enter the digest token instead." });
+  if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    if (state.view !== "chat") { state.view = "chat"; render(); }
+    q("#chat-input")?.focus();
     return;
   }
-  try { await window.Clerk.load(); }
-  catch { showGate({ clerk: false, message: "Clerk failed to start — enter the digest token instead." }); return; }
-  window.Clerk.addListener(({ user }) => {
-    if (user && !appShown) showApp("clerk: " + clerkName());
-  });
-  if (clerkSignedIn()) showApp("clerk: " + clerkName());
-  else showGate({ clerk: true });
-}
-boot();
+  if (e.key === "Escape") { q("#panel").classList.remove("open"); return; }
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
+  if (["1","2","3","4","5"].includes(e.key)) { state.view = VIEWS[+e.key - 1]; render(); }
+  if (e.key === "?") alert("1-5 \u2014 views \u00b7 \u2318K \u2014 chat \u00b7 j/k \u2014 move in Jobs \u00b7 enter \u2014 open");
+  const rows = [...document.querySelectorAll(".jobs .job[data-hash]")];
+  if (e.key === "j" || e.key === "k") {
+    state.focus = Math.max(0, Math.min(rows.length - 1, state.focus + (e.key === "j" ? 1 : -1)));
+    rows.forEach((r, i) => r.classList.toggle("kbd-focus", i === state.focus));
+    rows[state.focus]?.scrollIntoView({ block: "nearest" });
+  }
+  if (e.key === "Enter" && state.focus >= 0 && rows[state.focus]) openPanel(rows[state.focus].dataset.hash);
+});
+
+document.querySelectorAll(".topnav a[data-view]").forEach(el =>
+  el.addEventListener("click", () => { state.view = el.dataset.view; render(); }));
+
+// ---------- boot ----------
+q("#signout").addEventListener("click", signOut);
+q("#cover-signin").addEventListener("click", async () => {
+  try {
+    if (window.Clerk?.load && !clerkLoaded) { clerkLoaded = true; await window.Clerk.load(); }
+    window.Clerk?.openSignIn?.();
+  } catch {}
+});
+
+window.addEventListener("clerk:ready", () => { if (!appRevealed) showCoverCard(); });
+
+(function boot() {
+  if (TOKEN) {
+    api("/jobs").then(revealApp).catch(() => {
+      localStorage.removeItem("jobber_token");
+      TOKEN = null;
+      showCoverCard();
+    });
+  }
+  let waited = 0;
+  const timer = setInterval(async () => {
+    if (appRevealed) { clearInterval(timer); return; }
+    if (window.Clerk?.load && !window.__clerkFailed) {
+      if (await clerkAuth()) { clearInterval(timer); revealApp(); return; }
+      showCoverCard();
+    } else {
+      if (waited >= 4000) showCoverCard();
+    }
+    waited += 500;
+    if (waited > 120000) clearInterval(timer);
+  }, 500);
+})();
 </script>
 </body>
 </html>
