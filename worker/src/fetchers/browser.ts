@@ -1,4 +1,5 @@
 import type { RawJob } from "../types.js";
+import { buildPagedUrls } from "./paging.js";
 
 // Browser-rendering fetchers for boards that block every serverless path
 // (verified): Microsoft pcsx (WAF fingerprint), Apple (empty-200 soft block,
@@ -53,29 +54,25 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
     // Capture the jobs XHR the careers SPA itself makes and replay that exact
     // URL: Eightfold 403s plain fetches but answers the site's own request.
     const apiReq: { url: string } = { url: "https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&domain=microsoft.com&%24top=100&%24skip=0" };
-    const seenApi: string[] = [];
     const reqHeaders: Record<string, string> = {};
-    let sawJobsXhr = false;
     await page.setRequestInterception(true);
     page.on("request", (r: Request) => {
-      if (r.url().includes("/api/")) {
-        seenApi.push(r.url());
-        if (r.url().includes("/api/pcsx/search")) {
-          sawJobsXhr = true;
-          apiReq.url = r.url();
-          Object.assign(reqHeaders, r.headers());
-        }
+      if (r.url().includes("/api/pcsx/search")) {
+        apiReq.url = r.url();
+        Object.assign(reqHeaders, r.headers());
       }
       void r.continue();
     });
     await page.goto("https://apply.careers.microsoft.com/careers", { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForSelector("body", { timeout: 20000 });
     await new Promise((r) => setTimeout(r, 12000));
-    return page.evaluate(async (reqInfo: { url: string; headers?: Record<string, string>; sawJobsXhr?: boolean; seenApi?: string[] }) => {
+    const pageUrls = buildPagedUrls(apiReq.url, 100, 12);
+    return page.evaluate(async (reqInfo: { urls: string[]; headers?: Record<string, string> }) => {
       const jobs: { externalId: string; title: string; locationText: string; url: string }[] = [];
+      const seen = new Set<string>();
       let total = Infinity;
-      for (let start = 0; start < 1200 && jobs.length < total; start += 100) {
-        const target = reqInfo.url.replace(/start=[0-9]+/, `start=${start}`);
+      for (const target of reqInfo.urls) {
+        if (jobs.length >= total) break;
         const r = await fetch(target, {
           headers: { accept: "application/json", ...(reqInfo.headers ?? {}) },
         });
@@ -83,20 +80,25 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
         const body: any = await r.json();
         const data = body.data ?? body;
         const positions = data.positions ?? [];
-        total = data.count ?? data.total ?? body.totalJobs ?? positions.length;
+        total = data.count ?? data.total ?? body.totalJobs ?? Infinity;
+        let added = 0;
         for (const p of positions) {
+          const externalId = String(p.id ?? p.displayJobId ?? "");
+          if (!externalId || seen.has(externalId)) continue;
+          seen.add(externalId);
+          added++;
           const loc = p.locationsText ?? p.location ?? (p.locations ?? []).map((l: any) => l.name ?? l).filter(Boolean).join(", ") ?? "";
           jobs.push({
-            externalId: String(p.id ?? p.displayJobId ?? ""),
+            externalId,
             title: (p.name ?? p.title ?? "").trim(),
             locationText: String(loc).trim(),
             url: p.canonicalPositionUrl ?? "",
           });
         }
-        if (positions.length === 0) break;
+        if (added === 0) break; // empty page or only repeats: pagination exhausted/stuck
       }
       return jobs;
-    }, { ...apiReq, headers: reqHeaders, sawJobsXhr, seenApi });
+    }, { urls: pageUrls, headers: reqHeaders });
   });
 }
 
