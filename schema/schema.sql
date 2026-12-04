@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS companies (
   active      INTEGER NOT NULL DEFAULT 1
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_companies_slug ON companies(board_type, slug);
+-- jobs.board = '<board_type>:<slug>'; every listing query joins on this expression
+-- (JOIN_COMPANY in worker/src/sql.ts). The CAST gives it TEXT affinity so the
+-- planner can use the index against j.board; keep the expression in sync.
+CREATE INDEX IF NOT EXISTS idx_companies_board ON companies(CAST(board_type || ':' || slug AS TEXT));
 
 CREATE TABLE IF NOT EXISTS jobs (
   board       TEXT NOT NULL,
@@ -22,12 +26,27 @@ CREATE TABLE IF NOT EXISTS jobs (
   tier        TEXT NOT NULL,             -- A | B | C (all-European coverage; no role dropped)
   level       TEXT,                      -- junior | new-grad | mid | senior | ...
   categories   TEXT NOT NULL DEFAULT '[]', -- JSON array of labels: ["Engineering","AI","Big Tech",...] (existing D1: ALTER TABLE jobs ADD COLUMN categories TEXT NOT NULL DEFAULT '[]')
+  categories_version INTEGER NOT NULL DEFAULT 0, -- CATEGORIES_VERSION (src/categories.ts) the row was last classified with; backfill re-scans rows below current. '[]' = classified, no match
   title       TEXT NOT NULL,
   raw_ref     TEXT,                      -- R2 key of archived raw payload
   PRIMARY KEY (board, job_id)
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_hash ON jobs(repost_hash);
-CREATE INDEX IF NOT EXISTS idx_jobs_tier ON jobs(tier, last_seen);
+CREATE INDEX IF NOT EXISTS idx_jobs_first_seen ON jobs(first_seen);
+CREATE INDEX IF NOT EXISTS idx_jobs_tier_first_seen ON jobs(tier, first_seen);
+CREATE INDEX IF NOT EXISTS idx_jobs_uncategorized ON jobs(board) WHERE categories = '[]';
+
+-- Job descriptions (list-level or per-job fetch), keyed on the stable
+-- (board, job_id). Feeds /draft CV tailoring and scoreCatchup.
+-- Existing D1: schema/migrations/2026120400_job_descriptions.sql
+CREATE TABLE IF NOT EXISTS job_descriptions (
+  board       TEXT NOT NULL,             -- `${board_type}:${slug}`, same as jobs.board
+  job_id      TEXT NOT NULL,
+  text        TEXT NOT NULL,             -- plain text, capped at 8000 chars by the worker
+  source      TEXT NOT NULL,             -- e.g. ashby:list | greenhouse:job-page
+  fetched_at  INTEGER NOT NULL,          -- epoch seconds
+  PRIMARY KEY (board, job_id)
+);
 
 CREATE TABLE IF NOT EXISTS scores (
   job_hash       TEXT NOT NULL,
@@ -51,6 +70,7 @@ CREATE TABLE IF NOT EXISTS drafts (
   answers_json  TEXT,
   created_at    INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_drafts_profile_created ON drafts(profile_id, created_at);
 
 CREATE TABLE IF NOT EXISTS users (
   id            INTEGER PRIMARY KEY,
@@ -84,6 +104,7 @@ CREATE TABLE IF NOT EXISTS runs (
   bytes      INTEGER,
   notes      TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_runs_kind_started ON runs(kind, started_at);
 
 CREATE TABLE IF NOT EXISTS link_checks (
   job_hash   TEXT NOT NULL,
@@ -101,6 +122,7 @@ CREATE TABLE IF NOT EXISTS digests (
   since      INTEGER NOT NULL,
   markdown   TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_digests_created ON digests(created_at);
 
 -- Application tracker: the pipeline's ground truth (DESIGN.md step 6).
 -- One row per (profile, job); the user always presses Submit.
@@ -114,6 +136,7 @@ CREATE TABLE IF NOT EXISTS applications (
   updated_at  INTEGER NOT NULL,
   UNIQUE (profile_id, job_hash)
 );
+CREATE INDEX IF NOT EXISTS idx_applications_profile_updated ON applications(profile_id, updated_at);
 CREATE TABLE IF NOT EXISTS application_events (
   id          INTEGER PRIMARY KEY,
   application_id INTEGER NOT NULL REFERENCES applications(id),
@@ -128,6 +151,8 @@ CREATE TABLE IF NOT EXISTS ai_providers (
   profile_id  INTEGER NOT NULL,
   provider    TEXT NOT NULL,                      -- anthropic|mistral|openai
   key_b64     TEXT NOT NULL,                      -- base64(iv || AES-GCM ciphertext)
+  model       TEXT,                               -- optional model override (NULL = built-in default)
+  is_default  INTEGER NOT NULL DEFAULT 0,         -- 1 = used for drafts unless ?provider= says otherwise
   updated_at  INTEGER NOT NULL,
   UNIQUE (profile_id, provider)
 );

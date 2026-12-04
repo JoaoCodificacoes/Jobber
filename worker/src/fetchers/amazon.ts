@@ -23,13 +23,13 @@ interface AmazonJob {
 
 // amazon.jobs search.json honors normalized_country_code[] filters (verified:
 // PRT+IRL returns 211 hits vs global board). Page by offset+result_limit.
-export async function fetchAmazon(_opts: { slug?: string }): Promise<RawJob[]> {
+export async function fetchAmazon(opts: { slug?: string; fetch?: typeof fetch }): Promise<RawJob[]> {
   const countries = [...new Set(EU_COUNTRIES)].map((c) => `normalized_country_code[]=${c}`).join("&");
   const jobs: RawJob[] = [];
   let total = Infinity;
   for (let page = 0; page < MAX_PAGES && jobs.length < total; page++) {
     const url = `https://www.amazon.jobs/en/search.json?result_limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}&${countries}`;
-    const res = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" } });
+    const res = await (opts.fetch ?? fetch)(url, { headers: { "user-agent": UA, accept: "application/json" } });
     if (!res.ok) throw new Error(`amazon: HTTP ${res.status}`);
     const body = (await res.json()) as { hits?: number; jobs?: AmazonJob[]; error?: unknown };
     if (body.error) throw new Error(`amazon: API error ${JSON.stringify(body.error).slice(0, 80)}`);

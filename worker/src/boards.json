@@ -1,0 +1,18 @@
+{
+  "fetchable": [
+    "amazon",
+    "apple-web",
+    "ashby",
+    "google",
+    "greenhouse",
+    "jetbrains-web",
+    "lever",
+    "meta-web",
+    "microsoft",
+    "microsoft-web",
+    "netflix",
+    "smartrecruiters",
+    "workday"
+  ],
+  "nonFetchable": ["links-only", "needs-browser", "workable", "atlassian", "json-api", "browser"]
+}

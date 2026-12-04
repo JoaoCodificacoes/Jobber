@@ -19,18 +19,19 @@ interface PhenomPosition {
 // Cloudflare Worker egress is 429-blocked by Netflix (verified in
 // production), but the same API answers via ScrapingAnt (browser=false,
 // datacenter exit, 1 credit per page). Fall back on 429.
-export async function fetchNetflix(opts: { proxy?: { scrapingantApiKey?: string } }): Promise<RawJob[]> {
+export async function fetchNetflix(opts: { proxy?: { scrapingantApiKey?: string }; fetch?: typeof fetch }): Promise<RawJob[]> {
   const proxyKey = opts.proxy?.scrapingantApiKey;
   const jobs: RawJob[] = [];
   let total = Infinity;
   for (let page = 0; page < MAX_PAGES && jobs.length < total; page++) {
     const url = `https://explore.jobs.netflix.net/api/apply/v2/jobs?num=${PAGE_SIZE}&start=${page * PAGE_SIZE}`;
-    let res = await fetch(url, {
+    let res = await (opts.fetch ?? fetch)(url, {
       headers: { "user-agent": UA, accept: "application/json", referer: "https://explore.jobs.netflix.net/search/" },
     });
     if (res.status === 429 && proxyKey) {
-      const sa = await fetch(
-        `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(url)}&browser=false&x-api-key=${proxyKey}`
+      const sa = await (opts.fetch ?? fetch)(
+        `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(url)}&browser=false`,
+        { headers: { "x-api-key": proxyKey } }
       );
       if (sa.ok) {
         const body = JSON.parse(await sa.text()) as { count?: number; positions?: PhenomPosition[] };

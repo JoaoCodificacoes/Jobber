@@ -5,6 +5,7 @@ const UA = "jobber/0.2 (+https://github.com/JoaoCodificacoes/Jobber)";
 export interface FetchOptions {
   slug: string;
   config?: Record<string, unknown>;
+  fetch?: typeof fetch;
 }
 
 interface AshbySecondary {
@@ -27,7 +28,7 @@ interface AshbyJob {
 // carry structured country data. We join them so the resolver can use
 // both city and country names (DESIGN.md §3 multi-location rule).
 export async function fetchAshby(opts: FetchOptions): Promise<RawJob[]> {
-  const res = await fetch(`https://api.ashbyhq.com/posting-api/job-board/${opts.slug}`, {
+  const res = await (opts.fetch ?? fetch)(`https://api.ashbyhq.com/posting-api/job-board/${opts.slug}`, {
     headers: { "user-agent": UA, accept: "application/json" },
   });
   if (!res.ok) throw new Error(`ashby ${opts.slug}: HTTP ${res.status}`);
