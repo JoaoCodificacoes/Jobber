@@ -18,6 +18,10 @@ export const CATEGORIES = [
   "Gaming",
 ] as const;
 
+// Bump whenever CATEGORIES/RULES/BIG_TECH change: the backfill re-classifies
+// rows whose categories_version is lower. '[]' means "classified, no match".
+export const CATEGORIES_VERSION = 1;
+
 export type Category = (typeof CATEGORIES)[number];
 
 interface Rule {
