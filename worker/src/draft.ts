@@ -164,10 +164,10 @@ ${e.sub || e.subRight ? `<div class="row hd-sub"><span>${esc(e.sub ?? "")}</span
 <html lang="en"><head><meta charset="utf-8"><title>${esc(name)} - CV</title>
 <style>
 /* Port of the user's LaTeX CV (article + titlesec + enumitem, Jake's-resume
-   layout): letter paper, 0.5in margins, Latin Modern-ish serif, small-caps
+   layout): A4 paper, 12.7mm (0.5in) margins, Latin Modern-ish serif, small-caps
    section headings with a full-width rule, two-line subheadings, itemize
    bullets. */
-@page { size: letter; margin: 0.5in; }
+@page { size: A4; margin: 12.7mm; }
 * { box-sizing: border-box; }
 body {
   font-family: "Latin Modern Roman", "CMU Serif", "Computer Modern", Georgia, "Times New Roman", serif;
