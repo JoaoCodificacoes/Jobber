@@ -10,13 +10,14 @@ import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { fetchWorkday } from "./fetchers/workday.js";
 import { classifyCategories } from "./categories.js";
 import { persistJob } from "./jobs.js";
+import { JOIN_COMPANY } from "./sql.js";
 import { normalizeRaw } from "./normalize.js";
 import { pruneOld } from "./retention.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, MODEL, scoreJob } from "./ai.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
-import { parseChatIntent } from "./chat.js";
+import { parseChatIntent, STATUSES } from "./chat.js";
 import { loadFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import {
@@ -213,15 +214,14 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
 async function scoreCatchup(env: Env): Promise<number> {
   // Jobs persisted but never scored (subrequest-capped batches, historical
   // rows): score the oldest few on each digest run until the backlog clears.
-  const companies = await env.DB.prepare("SELECT slug, name FROM companies").all<{ slug: string; name: string }>();
-  const nameBySlug = new Map((companies.results ?? []).map((r) => [r.slug, r.name]));
   const { results } = await env.DB.prepare(
-    `SELECT j.repost_hash, j.title, j.level, j.city, j.country, j.tier, j.url, j.board
+    `SELECT j.repost_hash, j.title, j.level, j.city, j.country, j.tier, j.url, j.board, c.name AS company
      FROM jobs j
+     LEFT JOIN companies c ON c.board_type || ':' || c.slug = j.board
      LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
      WHERE s.job_hash IS NULL AND j.level != 'senior' AND j.tier IN ('A','B','C')
      ORDER BY j.tier, j.first_seen LIMIT 25`
-  ).all<{ repost_hash: string; title: string; city: string; country: string; board: string }>();
+  ).all<{ repost_hash: string; title: string; city: string; country: string; board: string; company: string | null }>();
   if (!results?.length) return 0;
   let scored = 0;
   for (const row of results) {
@@ -230,7 +230,7 @@ async function scoreCatchup(env: Env): Promise<number> {
       title: row.title,
       location: [row.city, row.country].filter(Boolean).join(", "),
       description: "",
-      company: nameBySlug.get(slug) ?? slug,
+      company: row.company ?? slug,
     });
     if (!res.ok) continue;
     const rec = res.record;
@@ -238,7 +238,7 @@ async function scoreCatchup(env: Env): Promise<number> {
       `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
        VALUES (?, 1, ?, ?, ?, ?, ?, ?)`
     )
-      .bind(row.repost_hash, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), "workers-ai", Math.floor(Date.now() / 1000))
+      .bind(row.repost_hash, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), MODEL, Math.floor(Date.now() / 1000))
       .run();
     scored++;
   }
@@ -249,7 +249,7 @@ async function backfillCategories(env: Env, limit = 40): Promise<{ scanned: numb
   const { results } = await env.DB.prepare(
     `SELECT j.board, j.job_id, j.title, c.name AS company
      FROM jobs j
-     JOIN companies c ON c.board_type || ':' || c.slug = j.board
+     ${JOIN_COMPANY}
      WHERE j.categories = '[]'
      LIMIT ?`
   )
@@ -279,7 +279,7 @@ async function buildDigest(env: Env): Promise<string> {
     `SELECT j.tier, c.name AS company, j.title, j.city, j.country, j.level, j.categories, j.url,
             s.fit, s.quality, s.quality_flags
      FROM jobs j
-     JOIN companies c ON c.board_type || ':' || c.slug = j.board
+     ${JOIN_COMPANY}
      LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
      WHERE j.first_seen > ?
      ORDER BY j.tier, (s.fit IS NULL), IFNULL(s.fit, 0) DESC, c.name`
@@ -305,7 +305,7 @@ async function verifyClerkTokenInternal(
   const fake = new Request("https://internal/", {
     headers: { authorization: `Bearer ${jwt}` },
   });
-  const res = await verifyClerkToken(fake, env.CLERK_FAPI_HOST ?? "");
+  const res = await verifyClerkToken(fake, env.CLERK_FAPI_HOST ?? "", env.CLERK_AUTHORIZED_PARTIES);
   void (() => 0);
   return res.ok ? { ok: true, userId: res.userId } : { ok: false };
 }
@@ -390,10 +390,23 @@ export default {
       const jobHash = wantPdf ? raw.slice(0, -4) : raw;
       const job = await env.DB.prepare(
         `SELECT j.title, j.city, j.country, c.name AS company
-         FROM jobs j JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         FROM jobs j ${JOIN_COMPANY}
          WHERE j.repost_hash = ?`
       ).bind(jobHash).first<{ title: string; city: string | null; country: string | null; company: string }>();
       if (!job) return new Response("job not found", { status: 404 });
+      // GET (incl. PDF and link prefetch) only serves the stored draft; the AI
+      // runs when none exists yet or on an explicit POST (regenerate).
+      if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "POST") {
+        return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD, POST" } });
+      }
+      let html: string | null = null;
+      if (request.method !== "POST") {
+        const stored = await env.DB.prepare(
+          "SELECT html FROM drafts WHERE profile_id = 1 AND job_hash = ? ORDER BY id DESC LIMIT 1"
+        ).bind(jobHash).first<{ html: string }>();
+        html = stored?.html ?? null;
+      }
+      if (html === null) {
       const facts = await loadFacts(env.DB, 1);
       if (!facts) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
       const ai = env.AI as unknown as Parameters<typeof tailorSummary>[0];
@@ -420,11 +433,35 @@ export default {
       if (!summary) {
         ({ summary, unsupported } = await tailorSummary(ai, facts, draftCtx));
       }
-      const html = renderCvHtml(facts, draftCtx, summary, { provider: providerUsed });
-      await env.DB.prepare(
+      html = renderCvHtml(facts, draftCtx, summary, { provider: providerUsed });
+      const nowTs = Math.floor(Date.now() / 1000);
+      const ins = await env.DB.prepare(
         "INSERT INTO drafts (profile_id, job_hash, status, html, created_at) VALUES (1, ?, 'drafted', ?, ?)"
-      ).bind(jobHash, html, Math.floor(Date.now() / 1000)).run();
+      ).bind(jobHash, html, nowTs).run();
+      // Keep only the latest draft per job so history does not accumulate.
+      await env.DB.prepare(
+        "DELETE FROM drafts WHERE profile_id = 1 AND job_hash = ? AND id <> ?"
+      ).bind(jobHash, ins.meta.last_row_id).run();
+      // First draft for an untracked/'interested' job moves it to 'drafted'.
+      const appRow = await env.DB.prepare(
+        "SELECT id, status FROM applications WHERE profile_id = 1 AND job_hash = ?"
+      ).bind(jobHash).first<{ id: number; status: string }>();
+      if (!appRow || appRow.status === "interested") {
+        let appId = appRow?.id;
+        if (appRow) {
+          await env.DB.prepare("UPDATE applications SET status = 'drafted', updated_at = ? WHERE id = ?").bind(nowTs, appId).run();
+        } else {
+          await env.DB.prepare(
+            "INSERT INTO applications (profile_id, job_hash, status, updated_at) VALUES (1, ?, 'drafted', ?) ON CONFLICT(profile_id, job_hash) DO NOTHING"
+          ).bind(jobHash, nowTs).run();
+          appId = (await env.DB.prepare("SELECT id FROM applications WHERE profile_id = 1 AND job_hash = ?").bind(jobHash).first<{ id: number }>())?.id;
+        }
+        if (appId) {
+          await env.DB.prepare("INSERT INTO application_events (application_id, status, at) VALUES (?, 'drafted', ?)").bind(appId, nowTs).run();
+        }
+      }
       await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title} via ${providerUsed}${byokError ? ` (BYOK failed: ${byokError}; fell back)` : ""}${unsupported ? " (HAS [UNSUPPORTED] MARKS - facts missing)" : ""}` });
+      }
       if (wantPdf) {
         const browser = await (puppeteer as unknown as {
           launch(binding: unknown): Promise<{
@@ -435,7 +472,7 @@ export default {
         try {
           const page = await browser.newPage();
           await page.setContent(html, { waitUntil: "domcontentloaded" });
-          const pdf = await page.pdf({ format: "A4", printBackground: true });
+          const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
           return new Response(new Uint8Array(pdf), {
             headers: { "content-type": "application/pdf", "content-disposition": "inline" },
           });
@@ -443,7 +480,11 @@ export default {
           await browser.close();
         }
       }
-      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(html, { headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+        "referrer-policy": "no-referrer",
+      } });
     }
     // ---- BYOK AI providers (DESIGN.md §5; auth-gated, keys stored encrypted) ----
     if (url.pathname === "/ai/providers" || url.pathname.startsWith("/ai/providers/")) {
@@ -595,8 +636,10 @@ export default {
     if (url.pathname === "/applications" || url.pathname.startsWith("/applications/")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) return new Response("not found", { status: 404 });
-      const json = (body: unknown) =>
-        new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      const isStatus = (v: unknown): v is (typeof STATUSES)[number] =>
+        typeof v === "string" && (STATUSES as readonly string[]).includes(v);
       const now = Math.floor(Date.now() / 1000);
 
       if (request.method === "GET" && url.pathname === "/applications") {
@@ -606,7 +649,7 @@ export default {
                   s.fit, s.quality
            FROM applications a
            JOIN jobs j ON j.repost_hash = a.job_hash
-           JOIN companies c ON c.board_type || ':' || c.slug = j.board
+           ${JOIN_COMPANY}
            LEFT JOIN scores s ON s.job_hash = a.job_hash AND s.profile_id = 1
            WHERE a.profile_id = 1
            ORDER BY CASE a.status
@@ -622,15 +665,15 @@ export default {
         const id = Number(idMatch[1]);
         if (request.method === "PATCH") {
           const body = (await request.json().catch(() => ({}))) as { status?: string; notes?: string };
-          const valid = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
-          if (body.status && !valid.includes(body.status)) {
-            return json({ error: "invalid status" }, );
+          if (body.status !== undefined && !isStatus(body.status)) {
+            return json({ error: "invalid status" }, 400);
           }
-          await env.DB.prepare(
+          const upd = await env.DB.prepare(
             `UPDATE applications SET status = COALESCE(?, status), notes = COALESCE(?, notes),
              applied_at = CASE WHEN ? = 'applied' AND applied_at IS NULL THEN ? ELSE applied_at END,
              updated_at = ? WHERE id = ? AND profile_id = 1`
           ).bind(body.status ?? null, body.notes ?? null, body.status ?? "", now, now, id).run();
+          if (!upd.meta.changes) return json({ error: "application not found" }, 404);
           if (body.status) {
             await env.DB.prepare(
               "INSERT INTO application_events (application_id, status, at) VALUES (?, ?, ?)"
@@ -639,14 +682,17 @@ export default {
           await recordRun(env.DB, "application", { notes: `app ${id} -> ${body.status ?? "notes"}` });
           return json({ ok: true });
         }
-        return json({ error: "unsupported" });
+        return json({ error: "unsupported" }, 405);
       }
 
       if (request.method === "POST" && url.pathname === "/applications") {
         const body = (await request.json().catch(() => ({}))) as { job_hash?: string; status?: string; notes?: string };
-        if (!body.job_hash) return json({ error: "job_hash required" });
-        const valid = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
-        const status = body.status && valid.includes(body.status) ? body.status : "interested";
+        if (!body.job_hash) return json({ error: "job_hash required" }, 400);
+        if (body.status !== undefined && !isStatus(body.status)) return json({ error: "invalid status" }, 400);
+        const status = body.status ?? "interested";
+        const job = await env.DB.prepare("SELECT 1 AS x FROM jobs WHERE repost_hash = ? LIMIT 1")
+          .bind(body.job_hash).first();
+        if (!job) return json({ error: "job not found" }, 404);
         await env.DB.prepare(
           `INSERT INTO applications (profile_id, job_hash, status, notes, applied_at, updated_at)
            VALUES (1, ?, ?, ?, ?, ?)
@@ -663,7 +709,7 @@ export default {
         await recordRun(env.DB, "application", { notes: `tracked ${body.job_hash.slice(0, 12)} -> ${status}` });
         return json({ ok: true, id: row!.id });
       }
-      return json({ error: "unsupported" });
+      return json({ error: "unsupported" }, 405);
     }
 
     // ---- Jobs list API for the UI (auth-gated, scored-first) ----
@@ -677,7 +723,7 @@ export default {
                 c.name AS company, s.fit, s.quality, s.quality_flags,
                 a.id AS application_id, a.status AS application_status
          FROM jobs j
-         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         ${JOIN_COMPANY}
          LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
          LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
          WHERE j.first_seen > ? ${tier ? "AND j.tier = ?" : ""} ${level === "junior" ? "AND j.level != 'senior'" : ""}
@@ -722,7 +768,7 @@ export default {
                   j.title, c.name AS company
            FROM applications a
            JOIN jobs j ON j.repost_hash = a.job_hash
-           JOIN companies c ON c.board_type || ':' || c.slug = j.board
+           ${JOIN_COMPANY}
            WHERE a.profile_id = 1
            ORDER BY a.updated_at DESC LIMIT 50`
         ).all<Record<string, unknown>>();
@@ -747,7 +793,7 @@ export default {
                 c.name AS company, s.fit, s.quality, s.quality_flags,
                 a.id AS application_id, a.status AS application_status
          FROM jobs j
-         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         ${JOIN_COMPANY}
          LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
          LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
          WHERE ${where.join(" AND ")}
@@ -766,7 +812,7 @@ export default {
                 j.title, c.name AS company
          FROM drafts d
          JOIN jobs j ON j.repost_hash = d.job_hash
-         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         ${JOIN_COMPANY}
          WHERE d.profile_id = 1
          ORDER BY d.created_at DESC LIMIT 50`
       ).all<Record<string, unknown>>();
