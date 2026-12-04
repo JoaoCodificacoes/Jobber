@@ -347,6 +347,11 @@
     min-height: 40px;
   }
   .aikeys select { text-transform: none; }
+  .search-profile label { display: block; margin: 12px 0 4px; }
+  .search-profile input[type=text], .search-profile textarea { width: 100%; box-sizing: border-box; }
+  .search-profile textarea { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px;
+    border: 1px solid var(--rule-dark); padding: 9px 8px; background: var(--paper); color: var(--ink); min-height: 70px; }
+  .search-profile .tiers label { display: inline-flex; gap: 6px; align-items: center; margin-right: 16px; }
   .draft-row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center;
     padding: 13px 6px; border-bottom: 1px solid var(--rule); }
   .draft-row .when { color: var(--ink-3); font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; margin-top: 2px; }
@@ -837,7 +842,11 @@ function renderDrafts(main) {
 // ---------- settings view (BYOK, DESIGN.md §5) ----------
 async function renderSettings(main) {
   let data = null;
-  try { data = await api("/ai/providers").then(r => r.json()); } catch {}
+  let prof = null;
+  [data, prof] = await Promise.all([
+    api("/ai/providers").then(r => r.json()).catch(() => null),
+    api("/profile").then(r => r.json()).catch(() => null),
+  ]);
   const providers = data?.providers ?? [];
   main.innerHTML = `
     <div class="section-title"><h2>Settings &mdash; AI keys &amp; session</h2><div class="rule"></div></div>
@@ -863,9 +872,12 @@ async function renderSettings(main) {
         <button class="btn primary" id="ai-save">Save key</button>
       </div>
       <div class="micro" id="ai-status" style="margin-top:10px"></div>
+      <div class="section-title"><h2>Search profile</h2><div class="rule"></div></div>
+      ${renderSearchProfileForm(prof)}
       <div class="section-title"><h2>Session</h2><div class="rule"></div></div>
       <div class="btnrow"><button class="btn warn" id="settings-signout">Sign out</button></div>
     </div>`;
+  bindSearchProfileForm();
   const status = q("#ai-status");
   q("#ai-save").addEventListener("click", async () => {
     const provider = q("#ai-provider").value, apiKey = q("#ai-key").value.trim();
@@ -887,6 +899,55 @@ async function renderSettings(main) {
       renderSettings(main);
     }));
   q("#settings-signout").addEventListener("click", signOut);
+}
+
+// ---------- search profile (profiles.config_json; drives AI scoring) ----------
+const PROFILE_LISTS = [
+  ["roles", "Roles / domains"],
+  ["levels", "Target levels"],
+  ["exclude_levels", "Excluded levels (not scored)"],
+  ["dealbreakers", "Dealbreakers"],
+];
+function renderSearchProfileForm(prof) {
+  if (!prof?.config) return `<div class="empty">Could not load the search profile &mdash; check the token.</div>`;
+  const c = prof.config;
+  return `<div class="search-profile">
+    <p class="micro">Used by AI scoring for new jobs and the nightly catch-up. Comma-separated lists.
+      ${prof.stored ? "" : "<br>Showing built-in defaults (no saved profile yet)."}</p>
+    <label class="micro" for="sp-query">Search query</label>
+    <textarea id="sp-query" maxlength="500">${esc(c.query)}</textarea>
+    ${PROFILE_LISTS.map(([k, label]) => `
+      <label class="micro" for="sp-${k}">${label}</label>
+      <input type="text" id="sp-${k}" value="${esc((c[k] ?? []).join(", "))}">`).join("")}
+    <label class="micro">Tiers to score</label>
+    <div class="tiers">${["A","B","C"].map(t => `
+      <label class="micro"><input type="checkbox" data-sp-tier="${t}" ${(c.tiers ?? []).includes(t) ? "checked" : ""}> ${t}</label>`).join("")}</div>
+    <div class="btnrow" style="margin-top:16px"><button class="btn primary" id="sp-save">Save profile</button></div>
+    <div class="micro" id="sp-status" style="margin-top:10px"></div>
+  </div>`;
+}
+function bindSearchProfileForm() {
+  const btn = q("#sp-save");
+  if (!btn) return;
+  const status = q("#sp-status");
+  const split = v => v.split(",").map(s => s.trim()).filter(Boolean);
+  btn.addEventListener("click", async () => {
+    const body = { query: q("#sp-query").value.trim() };
+    for (const [k] of PROFILE_LISTS) body[k] = split(q("#sp-" + k).value);
+    body.tiers = [...document.querySelectorAll("[data-sp-tier]")].filter(el => el.checked).map(el => el.dataset.spTier);
+    if (!body.query) { status.textContent = "query is required"; return; }
+    if (!body.tiers.length) { status.textContent = "pick at least one tier"; return; }
+    status.textContent = "saving\u2026";
+    try {
+      await api("/profile", { method: "PUT",
+        headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      status.textContent = "saved \u2713 (applies to jobs scored from now on)";
+    } catch (r) {
+      let msg = "save failed";
+      try { const j = await r.json(); msg += ": " + (j.details ? j.details.join("; ") : j.error); } catch {}
+      status.textContent = msg;
+    }
+  });
 }
 
 // ---------- detail panel ----------
