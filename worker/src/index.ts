@@ -8,7 +8,7 @@ import { fetchMicrosoft } from "./fetchers/microsoft.js";
 import { fetchNetflix } from "./fetchers/netflix.js";
 import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { fetchWorkday } from "./fetchers/workday.js";
-import { classifyCategories } from "./categories.js";
+import { classifyCategories, CATEGORIES_VERSION } from "./categories.js";
 import { persistJob } from "./jobs.js";
 import { JOIN_COMPANY } from "./sql.js";
 import { normalizeRaw } from "./normalize.js";
@@ -250,19 +250,18 @@ async function backfillCategories(env: Env, limit = 40): Promise<{ scanned: numb
     `SELECT j.board, j.job_id, j.title, c.name AS company
      FROM jobs j
      ${JOIN_COMPANY}
-     WHERE j.categories = '[]'
+     WHERE j.categories_version < ?
      LIMIT ?`
   )
-    .bind(limit)
+    .bind(CATEGORIES_VERSION, limit)
     .all<{ board: string; job_id: string; title: string; company: string }>();
   let updated = 0;
   for (const r of results ?? []) {
     const cats = classifyCategories(r.title, r.company);
-    const value = cats.length > 0 ? JSON.stringify(cats) : "null";
     await env.DB.prepare(
-      "UPDATE jobs SET categories = ? WHERE board = ? AND job_id = ?"
+      "UPDATE jobs SET categories = ?, categories_version = ? WHERE board = ? AND job_id = ?"
     )
-      .bind(value, r.board, r.job_id)
+      .bind(JSON.stringify(cats), CATEGORIES_VERSION, r.board, r.job_id)
       .run();
     if (cats.length > 0) updated += 1;
   }
