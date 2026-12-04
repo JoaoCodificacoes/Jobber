@@ -736,9 +736,11 @@ async function sendChat() {
   el.querySelectorAll("[data-track]").forEach(btn => btn.addEventListener("click", async () => {
     btn.disabled = true;
     btn.textContent = "tracking\u2026";
-    await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ job_hash: btn.dataset.track, status: btn.dataset.status }) });
+    try {
+      await api("/applications", { method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ job_hash: btn.dataset.track, status: btn.dataset.status }) });
+    } catch { btn.disabled = false; btn.textContent = "failed \u2014 retry"; return; }
     btn.outerHTML = `<div class="confirm-note">tracked as ${STATUS_LABEL[btn.dataset.status] ?? btn.dataset.status} &#10003;</div>`;
     loadAll().catch(() => {});
   }));
@@ -920,17 +922,21 @@ async function openPanel(hash) {
   q("#status-row").addEventListener("click", async e => {
     const status = e.target.dataset?.status;
     if (!status) return;
-    await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ job_hash: hash, status }) });
+    try {
+      await api("/applications", { method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ job_hash: hash, status }) });
+    } catch { alert("Could not update status."); return; }
     await loadAll(); openPanel(hash);
   });
   q("#save-notes").addEventListener("click", async () => {
     const notes = q("#notes").value;
-    if (app) await api("/applications/" + app.id, { method: "PATCH",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ notes }) });
-    else await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ job_hash: hash, notes }) });
+    try {
+      if (app) await api("/applications/" + app.id, { method: "PATCH",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ notes }) });
+      else await api("/applications", { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ job_hash: hash, notes }) });
+    } catch { alert("Could not save note."); return; }
     await loadAll();
   });
 }

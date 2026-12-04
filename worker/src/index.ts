@@ -15,7 +15,7 @@ import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, MODEL, scoreJob } from "./ai.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
-import { parseChatIntent } from "./chat.js";
+import { parseChatIntent, STATUSES } from "./chat.js";
 import { loadFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import {
@@ -590,8 +590,10 @@ export default {
     if (url.pathname === "/applications" || url.pathname.startsWith("/applications/")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) return new Response("not found", { status: 404 });
-      const json = (body: unknown) =>
-        new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      const isStatus = (v: unknown): v is (typeof STATUSES)[number] =>
+        typeof v === "string" && (STATUSES as readonly string[]).includes(v);
       const now = Math.floor(Date.now() / 1000);
 
       if (request.method === "GET" && url.pathname === "/applications") {
@@ -617,15 +619,15 @@ export default {
         const id = Number(idMatch[1]);
         if (request.method === "PATCH") {
           const body = (await request.json().catch(() => ({}))) as { status?: string; notes?: string };
-          const valid = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
-          if (body.status && !valid.includes(body.status)) {
-            return json({ error: "invalid status" }, );
+          if (body.status !== undefined && !isStatus(body.status)) {
+            return json({ error: "invalid status" }, 400);
           }
-          await env.DB.prepare(
+          const upd = await env.DB.prepare(
             `UPDATE applications SET status = COALESCE(?, status), notes = COALESCE(?, notes),
              applied_at = CASE WHEN ? = 'applied' AND applied_at IS NULL THEN ? ELSE applied_at END,
              updated_at = ? WHERE id = ? AND profile_id = 1`
           ).bind(body.status ?? null, body.notes ?? null, body.status ?? "", now, now, id).run();
+          if (!upd.meta.changes) return json({ error: "application not found" }, 404);
           if (body.status) {
             await env.DB.prepare(
               "INSERT INTO application_events (application_id, status, at) VALUES (?, ?, ?)"
@@ -634,14 +636,17 @@ export default {
           await recordRun(env.DB, "application", { notes: `app ${id} -> ${body.status ?? "notes"}` });
           return json({ ok: true });
         }
-        return json({ error: "unsupported" });
+        return json({ error: "unsupported" }, 405);
       }
 
       if (request.method === "POST" && url.pathname === "/applications") {
         const body = (await request.json().catch(() => ({}))) as { job_hash?: string; status?: string; notes?: string };
-        if (!body.job_hash) return json({ error: "job_hash required" });
-        const valid = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
-        const status = body.status && valid.includes(body.status) ? body.status : "interested";
+        if (!body.job_hash) return json({ error: "job_hash required" }, 400);
+        if (body.status !== undefined && !isStatus(body.status)) return json({ error: "invalid status" }, 400);
+        const status = body.status ?? "interested";
+        const job = await env.DB.prepare("SELECT 1 AS x FROM jobs WHERE repost_hash = ? LIMIT 1")
+          .bind(body.job_hash).first();
+        if (!job) return json({ error: "job not found" }, 404);
         await env.DB.prepare(
           `INSERT INTO applications (profile_id, job_hash, status, notes, applied_at, updated_at)
            VALUES (1, ?, ?, ?, ?, ?)
@@ -658,7 +663,7 @@ export default {
         await recordRun(env.DB, "application", { notes: `tracked ${body.job_hash.slice(0, 12)} -> ${status}` });
         return json({ ok: true, id: row!.id });
       }
-      return json({ error: "unsupported" });
+      return json({ error: "unsupported" }, 405);
     }
 
     // ---- Jobs list API for the UI (auth-gated, scored-first) ----
