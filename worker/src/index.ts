@@ -16,7 +16,8 @@ import { JOIN_COMPANY } from "./sql.js";
 import { normalizeRaw } from "./normalize.js";
 import { pruneOld } from "./retention.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
-import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, MODEL, scoreJob } from "./ai.js";
+import { MAX_SCORES_PER_BATCH, MODEL, scoreJob, type ProfileConfig } from "./ai.js";
+import { loadProfileConfig, mergeIntoStoredJson, skipLevels, validateProfileInput } from "./profile.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
 import { parseChatIntent, STATUSES } from "./chat.js";
@@ -39,16 +40,27 @@ import { enforceRateLimit } from "./ratelimit.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
 import { FREE_PLAN_SUBREQUEST_LIMIT, createBudget, type Budget } from "./budget.js";
 
-async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob; company: string }[], budget: Budget): Promise<{ scored: number; errors: string[] }> {
+// Profile whose config drives scoring. Single place to swap once per-user
+// profile resolution lands.
+const SCORING_PROFILE_ID = 1;
+
+async function scoreNewJobs(
+  env: Env,
+  profile: ProfileConfig,
+  newJobs: { job: NormalizedJob; raw: RawJob; company: string }[],
+  budget: Budget
+): Promise<{ scored: number; errors: string[] }> {
   let scored = 0;
   const scoreErrors: string[] = [];
+  const skip = new Set(skipLevels(profile));
   for (const { job, raw, company } of newJobs) {
     if (scored >= MAX_SCORES_PER_BATCH) break;
-    if (job.level === "senior") continue; // profile excludes senior; digest keeps them unfiltered
+    if (job.level && skip.has(job.level)) continue; // profile exclude_levels; digest keeps them unfiltered
+    if (job.tier && !profile.tiers.includes(job.tier)) continue;
     // Each AI run is a subrequest; once the invocation budget is spent the
     // remaining jobs stay unscored and scoreCatchup picks them up later.
     if (!budget.take(1)) break;
-    const res = await scoreJob(env.AI, DEFAULT_PROFILE, {
+    const res = await scoreJob(env.AI, profile, {
       title: job.title,
       location: job.locationText,
       description: raw.description,
@@ -61,7 +73,7 @@ async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob
     const rec = res.record;
     await env.DB.prepare(
       `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
-       VALUES (?, 1, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ${SCORING_PROFILE_ID}, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         job.repostHash,
@@ -142,7 +154,12 @@ const BROWSER_BOARDS = new Set(["microsoft-web", "apple-web", "meta-web", "jetbr
 // which the runtime counts as its own subrequest).
 const SUBREQUEST_RESERVE = 2;
 
-async function processCompany(env: Env, companyId: number, inFetchHandler = false): Promise<string> {
+async function processCompany(
+  env: Env,
+  companyId: number,
+  inFetchHandler = false,
+  getProfile: () => Promise<ProfileConfig> = () => loadProfileConfig(env.DB, SCORING_PROFILE_ID)
+): Promise<string> {
   const budget = createBudget(FREE_PLAN_SUBREQUEST_LIMIT - SUBREQUEST_RESERVE);
   const company = await env.DB.prepare(
     "SELECT id, name, board_type, slug, config_json FROM companies WHERE id = ?"
@@ -223,10 +240,12 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
   // scored in newJobs order, one AI run each, so before fetching a description
   // keep enough budget for that fetch plus the score of this job and of every
   // earlier one (a description without a score is wasted - it is not stored).
+  const profile = await getProfile();
+  const skip = new Set(skipLevels(profile));
   if (company.board_type === "greenhouse") {
     let pendingScores = 0;
     for (const nj of newJobs) {
-      if (nj.job.level === "senior") continue;
+      if (nj.job.level && skip.has(nj.job.level)) continue;
       if (pendingScores >= MAX_SCORES_PER_BATCH) break;
       if (!nj.raw.description) {
         if (budget.remaining() - pendingScores < 2) break;
@@ -252,28 +271,31 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
     nowSec
   ).catch(() => 0); // never fail the scrape over description storage
 
-  const { scored, errors } = await scoreNewJobs(env, newJobs, budget);
+  const { scored, errors } = await scoreNewJobs(env, profile, newJobs, budget);
   const errNote = errors.length > 0 ? `; ${errors.length} score errors: ${errors.slice(0, 2).join(" | ").slice(0, 120)}` : "";
 
   return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped, ${scored} scored${errNote}`;
 }
 
-async function scoreCatchup(env: Env): Promise<number> {
+async function scoreCatchup(env: Env, profile: ProfileConfig): Promise<number> {
   // Jobs persisted but never scored (subrequest-capped batches, historical
   // rows): score the oldest few on each digest run until the backlog clears.
+  const skip = skipLevels(profile);
+  const tiers = profile.tiers.length ? profile.tiers : ["A", "B", "C"];
+  const levelClause = skip.length ? `AND j.level NOT IN (${skip.map(() => "?").join(",")})` : "";
   const { results } = await env.DB.prepare(
     `SELECT j.repost_hash, j.title, j.level, j.city, j.country, j.tier, j.url, j.board, j.job_id, c.name AS company
      FROM jobs j
      LEFT JOIN companies c ON c.board_type || ':' || c.slug = j.board
-     LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
-     WHERE s.job_hash IS NULL AND j.level != 'senior' AND j.tier IN ('A','B','C')
+     LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = ${SCORING_PROFILE_ID}
+     WHERE s.job_hash IS NULL ${levelClause} AND j.tier IN (${tiers.map(() => "?").join(",")})
      ORDER BY j.tier, j.first_seen LIMIT 25`
-  ).all<{ repost_hash: string; title: string; city: string; country: string; board: string; job_id: string; company: string | null }>();
+  ).bind(...skip, ...tiers).all<{ repost_hash: string; title: string; city: string; country: string; board: string; job_id: string; company: string | null }>();
   if (!results?.length) return 0;
   let scored = 0;
   for (const row of results) {
     const slug = row.board.includes(":") ? row.board.split(":")[1] : row.board;
-    const res = await scoreJob(env.AI, DEFAULT_PROFILE, {
+    const res = await scoreJob(env.AI, profile, {
       title: row.title,
       location: [row.city, row.country].filter(Boolean).join(", "),
       description: (await loadDescription(env.DB, row.board, row.job_id)) ?? "",
@@ -283,7 +305,7 @@ async function scoreCatchup(env: Env): Promise<number> {
     const rec = res.record;
     await env.DB.prepare(
       `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
-       VALUES (?, 1, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ${SCORING_PROFILE_ID}, ?, ?, ?, ?, ?, ?)`
     )
       .bind(row.repost_hash, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), MODEL, Math.floor(Date.now() / 1000))
       .run();
@@ -380,14 +402,17 @@ export default {
   },
 
   async queue(batch: MessageBatch<ScrapeMessage>, env: Env): Promise<void> {
+    // Load the search profile at most once per invocation.
+    let profileP: Promise<ProfileConfig> | undefined;
+    const getProfile = () => (profileP ??= loadProfileConfig(env.DB, SCORING_PROFILE_ID));
     for (const message of batch.messages) {
       try {
         if (message.body.type === "company") {
-          const note = await processCompany(env, message.body.companyId!);
+          const note = await processCompany(env, message.body.companyId!, false, getProfile);
           await recordRun(env.DB, "queue-batch", { companies: 1, notes: note });
           message.ack();
         } else {
-          const caughtUp = await scoreCatchup(env);
+          const caughtUp = await scoreCatchup(env, await getProfile());
           const backfill = await backfillCategories(env);
           const markdown = await buildDigest(env);
           await recordRun(env.DB, "queue-batch", {
@@ -552,6 +577,48 @@ export default {
         "referrer-policy": "no-referrer",
       } });
     }
+    // ---- Search profile config (profiles.config_json; auth-gated) ----
+    if (url.pathname === "/profile") {
+      const auth = await authorize(request, env, url.searchParams.get("token"));
+      if (!auth.ok) return new Response("not found", { status: 404 });
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      // Single place to swap for per-user profile resolution.
+      const profileId = SCORING_PROFILE_ID;
+
+      if (request.method === "GET") {
+        const row = await env.DB.prepare("SELECT id FROM profiles WHERE id = ?").bind(profileId).first();
+        return json({ profile_id: profileId, stored: Boolean(row), config: await loadProfileConfig(env.DB, profileId) });
+      }
+      if (request.method === "PUT") {
+        const body = await request.json().catch(() => null);
+        const current = await loadProfileConfig(env.DB, profileId);
+        const v = validateProfileInput(body, current);
+        if (!v.ok) return json({ error: "invalid profile", details: v.errors }, 400);
+        const row = await env.DB.prepare("SELECT config_json FROM profiles WHERE id = ?")
+          .bind(profileId)
+          .first<{ config_json: string }>();
+        if (row) {
+          await env.DB.prepare("UPDATE profiles SET config_json = ? WHERE id = ?")
+            .bind(mergeIntoStoredJson(row.config_json, v.config), profileId)
+            .run();
+        } else {
+          // profiles.user_id is NOT NULL REFERENCES users(id): create the row
+          // only when a user exists to own it (single-user setup: the first user).
+          const owner = await env.DB.prepare("SELECT MIN(id) AS id FROM users").first<{ id: number | null }>();
+          if (owner?.id == null) {
+            return json({ error: `profile ${profileId} does not exist and there is no users row to own it; insert a users row first` }, 409);
+          }
+          await env.DB.prepare("INSERT INTO profiles (id, user_id, config_json) VALUES (?, ?, ?)")
+            .bind(profileId, owner.id, mergeIntoStoredJson(null, v.config))
+            .run();
+        }
+        await recordRun(env.DB, "profile-settings", { notes: `updated profile ${profileId} search config` });
+        return json({ ok: true, config: v.config });
+      }
+      return json({ error: "unsupported" }, 405);
+    }
+
     // ---- BYOK AI providers (DESIGN.md §5; auth-gated, keys stored encrypted) ----
     if (url.pathname === "/ai/providers" || url.pathname.startsWith("/ai/providers/")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
