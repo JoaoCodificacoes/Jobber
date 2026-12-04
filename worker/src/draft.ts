@@ -51,8 +51,20 @@ export async function tailorSummary(
   return { summary, unsupported: summary.includes("[UNSUPPORTED]") };
 }
 
-function esc(s: string): string {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export function esc(s: string): string {
+  return String(s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/** Only absolute http(s) URLs may become an href; anything else is "#". */
+export function safeUrl(u: string): string {
+  try {
+    const x = new URL(String(u));
+    return x.protocol === "http:" || x.protocol === "https:" ? x.href : "#";
+  } catch {
+    return "#";
+  }
 }
 
 // ---- Generic CV rendering -------------------------------------------------
@@ -138,7 +150,7 @@ export function renderCvHtml(
     .map((c) => {
       const v = String(c);
       if (v.includes("@")) return `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
-      if (v.startsWith("http")) return `<a href="${esc(v)}">${esc(v.replace(/^https?:\/\/(www\.)?/, ""))}</a>`;
+      if (/^https?:\/\//i.test(v) && safeUrl(v) !== "#") return `<a href="${esc(safeUrl(v))}">${esc(v.replace(/^https?:\/\/(www\.)?/, ""))}</a>`;
       return esc(v);
     })
     .join(` <span class="sep">|</span> `);
@@ -164,10 +176,10 @@ ${e.sub || e.subRight ? `<div class="row hd-sub"><span>${esc(e.sub ?? "")}</span
 <html lang="en"><head><meta charset="utf-8"><title>${esc(name)} - CV</title>
 <style>
 /* Port of the user's LaTeX CV (article + titlesec + enumitem, Jake's-resume
-   layout): letter paper, 0.5in margins, Latin Modern-ish serif, small-caps
+   layout): A4 paper, 12.7mm (0.5in) margins, Latin Modern-ish serif, small-caps
    section headings with a full-width rule, two-line subheadings, itemize
    bullets. */
-@page { size: letter; margin: 0.5in; }
+@page { size: A4; margin: 12.7mm; }
 * { box-sizing: border-box; }
 body {
   font-family: "Latin Modern Roman", "CMU Serif", "Computer Modern", Georgia, "Times New Roman", serif;

@@ -14,7 +14,9 @@ import { buildPagedUrls } from "./paging.js";
 // ~2 min/day, so keep timeouts short and bail early.
 
 type Request = { url(): string; headers(): Record<string, string>; method(): string; continue(): Promise<void> };
+type Response = { url(): string };
 type Page = {
+  waitForResponse(pred: (r: Response) => boolean | Promise<boolean>, o?: { timeout?: number }): Promise<unknown>;
   goto(u: string, o?: unknown): Promise<unknown>;
   waitForSelector(s: string, o?: unknown): Promise<unknown>;
   evaluate<T>(fn: unknown, ...args: unknown[]): Promise<T>;
@@ -41,6 +43,42 @@ async function withPage<T>(env: { BROWSER?: unknown }, fn: (page: Page) => Promi
   }
 }
 
+export type WaitResult = { signal: "response" | "selector" | "timeout"; ms: number };
+
+// Resolves as soon as a matching network response arrives or the selector
+// appears (whichever first); at the cap it just resolves with "timeout" (never
+// throws), so callers proceed exactly as the old fixed sleep did at worst.
+export function waitForSignal(
+  page: Pick<Page, "waitForResponse" | "waitForSelector">,
+  opts: { response?: (url: string) => boolean; selector?: string; timeoutMs?: number },
+): Promise<WaitResult> {
+  const cap = opts.timeoutMs ?? 12000;
+  const start = Date.now();
+  return new Promise<WaitResult>((resolve) => {
+    let done = false;
+    const finish = (signal: WaitResult["signal"]) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ signal, ms: Date.now() - start });
+    };
+    const timer = setTimeout(() => finish("timeout"), cap);
+    const swallow = () => {};
+    if (opts.response) {
+      const pred = opts.response;
+      try {
+        page.waitForResponse((r) => pred(r.url()), { timeout: cap }).then(() => finish("response"), swallow);
+      } catch { /* ignore */ }
+    }
+    if (opts.selector) {
+      try {
+        page.waitForSelector(opts.selector, { timeout: cap }).then(() => finish("selector"), swallow);
+      } catch { /* ignore */ }
+    }
+    if (!opts.response && !opts.selector) finish("timeout");
+  });
+}
+
 // ---- Microsoft: in-page pcsx call -------------------------------------------
 export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<RawJob[]> {
   const env = { BROWSER: opts.browser };
@@ -63,9 +101,13 @@ export async function fetchMicrosoftWeb(opts: { browser?: unknown }): Promise<Ra
       }
       void r.continue();
     });
+    // Start listening before goto so the XHR can't be missed; the 12s cap
+    // runs from here (nav included), so total wait never exceeds before.
+    const signalP = waitForSignal(page, { response: (u) => u.includes("/api/pcsx/search"), timeoutMs: 12000 });
     await page.goto("https://apply.careers.microsoft.com/careers", { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForSelector("body", { timeout: 20000 });
-    await new Promise((r) => setTimeout(r, 12000));
+    const waited = await signalP;
+    console.log(`microsoft wait: ${waited.signal} after ${waited.ms}ms`);
     const pageUrls = buildPagedUrls(apiReq.url, 100, 12);
     return page.evaluate(async (reqInfo: { urls: string[]; headers?: Record<string, string> }) => {
       const jobs: { externalId: string; title: string; locationText: string; url: string }[] = [];
@@ -115,7 +157,8 @@ export async function fetchAppleWeb(opts: { browser?: unknown }): Promise<RawJob
     const seen = new Set<string>();
     for (const city of cities) {
       await page.goto(`https://jobs.apple.com/en-us/search/result?location=${encodeURIComponent(city)}`, { waitUntil: "domcontentloaded", timeout: 30000 });
-      await new Promise((r) => setTimeout(r, 12000));
+      const waited = await waitForSignal(page, { selector: 'a[href*="/detail/"]', timeoutMs: 12000 });
+      console.log(`apple ${city} wait: ${waited.signal} after ${waited.ms}ms`);
       const pageJobs: RawJob[] = await page.evaluate(domExtractor, "/detail/");
       for (const j of pageJobs) {
         if (!seen.has(j.externalId)) {
@@ -124,6 +167,9 @@ export async function fetchAppleWeb(opts: { browser?: unknown }): Promise<RawJob
           jobs.push(j);
         }
       }
+      // Apple has been verified dark; if the first city is empty, skip the
+      // rest to save browser quota.
+      if (jobs.length === 0) break;
     }
     if (jobs.length === 0) {
       const info: string = await page.evaluate(async () => {
