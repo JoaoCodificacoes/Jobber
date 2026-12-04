@@ -117,7 +117,6 @@ async function recordRun(
     .run();
 }
 
-const WORKER_URL = "https://jobber-pipeline.joao-david-ferreira14.workers.dev";
 const BROWSER_BOARDS = new Set(["microsoft-web", "apple-web", "meta-web", "jetbrains-web"]);
 
 async function processCompany(env: Env, companyId: number, inFetchHandler = false): Promise<string> {
@@ -130,12 +129,20 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
 
   // Browser Rendering launches get 429'd from queue-consumer invocations but
   // work from fetch invocations (verified with the /draft PDF route). When a
-  // browser board is processed from the queue, self-fetch this worker's
-  // /admin/browser-scrape route so the browser session runs in a fetch context.
+  // browser board is processed from the queue, call this worker's
+  // /admin/browser-scrape route through the SELF service binding: that runs
+  // the worker's fetch handler as a new fetch invocation, without sending the
+  // token in a URL (no public round-trip, nothing lands in access logs).
   if (BROWSER_BOARDS.has(company.board_type) && !inFetchHandler) {
-    const r = await fetch(
-      `${WORKER_URL}/admin/browser-scrape?companyId=${company.id}&token=${env.DIGEST_TOKEN ?? ""}`,
-      { method: "POST" }
+    const r = await env.SELF.fetch(
+      new Request("https://internal/admin/browser-scrape", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${env.DIGEST_TOKEN ?? ""}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ companyId: company.id }),
+      })
     );
     if (!r.ok) {
       throw new Error(`${company.name}: browser-scrape self-fetch HTTP ${r.status}`);
@@ -481,12 +488,14 @@ export default {
       return json({ error: "unsupported" }, 405);
     }
 
-    // ---- Browser-scrape relay (queue consumer self-fetches this so the
-    // browser session runs in a fetch context; token-gated) ----
+    // ---- Browser-scrape relay (queue consumer calls this via the SELF service
+    // binding so the browser session runs in a fetch context; token-gated via
+    // Authorization header, companyId in the JSON body) ----
     if (url.pathname === "/admin/browser-scrape" && request.method === "POST") {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) return new Response("not found", { status: 404 });
-      const companyId = Number(url.searchParams.get("companyId"));
+      const body = (await request.json().catch(() => ({}))) as { companyId?: unknown };
+      const companyId = Number(body.companyId ?? url.searchParams.get("companyId"));
       if (!Number.isFinite(companyId) || companyId <= 0) {
         return new Response("bad companyId", { status: 400 });
       }
@@ -515,7 +524,7 @@ export default {
             ...(init?.headers ?? {}),
           },
         });
-      const workerUrl = "https://jobber-pipeline.joao-david-ferreira14.workers.dev";
+      const workerUrl = env.WORKER_ORIGIN;
 
       if (url.pathname === "/admin/clerk" && request.method === "GET") {
         const r = await bapi("/instance");

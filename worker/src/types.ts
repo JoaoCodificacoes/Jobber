@@ -26,6 +26,8 @@ export interface Env {
   AI: Ai;
   BROWSER: import("@cloudflare/puppeteer").Browser;
   ASSETS: { fetch(request: Request): Promise<Response> };
+  SELF: Fetcher;                 // service binding to this worker (queue -> fetch-context browser scrapes)
+  WORKER_ORIGIN: string;         // [var] public origin of this worker (Clerk allowed origins)
   DIGEST_TOKEN?: string;
   CLERK_SECRET_KEY?: string;
   CLERK_FAPI_HOST?: string;      // [var] - public by design
