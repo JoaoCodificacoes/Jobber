@@ -45,31 +45,101 @@ function b64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
-async function masterKey(secret: string): Promise<CryptoKey> {
-  // Derive a stable AES-256 key from the secret (any length) via SHA-256.
+// Stored format history:
+//   legacy (no prefix): b64(iv || ct), key = SHA-256(secret), no AAD.
+//   "v2:"             : b64(iv || ct), key = HKDF-SHA256(secret, fixed salt/info),
+//                       AAD = `${profileId}:${provider}` so a ciphertext only
+//                       decrypts for the row it was written for (no swapping
+//                       keys between profiles/providers).
+// Legacy values still decrypt; decryptStoredKey() re-encrypts them to v2 on
+// the first successful use (opportunistic upgrade).
+const V2_PREFIX = "v2:";
+const HKDF_SALT = new TextEncoder().encode("jobber/byok/hkdf-salt/v1");
+const HKDF_INFO = new TextEncoder().encode("jobber/byok/aes-256-gcm/v2");
+
+async function legacyKey(secret: string): Promise<CryptoKey> {
   const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
-  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
 }
 
-export async function encryptApiKey(secret: string, apiKey: string): Promise<string> {
-  const key = await masterKey(secret);
+async function v2Key(secret: string): Promise<CryptoKey> {
+  const ikm = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: HKDF_SALT, info: HKDF_INFO },
+    ikm,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+function aad(profileId: number, provider: ProviderId): Uint8Array {
+  return new TextEncoder().encode(`${profileId}:${provider}`);
+}
+
+export function isLegacyCiphertext(stored: string): boolean {
+  return !stored.startsWith(V2_PREFIX);
+}
+
+export async function encryptApiKey(
+  secret: string,
+  apiKey: string,
+  profileId: number,
+  provider: ProviderId
+): Promise<string> {
+  const key = await v2Key(secret);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(
-    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(apiKey))
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: aad(profileId, provider) },
+      key,
+      new TextEncoder().encode(apiKey)
+    )
   );
   const out = new Uint8Array(iv.length + ct.length);
   out.set(iv, 0);
   out.set(ct, iv.length);
-  return bytesToB64(out);
+  return V2_PREFIX + bytesToB64(out);
 }
 
-export async function decryptApiKey(secret: string, stored: string): Promise<string> {
-  const key = await masterKey(secret);
-  const bytes = b64ToBytes(stored);
+export async function decryptApiKey(
+  secret: string,
+  stored: string,
+  profileId: number,
+  provider: ProviderId
+): Promise<string> {
+  const legacy = isLegacyCiphertext(stored);
+  const bytes = b64ToBytes(legacy ? stored : stored.slice(V2_PREFIX.length));
   const iv = bytes.slice(0, 12);
   const ct = bytes.slice(12);
-  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+  const plain = legacy
+    ? await crypto.subtle.decrypt({ name: "AES-GCM", iv }, await legacyKey(secret), ct)
+    : await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv, additionalData: aad(profileId, provider) },
+        await v2Key(secret),
+        ct
+      );
   return new TextDecoder().decode(plain);
+}
+
+// Decrypt a stored row; if it is still in the legacy format, re-encrypt it to
+// v2 (bound to this profile/provider) and write it back. The upgrade is
+// best-effort: a failed write never breaks the caller's decrypt.
+export async function decryptStoredKey(
+  db: D1Database,
+  secret: string,
+  profileId: number,
+  row: ProviderRow
+): Promise<string> {
+  const apiKey = await decryptApiKey(secret, row.key_b64, profileId, row.provider);
+  if (isLegacyCiphertext(row.key_b64)) {
+    try {
+      await saveProvider(db, profileId, row.provider, await encryptApiKey(secret, apiKey, profileId, row.provider));
+    } catch {
+      // keep the legacy value; it will be retried on next use
+    }
+  }
+  return apiKey;
 }
 
 // ---- D1 persistence --------------------------------------------------------

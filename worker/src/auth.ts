@@ -147,13 +147,13 @@ export async function authorize(
   request: Request,
   env: { DIGEST_TOKEN?: string; CLERK_FAPI_HOST?: string; CLERK_AUTHORIZED_PARTIES?: string },
   urlToken?: string | null
-): Promise<{ ok: true; via: "clerk" | "token" } | { ok: false }> {
+): Promise<{ ok: true; via: "clerk" | "token"; userId?: string } | { ok: false }> {
   const headerToken = request.headers.get("authorization")?.replace(/^Bearer /, "");
   if (env.CLERK_FAPI_HOST) {
     for (const t of [headerToken, urlToken]) {
       if (!t) continue;
       const clerk = await verifyClerkJwt(t, env.CLERK_FAPI_HOST, env.CLERK_AUTHORIZED_PARTIES);
-      if (clerk.ok) return { ok: true, via: "clerk" };
+      if (clerk.ok) return { ok: true, via: "clerk", userId: clerk.userId };
     }
   }
   const token = urlToken ?? headerToken;
