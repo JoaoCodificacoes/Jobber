@@ -38,4 +38,6 @@ export interface Env {
 export interface ScrapeMessage {
   type: "company" | "digest";
   companyId?: number;
+  roundId?: number;   // scrape_rounds.id (absent on messages from before rounds existed)
+  fallback?: boolean; // delayed safety-net digest message
 }
