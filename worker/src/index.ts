@@ -11,6 +11,7 @@ import { fetchWorkday } from "./fetchers/workday.js";
 import { classifyCategories } from "./categories.js";
 import { persistJob } from "./jobs.js";
 import { normalizeRaw } from "./normalize.js";
+import { pruneOld } from "./retention.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, MODEL, scoreJob } from "./ai.js";
 import puppeteer from "@cloudflare/puppeteer";
@@ -347,6 +348,10 @@ export default {
             messages: 1,
             notes: `digest built: ${markdown.length} bytes; scored catch-up: ${caughtUp}; backfill: ${backfill.updated}/${backfill.scanned} labeled`,
           });
+          await pruneOld(env).then(
+            (c) => recordRun(env.DB, "retention", { notes: `pruned runs=${c.runs} digests=${c.digests} drafts=${c.drafts}` }),
+            (e) => console.error("retention failed", e)
+          );
           message.ack();
         }
       } catch (err) {
