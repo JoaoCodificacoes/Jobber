@@ -11,6 +11,7 @@ import { fetchWorkday } from "./fetchers/workday.js";
 import { FETCHABLE_BOARD_TYPES } from "./boards.js";
 import { classifyCategories, CATEGORIES_VERSION } from "./categories.js";
 import { persistJob } from "./jobs.js";
+import { getOrFetchDescription, loadDescription, saveDescriptions } from "./descriptions.js";
 import { JOIN_COMPANY } from "./sql.js";
 import { normalizeRaw } from "./normalize.js";
 import { pruneOld } from "./retention.js";
@@ -180,6 +181,7 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
   const counts = { seen: 0, newCount: 0, updated: 0 };
   let droppedNonEu = 0;
   const newJobs: { job: NormalizedJob; raw: RawJob; company: string }[] = [];
+  const keptJobs: { job: NormalizedJob; raw: RawJob }[] = [];
 
   for (const raw of rawJobs) {
     const job = await normalizeRaw(company.board_type, company.slug, company.name, raw);
@@ -188,6 +190,7 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
       continue;
     }
     const isNew = await persistJob(env.DB, job, nowSec, counts);
+    keptJobs.push({ job, raw });
     if (isNew) newJobs.push({ job, raw, company: company.name });
   }
 
@@ -202,6 +205,21 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
       if (desc) { nj.raw.description = desc; descFetched++; }
     }
   }
+
+  // Keep every description we have (list-level or just fetched) so /draft can
+  // tailor CVs to the posting and scoreCatchup can re-use it.
+  await saveDescriptions(
+    env.DB,
+    keptJobs
+      .filter(({ raw }) => raw.description)
+      .map(({ job, raw }) => ({
+        board: job.board,
+        jobId: job.jobId,
+        text: raw.description!,
+        source: company.board_type === "greenhouse" ? "greenhouse:job-page" : `${company.board_type}:list`,
+      })),
+    nowSec
+  ).catch(() => 0); // never fail the scrape over description storage
 
   // AI runs count as subrequests, so the free-tier 50/invocation cap must
   // cover list pages + description fetches + scores. Estimate list requests
@@ -221,13 +239,13 @@ async function scoreCatchup(env: Env): Promise<number> {
   // Jobs persisted but never scored (subrequest-capped batches, historical
   // rows): score the oldest few on each digest run until the backlog clears.
   const { results } = await env.DB.prepare(
-    `SELECT j.repost_hash, j.title, j.level, j.city, j.country, j.tier, j.url, j.board, c.name AS company
+    `SELECT j.repost_hash, j.title, j.level, j.city, j.country, j.tier, j.url, j.board, j.job_id, c.name AS company
      FROM jobs j
      LEFT JOIN companies c ON c.board_type || ':' || c.slug = j.board
      LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
      WHERE s.job_hash IS NULL AND j.level != 'senior' AND j.tier IN ('A','B','C')
      ORDER BY j.tier, j.first_seen LIMIT 25`
-  ).all<{ repost_hash: string; title: string; city: string; country: string; board: string; company: string | null }>();
+  ).all<{ repost_hash: string; title: string; city: string; country: string; board: string; job_id: string; company: string | null }>();
   if (!results?.length) return 0;
   let scored = 0;
   for (const row of results) {
@@ -235,7 +253,7 @@ async function scoreCatchup(env: Env): Promise<number> {
     const res = await scoreJob(env.AI, DEFAULT_PROFILE, {
       title: row.title,
       location: [row.city, row.country].filter(Boolean).join(", "),
-      description: "",
+      description: (await loadDescription(env.DB, row.board, row.job_id)) ?? "",
       company: row.company ?? slug,
     });
     if (!res.ok) continue;
@@ -394,10 +412,10 @@ export default {
       const wantPdf = raw.endsWith(".pdf");
       const jobHash = wantPdf ? raw.slice(0, -4) : raw;
       const job = await env.DB.prepare(
-        `SELECT j.title, j.city, j.country, c.name AS company
+        `SELECT j.board, j.job_id, j.title, j.city, j.country, c.name AS company
          FROM jobs j ${JOIN_COMPANY}
          WHERE j.repost_hash = ?`
-      ).bind(jobHash).first<{ title: string; city: string | null; country: string | null; company: string }>();
+      ).bind(jobHash).first<{ board: string; job_id: string; title: string; city: string | null; country: string | null; company: string }>();
       if (!job) return new Response("job not found", { status: 404 });
       // GET (incl. PDF and link prefetch) only serves the stored draft; the AI
       // runs when none exists yet or on an explicit POST (regenerate).
@@ -416,7 +434,8 @@ export default {
       if (!facts) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
       const ai = env.AI as unknown as Parameters<typeof tailorSummary>[0];
       const location = `${job.city ?? ""} ${job.country ?? ""}`.trim() || "Europe";
-      const draftCtx = { company: job.company, title: job.title, location };
+      const description = await getOrFetchDescription(env.DB, job.board, job.job_id, fetchGreenhouseJobDescription);
+      const draftCtx = { company: job.company, title: job.title, location, description };
       // BYOK first (DESIGN.md §5): the user's own provider key, then fall back
       // to the free Workers AI default on any failure.
       let summary = "";

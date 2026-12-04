@@ -36,6 +36,18 @@ CREATE INDEX IF NOT EXISTS idx_jobs_first_seen ON jobs(first_seen);
 CREATE INDEX IF NOT EXISTS idx_jobs_tier_first_seen ON jobs(tier, first_seen);
 CREATE INDEX IF NOT EXISTS idx_jobs_uncategorized ON jobs(board) WHERE categories = '[]';
 
+-- Job descriptions (list-level or per-job fetch), keyed on the stable
+-- (board, job_id). Feeds /draft CV tailoring and scoreCatchup.
+-- Existing D1: schema/migrations/2026120400_job_descriptions.sql
+CREATE TABLE IF NOT EXISTS job_descriptions (
+  board       TEXT NOT NULL,             -- `${board_type}:${slug}`, same as jobs.board
+  job_id      TEXT NOT NULL,
+  text        TEXT NOT NULL,             -- plain text, capped at 8000 chars by the worker
+  source      TEXT NOT NULL,             -- e.g. ashby:list | greenhouse:job-page
+  fetched_at  INTEGER NOT NULL,          -- epoch seconds
+  PRIMARY KEY (board, job_id)
+);
+
 CREATE TABLE IF NOT EXISTS scores (
   job_hash       TEXT NOT NULL,
   profile_id     INTEGER NOT NULL,
