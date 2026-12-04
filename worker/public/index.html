@@ -412,13 +412,31 @@ let TOKEN = localStorage.getItem("jobber_token");
 let clerkLoaded = false;
 let appRevealed = false;
 </script>
-<script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
-  onload="window.__clerkScriptOk=true"
-  onerror="(function(){var s=document.createElement('script');s.async=true;s.setAttribute('data-clerk-publishable-key','pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ');s.onload=function(){window.__clerkScriptOk=true;window.__clerkV5=true};s.onerror=function(){window.__clerkFailed=true};s.src='https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.browser.js?r='+Date.now();document.body.appendChild(s);})()"
-  src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>
-<script async defer
-  onerror="window.__clerkUiFailed=true"
-  src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/ui@1/dist/ui.browser.js"></script>
+<script src="/config.js"></script>
+<script>
+// Clerk config comes from the worker (/config.js). Bump majors here only.
+(function () {
+  var CLERK_JS_MAJOR = "6", CLERK_JS_FALLBACK_MAJOR = "5", CLERK_UI_MAJOR = "1";
+  var cfg = window.JOBBER_CONFIG || {};
+  var pk = cfg.clerkPublishableKey, base = "https://" + cfg.clerkFapiHost + "/npm/@clerk/";
+  function add(src, ok, fail) {
+    var s = document.createElement("script");
+    s.async = true;
+    if (pk) s.setAttribute("data-clerk-publishable-key", pk);
+    s.onload = ok; s.onerror = fail; s.src = src;
+    document.body.appendChild(s);
+  }
+  if (!pk || !cfg.clerkFapiHost) { window.__clerkFailed = true; return; }
+  add(base + "clerk-js@" + CLERK_JS_MAJOR + "/dist/clerk.browser.js",
+    function () { window.__clerkScriptOk = true; },
+    function () {
+      add(base + "clerk-js@" + CLERK_JS_FALLBACK_MAJOR + "/dist/clerk.browser.js",
+        function () { window.__clerkScriptOk = true; window.__clerkV5 = true; },
+        function () { window.__clerkFailed = true; });
+    });
+  add(base + "ui@" + CLERK_UI_MAJOR + "/dist/ui.browser.js", null, function () { window.__clerkUiFailed = true; });
+})();
+</script>
 <script>
 // clerk-js v6 ships without UI components: the @clerk/ui bundle provides them
 // (window.__internal_ClerkUICtor) and must be passed to Clerk.load() for

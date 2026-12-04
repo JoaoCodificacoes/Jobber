@@ -375,6 +375,14 @@ export default {
     if (url.pathname === "/" || url.pathname === "/index.html") {
       return env.ASSETS.fetch(request);
     }
+    if (url.pathname === "/config.js") {
+      // Public Clerk config for the UI. FAPI host falls back to the one encoded in the publishable key.
+      const pk = env.CLERK_PUBLISHABLE_KEY ?? "";
+      let host = env.CLERK_FAPI_HOST ?? "";
+      if (!host) { try { host = atob(pk.split("_").slice(2).join("_")).replace(/\$$/, ""); } catch { /* ignore */ } }
+      return new Response(`window.JOBBER_CONFIG = ${JSON.stringify({ clerkPublishableKey: pk, clerkFapiHost: host })};`,
+        { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" } });
+    }
     if (url.pathname.startsWith("/draft/")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) {
