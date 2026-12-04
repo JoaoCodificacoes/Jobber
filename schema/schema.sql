@@ -87,6 +87,14 @@ CREATE TABLE IF NOT EXISTS profiles (
 );
 CREATE INDEX IF NOT EXISTS idx_profiles_user ON profiles(user_id);
 
+-- Owner seed (migrations/2026120417_owner_user_profile.sql): every request is
+-- scoped to the caller's profile; the owner is users.id 1 / profiles.id 1,
+-- admin. Replace the placeholder with your Clerk user id ("user_...") after
+-- applying: UPDATE users SET clerk_user_id = 'user_...' WHERE id = 1;
+INSERT OR IGNORE INTO users (id, clerk_user_id, display_name, is_admin, created_at)
+VALUES (1, 'owner-placeholder-set-me', 'owner', 1, CAST(strftime('%s', 'now') AS INTEGER));
+INSERT OR IGNORE INTO profiles (id, user_id, config_json) VALUES (1, 1, '{}');
+
 CREATE TABLE IF NOT EXISTS runs (
   id         INTEGER PRIMARY KEY,
   started_at INTEGER NOT NULL,

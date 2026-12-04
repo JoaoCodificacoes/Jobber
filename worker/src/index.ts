@@ -20,6 +20,7 @@ import { MAX_SCORES_PER_BATCH, MODEL, scoreJob, type ProfileConfig } from "./ai.
 import { loadProfileConfig, mergeIntoStoredJson, skipLevels, validateProfileInput } from "./profile.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
+import { resolveProfile, type ResolvedProfile } from "./profile.js";
 import { parseChatIntent, STATUSES } from "./chat.js";
 import { loadFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
@@ -378,6 +379,23 @@ async function verifyClerkTokenInternal(
   return res.ok ? { ok: true, userId: res.userId } : { ok: false };
 }
 
+// Authenticate, then map the principal to a profile (DESIGN.md §7).
+// Unauthenticated -> 404 (as before: routes stay invisible); authenticated but
+// not allowed (unknown Clerk user, or non-admin on an admin route) -> 403.
+async function gate(
+  request: Request,
+  env: Env,
+  url: URL,
+  opts: { admin?: boolean } = {}
+): Promise<ResolvedProfile | Response> {
+  const auth = await authorize(request, env, url.searchParams.get("token"));
+  if (!auth.ok) return new Response("not found", { status: 404 });
+  const profile = await resolveProfile(env, auth);
+  if (!profile) return new Response("forbidden: this account is not enabled", { status: 403 });
+  if (opts.admin && !profile.isAdmin) return new Response("forbidden: admin only", { status: 403 });
+  return profile;
+}
+
 export default {
   async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
     const startedAt = Math.floor(Date.now() / 1000);
@@ -460,11 +478,9 @@ export default {
         { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" } });
     }
     if (url.pathname.startsWith("/draft/")) {
-      const auth = await authorize(request, env, url.searchParams.get("token"));
-      if (!auth.ok) {
-        return new Response("not found", { status: 404 });
-      }
-      const limited = await enforceRateLimit(env.RL_STRICT, request, auth);
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
+      const limited = await enforceRateLimit(env.RL_STRICT, request, me);
       if (limited) return limited;
       const raw = decodeURIComponent(url.pathname.slice("/draft/".length));
       const wantPdf = raw.endsWith(".pdf");
@@ -483,12 +499,12 @@ export default {
       let html: string | null = null;
       if (request.method !== "POST") {
         const stored = await env.DB.prepare(
-          "SELECT html FROM drafts WHERE profile_id = 1 AND job_hash = ? ORDER BY id DESC LIMIT 1"
-        ).bind(jobHash).first<{ html: string }>();
+          "SELECT html FROM drafts WHERE profile_id = ? AND job_hash = ? ORDER BY id DESC LIMIT 1"
+        ).bind(me.profileId, jobHash).first<{ html: string }>();
         html = stored?.html ?? null;
       }
       if (html === null) {
-      const facts = await loadFacts(env.DB, 1);
+      const facts = await loadFacts(env.DB, me.profileId);
       if (!facts) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
       const ai = env.AI as unknown as Parameters<typeof tailorSummary>[0];
       const location = `${job.city ?? ""} ${job.country ?? ""}`.trim() || "Europe";
@@ -507,14 +523,14 @@ export default {
         return new Response("unknown provider", { status: 400 });
       }
       const byokRow = env.BYOK_MASTER_KEY && reqProvider !== "free"
-        ? pickProvider(await loadProviders(env.DB, 1), reqProvider)
+        ? pickProvider(await loadProviders(env.DB, me.profileId), reqProvider)
         : undefined;
       if (reqProvider && reqProvider !== "free" && env.BYOK_MASTER_KEY && !byokRow) {
         return new Response("provider not configured", { status: 400 });
       }
       if (byokRow) {
         try {
-          const apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY!, 1, byokRow);
+          const apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY!, me.profileId, byokRow);
           ({ summary, unsupported } = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx, byokRow.model));
           providerUsed = `${PROVIDERS[byokRow.provider].label} (${byokRow.model || PROVIDERS[byokRow.provider].model})`;
         } catch (err) {
@@ -527,25 +543,25 @@ export default {
       html = renderCvHtml(facts, draftCtx, summary, { provider: providerUsed });
       const nowTs = Math.floor(Date.now() / 1000);
       const ins = await env.DB.prepare(
-        "INSERT INTO drafts (profile_id, job_hash, status, html, created_at) VALUES (1, ?, 'drafted', ?, ?)"
-      ).bind(jobHash, html, nowTs).run();
+        "INSERT INTO drafts (profile_id, job_hash, status, html, created_at) VALUES (?, ?, 'drafted', ?, ?)"
+      ).bind(me.profileId, jobHash, html, nowTs).run();
       // Keep only the latest draft per job so history does not accumulate.
       await env.DB.prepare(
-        "DELETE FROM drafts WHERE profile_id = 1 AND job_hash = ? AND id <> ?"
-      ).bind(jobHash, ins.meta.last_row_id).run();
+        "DELETE FROM drafts WHERE profile_id = ? AND job_hash = ? AND id <> ?"
+      ).bind(me.profileId, jobHash, ins.meta.last_row_id).run();
       // First draft for an untracked/'interested' job moves it to 'drafted'.
       const appRow = await env.DB.prepare(
-        "SELECT id, status FROM applications WHERE profile_id = 1 AND job_hash = ?"
-      ).bind(jobHash).first<{ id: number; status: string }>();
+        "SELECT id, status FROM applications WHERE profile_id = ? AND job_hash = ?"
+      ).bind(me.profileId, jobHash).first<{ id: number; status: string }>();
       if (!appRow || appRow.status === "interested") {
         let appId = appRow?.id;
         if (appRow) {
           await env.DB.prepare("UPDATE applications SET status = 'drafted', updated_at = ? WHERE id = ?").bind(nowTs, appId).run();
         } else {
           await env.DB.prepare(
-            "INSERT INTO applications (profile_id, job_hash, status, updated_at) VALUES (1, ?, 'drafted', ?) ON CONFLICT(profile_id, job_hash) DO NOTHING"
-          ).bind(jobHash, nowTs).run();
-          appId = (await env.DB.prepare("SELECT id FROM applications WHERE profile_id = 1 AND job_hash = ?").bind(jobHash).first<{ id: number }>())?.id;
+            "INSERT INTO applications (profile_id, job_hash, status, updated_at) VALUES (?, ?, 'drafted', ?) ON CONFLICT(profile_id, job_hash) DO NOTHING"
+          ).bind(me.profileId, jobHash, nowTs).run();
+          appId = (await env.DB.prepare("SELECT id FROM applications WHERE profile_id = ? AND job_hash = ?").bind(me.profileId, jobHash).first<{ id: number }>())?.id;
         }
         if (appId) {
           await env.DB.prepare("INSERT INTO application_events (application_id, status, at) VALUES (?, 'drafted', ?)").bind(appId, nowTs).run();
@@ -579,12 +595,11 @@ export default {
     }
     // ---- Search profile config (profiles.config_json; auth-gated) ----
     if (url.pathname === "/profile") {
-      const auth = await authorize(request, env, url.searchParams.get("token"));
-      if (!auth.ok) return new Response("not found", { status: 404 });
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
       const json = (body: unknown, status = 200) =>
         new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-      // Single place to swap for per-user profile resolution.
-      const profileId = SCORING_PROFILE_ID;
+      const profileId = me.profileId;
 
       if (request.method === "GET") {
         const row = await env.DB.prepare("SELECT id FROM profiles WHERE id = ?").bind(profileId).first();
@@ -621,15 +636,15 @@ export default {
 
     // ---- BYOK AI providers (DESIGN.md §5; auth-gated, keys stored encrypted) ----
     if (url.pathname === "/ai/providers" || url.pathname.startsWith("/ai/providers/")) {
-      const auth = await authorize(request, env, url.searchParams.get("token"));
-      if (!auth.ok) return new Response("not found", { status: 404 });
-      const limited = await enforceRateLimit(request.method === "GET" ? env.RL_READ : env.RL_STRICT, request, auth);
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
+      const limited = await enforceRateLimit(request.method === "GET" ? env.RL_READ : env.RL_STRICT, request, me);
       if (limited) return limited;
       const json = (body: unknown, status = 200) =>
         new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
       if (request.method === "GET" && url.pathname === "/ai/providers") {
-        const rows = await loadProviders(env.DB, 1);
+        const rows = await loadProviders(env.DB, me.profileId);
         return json({
           masterKeyConfigured: Boolean(env.BYOK_MASTER_KEY),
           providers: Object.entries(PROVIDERS).map(([id, p]) => ({
@@ -646,7 +661,7 @@ export default {
       const defMatch = url.pathname.match(/^\/ai\/providers\/([a-z]+)\/default$/);
       if (request.method === "POST" && defMatch) {
         if (!isProviderId(defMatch[1])) return json({ error: "unknown provider" }, 400);
-        if (!(await setDefaultProvider(env.DB, 1, defMatch[1]))) return json({ error: "provider not configured" }, 404);
+        if (!(await setDefaultProvider(env.DB, me.profileId, defMatch[1]))) return json({ error: "provider not configured" }, 404);
         await recordRun(env.DB, "ai-settings", { notes: `default provider -> ${defMatch[1]}` });
         return json({ ok: true });
       }
@@ -654,7 +669,7 @@ export default {
       const delMatch = url.pathname.match(/^\/ai\/providers\/([a-z]+)$/);
       if (request.method === "DELETE" && delMatch) {
         if (!isProviderId(delMatch[1])) return json({ error: "unknown provider" }, 400);
-        await deleteProvider(env.DB, 1, delMatch[1]);
+        await deleteProvider(env.DB, me.profileId, delMatch[1]);
         await recordRun(env.DB, "ai-settings", { notes: `removed ${delMatch[1]} key` });
         return json({ ok: true });
       }
@@ -664,11 +679,11 @@ export default {
         if (!isProviderId(body.provider)) return json({ error: "unknown provider" }, 400);
         if (!body.apiKey || body.apiKey.trim().length < 8) return json({ error: "apiKey required" }, 400);
         if (!env.BYOK_MASTER_KEY) return json({ error: "BYOK_MASTER_KEY secret not set on worker" }, 503);
-        const keyB64 = await encryptApiKey(env.BYOK_MASTER_KEY, body.apiKey.trim(), 1, body.provider);
+        const keyB64 = await encryptApiKey(env.BYOK_MASTER_KEY, body.apiKey.trim(), me.profileId, body.provider);
         const model = sanitizeModel(body.model);
         if (body.model && !model) return json({ error: "invalid model" }, 400);
-        await saveProvider(env.DB, 1, body.provider, keyB64, model);
-        if (body.makeDefault) await setDefaultProvider(env.DB, 1, body.provider);
+        await saveProvider(env.DB, me.profileId, body.provider, keyB64, model);
+        if (body.makeDefault) await setDefaultProvider(env.DB, me.profileId, body.provider);
         await recordRun(env.DB, "ai-settings", { notes: `stored ${body.provider} key (encrypted)` });
         return json({ ok: true });
       }
@@ -680,8 +695,8 @@ export default {
     // binding so the browser session runs in a fetch context; token-gated via
     // Authorization header, companyId in the JSON body) ----
     if (url.pathname === "/admin/browser-scrape" && request.method === "POST") {
-      const auth = await authorize(request, env, url.searchParams.get("token"));
-      if (!auth.ok) return new Response("not found", { status: 404 });
+      const me = await gate(request, env, url, { admin: true });
+      if (me instanceof Response) return me;
       const body = (await request.json().catch(() => ({}))) as { companyId?: unknown };
       const companyId = Number(body.companyId ?? url.searchParams.get("companyId"));
       if (!Number.isFinite(companyId) || companyId <= 0) {
@@ -699,8 +714,8 @@ export default {
 
     // ---- Clerk admin (config fix + e2e test; token-gated, sk stays server-side) ----
     if (url.pathname.startsWith("/admin/clerk")) {
-      const auth = await authorize(request, env, url.searchParams.get("token"));
-      if (!auth.ok) return new Response("not found", { status: 404 });
+      const me = await gate(request, env, url, { admin: true });
+      if (me instanceof Response) return me;
       if (!env.CLERK_SECRET_KEY) return new Response("CLERK_SECRET_KEY not set on worker", { status: 503 });
       const bapi = (path: string, init?: RequestInit) =>
         fetch(`https://api.clerk.com/v1${path}`, {
@@ -785,9 +800,9 @@ export default {
 
     // ---- Application tracker API (auth-gated) ----
     if (url.pathname === "/applications" || url.pathname.startsWith("/applications/")) {
-      const auth = await authorize(request, env, url.searchParams.get("token"));
-      if (!auth.ok) return new Response("not found", { status: 404 });
-      const limited = await enforceRateLimit(env.RL_READ, request, auth);
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
+      const limited = await enforceRateLimit(env.RL_READ, request, me);
       if (limited) return limited;
       const json = (body: unknown, status = 200) =>
         new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -803,13 +818,13 @@ export default {
            FROM applications a
            JOIN jobs j ON j.repost_hash = a.job_hash
            ${JOIN_COMPANY}
-           LEFT JOIN scores s ON s.job_hash = a.job_hash AND s.profile_id = 1
-           WHERE a.profile_id = 1
+           LEFT JOIN scores s ON s.job_hash = a.job_hash AND s.profile_id = ?1
+           WHERE a.profile_id = ?1
            ORDER BY CASE a.status
              WHEN 'interviewing' THEN 0 WHEN 'applied' THEN 1 WHEN 'drafted' THEN 2
              WHEN 'interested' THEN 3 WHEN 'offer' THEN 4
              WHEN 'rejected' THEN 5 WHEN 'withdrawn' THEN 6 END, a.updated_at DESC`
-        ).all<Record<string, unknown>>();
+        ).bind(me.profileId).all<Record<string, unknown>>();
         return json({ applications: results ?? [] });
       }
 
@@ -824,9 +839,12 @@ export default {
           const upd = await env.DB.prepare(
             `UPDATE applications SET status = COALESCE(?, status), notes = COALESCE(?, notes),
              applied_at = CASE WHEN ? = 'applied' AND applied_at IS NULL THEN ? ELSE applied_at END,
-             updated_at = ? WHERE id = ? AND profile_id = 1`
-          ).bind(body.status ?? null, body.notes ?? null, body.status ?? "", now, now, id).run();
-          if (!upd.meta.changes) return json({ error: "application not found" }, 404);
+             updated_at = ? WHERE id = ? AND profile_id = ?`
+          ).bind(body.status ?? null, body.notes ?? null, body.status ?? "", now, now, id, me.profileId).run();
+          // Not this profile's application (or no such id): no event row, no write.
+          if (!upd.meta.changes) {
+            return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
+          }
           if (body.status) {
             await env.DB.prepare(
               "INSERT INTO application_events (application_id, status, at) VALUES (?, ?, ?)"
@@ -848,14 +866,14 @@ export default {
         if (!job) return json({ error: "job not found" }, 404);
         await env.DB.prepare(
           `INSERT INTO applications (profile_id, job_hash, status, notes, applied_at, updated_at)
-           VALUES (1, ?, ?, ?, ?, ?)
+           VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT(profile_id, job_hash) DO UPDATE SET
              status = excluded.status, notes = COALESCE(excluded.notes, applications.notes),
              updated_at = excluded.updated_at`
-        ).bind(body.job_hash, status, body.notes ?? null, status === "applied" ? now : null, now).run();
+        ).bind(me.profileId, body.job_hash, status, body.notes ?? null, status === "applied" ? now : null, now).run();
         const row = await env.DB.prepare(
-          "SELECT id FROM applications WHERE profile_id = 1 AND job_hash = ?"
-        ).bind(body.job_hash).first<{ id: number }>();
+          "SELECT id FROM applications WHERE profile_id = ? AND job_hash = ?"
+        ).bind(me.profileId, body.job_hash).first<{ id: number }>();
         await env.DB.prepare(
           "INSERT INTO application_events (application_id, status, at) VALUES (?, ?, ?)"
         ).bind(row!.id, status, now).run();
@@ -867,9 +885,9 @@ export default {
 
     // ---- Jobs list API for the UI (auth-gated, scored-first) ----
     if (url.pathname === "/jobs") {
-      const auth = await authorize(request, env, url.searchParams.get("token"));
-      if (!auth.ok) return new Response("not found", { status: 404 });
-      const limited = await enforceRateLimit(env.RL_READ, request, auth);
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
+      const limited = await enforceRateLimit(env.RL_READ, request, me);
       if (limited) return limited;
       const tier = url.searchParams.get("tier");
       const level = url.searchParams.get("level");
@@ -879,12 +897,12 @@ export default {
                 a.id AS application_id, a.status AS application_status
          FROM jobs j
          ${JOIN_COMPANY}
-         LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
-         LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
+         LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = ?
+         LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = ?
          WHERE j.first_seen > ? ${tier ? "AND j.tier = ?" : ""} ${level === "junior" ? "AND j.level != 'senior'" : ""}
          ORDER BY s.fit DESC NULLS LAST, j.first_seen DESC
          LIMIT 300`
-      ).bind(...(tier ? [Math.floor(Date.now() / 1000) - 30 * 86400, tier] : [Math.floor(Date.now() / 1000) - 30 * 86400]))
+      ).bind(me.profileId, me.profileId, ...(tier ? [Math.floor(Date.now() / 1000) - 30 * 86400, tier] : [Math.floor(Date.now() / 1000) - 30 * 86400]))
        .all<Record<string, unknown>>();
       return new Response(JSON.stringify({ jobs: results ?? [] }), {
         headers: { "content-type": "application/json" },
@@ -894,9 +912,9 @@ export default {
     // ---- Chat endpoint (DESIGN.md §4): parse intent, answer with data,
     // but never write — track/draft come back as candidates the UI confirms.
     if (url.pathname === "/chat" && request.method === "POST") {
-      const auth = await authorize(request, env, url.searchParams.get("token"));
-      if (!auth.ok) return new Response("not found", { status: 404 });
-      const limited = await enforceRateLimit(env.RL_STRICT, request, auth);
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
+      const limited = await enforceRateLimit(env.RL_STRICT, request, me);
       if (limited) return limited;
       const json = (body: unknown, status = 200) =>
         new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -926,9 +944,9 @@ export default {
            FROM applications a
            JOIN jobs j ON j.repost_hash = a.job_hash
            ${JOIN_COMPANY}
-           WHERE a.profile_id = 1
+           WHERE a.profile_id = ?
            ORDER BY a.updated_at DESC LIMIT 50`
-        ).all<Record<string, unknown>>();
+        ).bind(me.profileId).all<Record<string, unknown>>();
         return json({ reply: parsed.reply, intent: parsed.intent, parsed, applications: results ?? [] });
       }
 
@@ -951,20 +969,20 @@ export default {
                 a.id AS application_id, a.status AS application_status
          FROM jobs j
          ${JOIN_COMPANY}
-         LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
-         LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
+         LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = ?
+         LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = ?
          WHERE ${where.join(" AND ")}
          ORDER BY s.fit DESC NULLS LAST, j.first_seen DESC
          LIMIT ${parsed.intent === "search" ? 20 : 5}`
-      ).bind(...binds).all<Record<string, unknown>>();
+      ).bind(me.profileId, me.profileId, ...binds).all<Record<string, unknown>>();
       return json({ reply: parsed.reply, intent: parsed.intent, parsed, jobs: results ?? [] });
     }
 
     // ---- Drafts list (generated CVs, regenerated on demand) ----
     if (url.pathname === "/drafts") {
-      const auth = await authorize(request, env, url.searchParams.get("token"));
-      if (!auth.ok) return new Response("not found", { status: 404 });
-      const limited = await enforceRateLimit(env.RL_READ, request, auth);
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
+      const limited = await enforceRateLimit(env.RL_READ, request, me);
       if (limited) return limited;
       const { results } = await env.DB.prepare(
         `SELECT d.id, d.job_hash, d.created_at, d.status AS draft_status,
@@ -972,20 +990,18 @@ export default {
          FROM drafts d
          JOIN jobs j ON j.repost_hash = d.job_hash
          ${JOIN_COMPANY}
-         WHERE d.profile_id = 1
+         WHERE d.profile_id = ?
          ORDER BY d.created_at DESC LIMIT 50`
-      ).all<Record<string, unknown>>();
+      ).bind(me.profileId).all<Record<string, unknown>>();
       return new Response(JSON.stringify({ drafts: results ?? [] }), {
         headers: { "content-type": "application/json" },
       });
     }
 
     if (url.pathname === "/digest") {
-      const auth = await authorize(request, env, url.searchParams.get("token"));
-      if (!auth.ok) {
-        return new Response("not found", { status: 404 });
-      }
-      const limited = await enforceRateLimit(env.RL_READ, request, auth);
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
+      const limited = await enforceRateLimit(env.RL_READ, request, me);
       if (limited) return limited;
       const latest = await env.DB.prepare(
         "SELECT markdown FROM digests ORDER BY created_at DESC LIMIT 1"

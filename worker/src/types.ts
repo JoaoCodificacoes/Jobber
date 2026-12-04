@@ -35,6 +35,7 @@ export interface Env {
   CLERK_PUBLISHABLE_KEY?: string; // [var] - public by design
   SCRAPINGANT_API_KEY?: string; // residential proxy for Greenhouse boards (datacenter-egress blocked)
   SCRAPER_API_KEY?: string;      // alternative: ScraperAPI
+  ALLOWED_CLERK_USER_IDS?: string; // [var] comma-separated Clerk user ids auto-provisioned on first sign-in
   RETAIN_RUNS_DAYS?: string;       // [var] optional, default 60
   RETAIN_DIGESTS_DAYS?: string;    // [var] optional, default 90
   RETAIN_DRAFTS_PER_JOB?: string;  // [var] optional, default 3

@@ -139,6 +139,10 @@ export async function verifyClerkJwt(
   return valid ? { ok: true, userId: payload.sub } : { ok: false };
 }
 
+// Who authenticated. authorize() only proves identity; mapping a principal to
+// a profile (and the allow-list / admin policy) lives in profile.ts.
+export type Principal = { via: "clerk"; userId: string } | { via: "token" };
+
 // Combined gate during the migration: Clerk JWT or the legacy token.
 // A Clerk JWT is accepted from either the Authorization header or the
 // ?token= query param (plain links like /draft/... cannot set headers);
@@ -147,7 +151,7 @@ export async function authorize(
   request: Request,
   env: { DIGEST_TOKEN?: string; CLERK_FAPI_HOST?: string; CLERK_AUTHORIZED_PARTIES?: string },
   urlToken?: string | null
-): Promise<{ ok: true; via: "clerk" | "token"; userId?: string } | { ok: false }> {
+): Promise<({ ok: true } & Principal) | { ok: false }> {
   const headerToken = request.headers.get("authorization")?.replace(/^Bearer /, "");
   if (env.CLERK_FAPI_HOST) {
     for (const t of [headerToken, urlToken]) {

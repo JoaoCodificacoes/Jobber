@@ -4,11 +4,18 @@
 // No-op when the binding is absent (local dev, tests) or errors (fail open:
 // the limiter is abuse protection, not an auth boundary).
 
-export type RateLimitPrincipal = { via: "clerk" | "token"; userId?: string } | null | undefined;
+export type RateLimitPrincipal =
+  | { via: "clerk" | "token"; userId?: string }
+  | { profileId: number; userId: number | null }
+  | null
+  | undefined;
 
 export function rateLimitKey(request: Request, auth: RateLimitPrincipal): string {
-  if (auth?.via === "clerk" && auth.userId) return `clerk:${auth.userId}`;
-  if (auth?.via === "token") return "token";
+  if (auth && "via" in auth) {
+    if (auth.via === "clerk" && auth.userId) return `clerk:${auth.userId}`;
+    if (auth.via === "token") return "token";
+  }
+  if (auth && "profileId" in auth) return `profile:${auth.profileId}`;
   return `ip:${request.headers.get("cf-connecting-ip") ?? "unknown"}`;
 }
 
