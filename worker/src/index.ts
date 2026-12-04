@@ -438,7 +438,11 @@ export default {
           await browser.close();
         }
       }
-      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(html, { headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+        "referrer-policy": "no-referrer",
+      } });
     }
     // ---- BYOK AI providers (DESIGN.md §5; auth-gated, keys stored encrypted) ----
     if (url.pathname === "/ai/providers" || url.pathname.startsWith("/ai/providers/")) {
