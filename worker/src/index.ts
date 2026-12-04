@@ -10,6 +10,7 @@ import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { fetchWorkday } from "./fetchers/workday.js";
 import { classifyCategories } from "./categories.js";
 import { persistJob } from "./jobs.js";
+import { JOIN_COMPANY } from "./sql.js";
 import { normalizeRaw } from "./normalize.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, MODEL, scoreJob } from "./ai.js";
@@ -248,7 +249,7 @@ async function backfillCategories(env: Env, limit = 40): Promise<{ scanned: numb
   const { results } = await env.DB.prepare(
     `SELECT j.board, j.job_id, j.title, c.name AS company
      FROM jobs j
-     JOIN companies c ON c.board_type || ':' || c.slug = j.board
+     ${JOIN_COMPANY}
      WHERE j.categories = '[]'
      LIMIT ?`
   )
@@ -278,7 +279,7 @@ async function buildDigest(env: Env): Promise<string> {
     `SELECT j.tier, c.name AS company, j.title, j.city, j.country, j.level, j.categories, j.url,
             s.fit, s.quality, s.quality_flags
      FROM jobs j
-     JOIN companies c ON c.board_type || ':' || c.slug = j.board
+     ${JOIN_COMPANY}
      LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
      WHERE j.first_seen > ?
      ORDER BY j.tier, (s.fit IS NULL), IFNULL(s.fit, 0) DESC, c.name`
@@ -385,7 +386,7 @@ export default {
       const jobHash = wantPdf ? raw.slice(0, -4) : raw;
       const job = await env.DB.prepare(
         `SELECT j.title, j.city, j.country, c.name AS company
-         FROM jobs j JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         FROM jobs j ${JOIN_COMPANY}
          WHERE j.repost_hash = ?`
       ).bind(jobHash).first<{ title: string; city: string | null; country: string | null; company: string }>();
       if (!job) return new Response("job not found", { status: 404 });
@@ -601,7 +602,7 @@ export default {
                   s.fit, s.quality
            FROM applications a
            JOIN jobs j ON j.repost_hash = a.job_hash
-           JOIN companies c ON c.board_type || ':' || c.slug = j.board
+           ${JOIN_COMPANY}
            LEFT JOIN scores s ON s.job_hash = a.job_hash AND s.profile_id = 1
            WHERE a.profile_id = 1
            ORDER BY CASE a.status
@@ -672,7 +673,7 @@ export default {
                 c.name AS company, s.fit, s.quality, s.quality_flags,
                 a.id AS application_id, a.status AS application_status
          FROM jobs j
-         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         ${JOIN_COMPANY}
          LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
          LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
          WHERE j.first_seen > ? ${tier ? "AND j.tier = ?" : ""} ${level === "junior" ? "AND j.level != 'senior'" : ""}
@@ -717,7 +718,7 @@ export default {
                   j.title, c.name AS company
            FROM applications a
            JOIN jobs j ON j.repost_hash = a.job_hash
-           JOIN companies c ON c.board_type || ':' || c.slug = j.board
+           ${JOIN_COMPANY}
            WHERE a.profile_id = 1
            ORDER BY a.updated_at DESC LIMIT 50`
         ).all<Record<string, unknown>>();
@@ -742,7 +743,7 @@ export default {
                 c.name AS company, s.fit, s.quality, s.quality_flags,
                 a.id AS application_id, a.status AS application_status
          FROM jobs j
-         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         ${JOIN_COMPANY}
          LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
          LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
          WHERE ${where.join(" AND ")}
@@ -761,7 +762,7 @@ export default {
                 j.title, c.name AS company
          FROM drafts d
          JOIN jobs j ON j.repost_hash = d.job_hash
-         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         ${JOIN_COMPANY}
          WHERE d.profile_id = 1
          ORDER BY d.created_at DESC LIMIT 50`
       ).all<Record<string, unknown>>();

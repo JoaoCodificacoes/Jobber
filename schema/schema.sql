@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS companies (
   active      INTEGER NOT NULL DEFAULT 1
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_companies_slug ON companies(board_type, slug);
+-- jobs.board = '<board_type>:<slug>'; every listing query joins on this expression
+-- (JOIN_COMPANY in worker/src/sql.ts). The CAST gives it TEXT affinity so the
+-- planner can use the index against j.board; keep the expression in sync.
+CREATE INDEX IF NOT EXISTS idx_companies_board ON companies(CAST(board_type || ':' || slug AS TEXT));
 
 CREATE TABLE IF NOT EXISTS jobs (
   board       TEXT NOT NULL,
