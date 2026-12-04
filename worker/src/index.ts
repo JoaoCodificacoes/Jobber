@@ -8,14 +8,18 @@ import { fetchMicrosoft } from "./fetchers/microsoft.js";
 import { fetchNetflix } from "./fetchers/netflix.js";
 import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { fetchWorkday } from "./fetchers/workday.js";
-import { classifyCategories } from "./categories.js";
+import { FETCHABLE_BOARD_TYPES } from "./boards.js";
+import { classifyCategories, CATEGORIES_VERSION } from "./categories.js";
 import { persistJobs } from "./jobs.js";
+import { getOrFetchDescription, loadDescription, saveDescriptions } from "./descriptions.js";
+import { JOIN_COMPANY } from "./sql.js";
 import { normalizeRaw } from "./normalize.js";
+import { pruneOld } from "./retention.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, MODEL, scoreJob } from "./ai.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
-import { parseChatIntent } from "./chat.js";
+import { parseChatIntent, STATUSES } from "./chat.js";
 import { loadFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import {
@@ -25,6 +29,9 @@ import {
   encryptApiKey,
   isProviderId,
   loadProviders,
+  pickProvider,
+  sanitizeModel,
+  setDefaultProvider,
   saveProvider,
   tailorSummaryByok,
 } from "./byok.js";
@@ -96,6 +103,8 @@ const FETCHERS: Record<string, Fetcher> = {
   lever: fetchLever as Fetcher,
   smartrecruiters: fetchSmartrecruiters as Fetcher,
 };
+for (const t of FETCHABLE_BOARD_TYPES) if (!FETCHERS[t]) throw new Error(`boards.json lists ${t} but FETCHERS has no fetcher`);
+for (const t of Object.keys(FETCHERS)) if (!FETCHABLE_BOARD_TYPES.includes(t)) throw new Error(`FETCHERS has ${t} but boards.json does not list it`);
 
 async function recordRun(
   db: D1Database,
@@ -181,6 +190,7 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
     normalized.push({ job, raw });
   }
   const counts = await persistJobs(env.DB, normalized.map((n) => n.job), nowSec);
+  const keptJobs = normalized;
   const newSet = new Set(counts.newJobs);
   const newJobs: { job: NormalizedJob; raw: RawJob; company: string }[] = normalized
     .filter((n) => newSet.has(n.job))
@@ -197,6 +207,21 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
       if (desc) { nj.raw.description = desc; descFetched++; }
     }
   }
+
+  // Keep every description we have (list-level or just fetched) so /draft can
+  // tailor CVs to the posting and scoreCatchup can re-use it.
+  await saveDescriptions(
+    env.DB,
+    keptJobs
+      .filter(({ raw }) => raw.description)
+      .map(({ job, raw }) => ({
+        board: job.board,
+        jobId: job.jobId,
+        text: raw.description!,
+        source: company.board_type === "greenhouse" ? "greenhouse:job-page" : `${company.board_type}:list`,
+      })),
+    nowSec
+  ).catch(() => 0); // never fail the scrape over description storage
 
   // AI runs count as subrequests, so the free-tier 50/invocation cap must
   // cover list pages + description fetches + scores. Estimate list requests
@@ -215,15 +240,14 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
 async function scoreCatchup(env: Env): Promise<number> {
   // Jobs persisted but never scored (subrequest-capped batches, historical
   // rows): score the oldest few on each digest run until the backlog clears.
-  const companies = await env.DB.prepare("SELECT slug, name FROM companies").all<{ slug: string; name: string }>();
-  const nameBySlug = new Map((companies.results ?? []).map((r) => [r.slug, r.name]));
   const { results } = await env.DB.prepare(
-    `SELECT j.repost_hash, j.title, j.level, j.city, j.country, j.tier, j.url, j.board
+    `SELECT j.repost_hash, j.title, j.level, j.city, j.country, j.tier, j.url, j.board, j.job_id, c.name AS company
      FROM jobs j
+     LEFT JOIN companies c ON c.board_type || ':' || c.slug = j.board
      LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
      WHERE s.job_hash IS NULL AND j.level != 'senior' AND j.tier IN ('A','B','C')
      ORDER BY j.tier, j.first_seen LIMIT 25`
-  ).all<{ repost_hash: string; title: string; city: string; country: string; board: string }>();
+  ).all<{ repost_hash: string; title: string; city: string; country: string; board: string; job_id: string; company: string | null }>();
   if (!results?.length) return 0;
   let scored = 0;
   for (const row of results) {
@@ -231,8 +255,8 @@ async function scoreCatchup(env: Env): Promise<number> {
     const res = await scoreJob(env.AI, DEFAULT_PROFILE, {
       title: row.title,
       location: [row.city, row.country].filter(Boolean).join(", "),
-      description: "",
-      company: nameBySlug.get(slug) ?? slug,
+      description: (await loadDescription(env.DB, row.board, row.job_id)) ?? "",
+      company: row.company ?? slug,
     });
     if (!res.ok) continue;
     const rec = res.record;
@@ -240,7 +264,7 @@ async function scoreCatchup(env: Env): Promise<number> {
       `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
        VALUES (?, 1, ?, ?, ?, ?, ?, ?)`
     )
-      .bind(row.repost_hash, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), "workers-ai", Math.floor(Date.now() / 1000))
+      .bind(row.repost_hash, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), MODEL, Math.floor(Date.now() / 1000))
       .run();
     scored++;
   }
@@ -251,20 +275,19 @@ async function backfillCategories(env: Env, limit = 40): Promise<{ scanned: numb
   const { results } = await env.DB.prepare(
     `SELECT j.board, j.job_id, j.title, c.name AS company
      FROM jobs j
-     JOIN companies c ON c.board_type || ':' || c.slug = j.board
-     WHERE j.categories = '[]'
+     ${JOIN_COMPANY}
+     WHERE j.categories_version < ?
      LIMIT ?`
   )
-    .bind(limit)
+    .bind(CATEGORIES_VERSION, limit)
     .all<{ board: string; job_id: string; title: string; company: string }>();
   let updated = 0;
   for (const r of results ?? []) {
     const cats = classifyCategories(r.title, r.company);
-    const value = cats.length > 0 ? JSON.stringify(cats) : "null";
     await env.DB.prepare(
-      "UPDATE jobs SET categories = ? WHERE board = ? AND job_id = ?"
+      "UPDATE jobs SET categories = ?, categories_version = ? WHERE board = ? AND job_id = ?"
     )
-      .bind(value, r.board, r.job_id)
+      .bind(JSON.stringify(cats), CATEGORIES_VERSION, r.board, r.job_id)
       .run();
     if (cats.length > 0) updated += 1;
   }
@@ -281,7 +304,7 @@ async function buildDigest(env: Env): Promise<string> {
     `SELECT j.tier, c.name AS company, j.title, j.city, j.country, j.level, j.categories, j.url,
             s.fit, s.quality, s.quality_flags
      FROM jobs j
-     JOIN companies c ON c.board_type || ':' || c.slug = j.board
+     ${JOIN_COMPANY}
      LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
      WHERE j.first_seen > ?
      ORDER BY j.tier, (s.fit IS NULL), IFNULL(s.fit, 0) DESC, c.name`
@@ -307,7 +330,7 @@ async function verifyClerkTokenInternal(
   const fake = new Request("https://internal/", {
     headers: { authorization: `Bearer ${jwt}` },
   });
-  const res = await verifyClerkToken(fake, env.CLERK_FAPI_HOST ?? "");
+  const res = await verifyClerkToken(fake, env.CLERK_FAPI_HOST ?? "", env.CLERK_AUTHORIZED_PARTIES);
   void (() => 0);
   return res.ok ? { ok: true, userId: res.userId } : { ok: false };
 }
@@ -350,6 +373,10 @@ export default {
             messages: 1,
             notes: `digest built: ${markdown.length} bytes; scored catch-up: ${caughtUp}; backfill: ${backfill.updated}/${backfill.scanned} labeled`,
           });
+          await pruneOld(env).then(
+            (c) => recordRun(env.DB, "retention", { notes: `pruned runs=${c.runs} digests=${c.digests} drafts=${c.drafts}` }),
+            (e) => console.error("retention failed", e)
+          );
           message.ack();
         }
       } catch (err) {
@@ -378,6 +405,14 @@ export default {
     if (url.pathname === "/" || url.pathname === "/index.html") {
       return env.ASSETS.fetch(request);
     }
+    if (url.pathname === "/config.js") {
+      // Public Clerk config for the UI. FAPI host falls back to the one encoded in the publishable key.
+      const pk = env.CLERK_PUBLISHABLE_KEY ?? "";
+      let host = env.CLERK_FAPI_HOST ?? "";
+      if (!host) { try { host = atob(pk.split("_").slice(2).join("_")).replace(/\$$/, ""); } catch { /* ignore */ } }
+      return new Response(`window.JOBBER_CONFIG = ${JSON.stringify({ clerkPublishableKey: pk, clerkFapiHost: host })};`,
+        { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" } });
+    }
     if (url.pathname.startsWith("/draft/")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) {
@@ -387,30 +422,53 @@ export default {
       const wantPdf = raw.endsWith(".pdf");
       const jobHash = wantPdf ? raw.slice(0, -4) : raw;
       const job = await env.DB.prepare(
-        `SELECT j.title, j.city, j.country, c.name AS company
-         FROM jobs j JOIN companies c ON c.board_type || ':' || c.slug = j.board
+        `SELECT j.board, j.job_id, j.title, j.city, j.country, c.name AS company
+         FROM jobs j ${JOIN_COMPANY}
          WHERE j.repost_hash = ?`
-      ).bind(jobHash).first<{ title: string; city: string | null; country: string | null; company: string }>();
+      ).bind(jobHash).first<{ board: string; job_id: string; title: string; city: string | null; country: string | null; company: string }>();
       if (!job) return new Response("job not found", { status: 404 });
+      // GET (incl. PDF and link prefetch) only serves the stored draft; the AI
+      // runs when none exists yet or on an explicit POST (regenerate).
+      if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "POST") {
+        return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD, POST" } });
+      }
+      let html: string | null = null;
+      if (request.method !== "POST") {
+        const stored = await env.DB.prepare(
+          "SELECT html FROM drafts WHERE profile_id = 1 AND job_hash = ? ORDER BY id DESC LIMIT 1"
+        ).bind(jobHash).first<{ html: string }>();
+        html = stored?.html ?? null;
+      }
+      if (html === null) {
       const facts = await loadFacts(env.DB, 1);
       if (!facts) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
       const ai = env.AI as unknown as Parameters<typeof tailorSummary>[0];
       const location = `${job.city ?? ""} ${job.country ?? ""}`.trim() || "Europe";
-      const draftCtx = { company: job.company, title: job.title, location };
+      const description = await getOrFetchDescription(env.DB, job.board, job.job_id, fetchGreenhouseJobDescription);
+      const draftCtx = { company: job.company, title: job.title, location, description };
       // BYOK first (DESIGN.md §5): the user's own provider key, then fall back
       // to the free Workers AI default on any failure.
       let summary = "";
       let unsupported = false;
       let providerUsed = "workers-ai (free default)";
       let byokError: string | null = null;
-      const byokRow = env.BYOK_MASTER_KEY
-        ? (await loadProviders(env.DB, 1))[0]
+      // ?provider=<id> picks a configured provider, "free" skips BYOK;
+      // otherwise the profile default, else the most recently updated.
+      const reqProvider = url.searchParams.get("provider");
+      if (reqProvider && reqProvider !== "free" && !isProviderId(reqProvider)) {
+        return new Response("unknown provider", { status: 400 });
+      }
+      const byokRow = env.BYOK_MASTER_KEY && reqProvider !== "free"
+        ? pickProvider(await loadProviders(env.DB, 1), reqProvider)
         : undefined;
+      if (reqProvider && reqProvider !== "free" && env.BYOK_MASTER_KEY && !byokRow) {
+        return new Response("provider not configured", { status: 400 });
+      }
       if (byokRow) {
         try {
           const apiKey = await decryptApiKey(env.BYOK_MASTER_KEY!, byokRow.key_b64);
-          ({ summary, unsupported } = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx));
-          providerUsed = PROVIDERS[byokRow.provider].label;
+          ({ summary, unsupported } = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx, byokRow.model));
+          providerUsed = `${PROVIDERS[byokRow.provider].label} (${byokRow.model || PROVIDERS[byokRow.provider].model})`;
         } catch (err) {
           byokError = String(err instanceof Error ? err.message : err).slice(0, 120);
         }
@@ -418,11 +476,35 @@ export default {
       if (!summary) {
         ({ summary, unsupported } = await tailorSummary(ai, facts, draftCtx));
       }
-      const html = renderCvHtml(facts, draftCtx, summary, { provider: providerUsed });
-      await env.DB.prepare(
+      html = renderCvHtml(facts, draftCtx, summary, { provider: providerUsed });
+      const nowTs = Math.floor(Date.now() / 1000);
+      const ins = await env.DB.prepare(
         "INSERT INTO drafts (profile_id, job_hash, status, html, created_at) VALUES (1, ?, 'drafted', ?, ?)"
-      ).bind(jobHash, html, Math.floor(Date.now() / 1000)).run();
+      ).bind(jobHash, html, nowTs).run();
+      // Keep only the latest draft per job so history does not accumulate.
+      await env.DB.prepare(
+        "DELETE FROM drafts WHERE profile_id = 1 AND job_hash = ? AND id <> ?"
+      ).bind(jobHash, ins.meta.last_row_id).run();
+      // First draft for an untracked/'interested' job moves it to 'drafted'.
+      const appRow = await env.DB.prepare(
+        "SELECT id, status FROM applications WHERE profile_id = 1 AND job_hash = ?"
+      ).bind(jobHash).first<{ id: number; status: string }>();
+      if (!appRow || appRow.status === "interested") {
+        let appId = appRow?.id;
+        if (appRow) {
+          await env.DB.prepare("UPDATE applications SET status = 'drafted', updated_at = ? WHERE id = ?").bind(nowTs, appId).run();
+        } else {
+          await env.DB.prepare(
+            "INSERT INTO applications (profile_id, job_hash, status, updated_at) VALUES (1, ?, 'drafted', ?) ON CONFLICT(profile_id, job_hash) DO NOTHING"
+          ).bind(jobHash, nowTs).run();
+          appId = (await env.DB.prepare("SELECT id FROM applications WHERE profile_id = 1 AND job_hash = ?").bind(jobHash).first<{ id: number }>())?.id;
+        }
+        if (appId) {
+          await env.DB.prepare("INSERT INTO application_events (application_id, status, at) VALUES (?, 'drafted', ?)").bind(appId, nowTs).run();
+        }
+      }
       await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title} via ${providerUsed}${byokError ? ` (BYOK failed: ${byokError}; fell back)` : ""}${unsupported ? " (HAS [UNSUPPORTED] MARKS - facts missing)" : ""}` });
+      }
       if (wantPdf) {
         const browser = await (puppeteer as unknown as {
           launch(binding: unknown): Promise<{
@@ -433,7 +515,7 @@ export default {
         try {
           const page = await browser.newPage();
           await page.setContent(html, { waitUntil: "domcontentloaded" });
-          const pdf = await page.pdf({ format: "A4", printBackground: true });
+          const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
           return new Response(new Uint8Array(pdf), {
             headers: { "content-type": "application/pdf", "content-disposition": "inline" },
           });
@@ -441,7 +523,11 @@ export default {
           await browser.close();
         }
       }
-      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(html, { headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+        "referrer-policy": "no-referrer",
+      } });
     }
     // ---- BYOK AI providers (DESIGN.md §5; auth-gated, keys stored encrypted) ----
     if (url.pathname === "/ai/providers" || url.pathname.startsWith("/ai/providers/")) {
@@ -458,8 +544,19 @@ export default {
             provider: id,
             label: p.label,
             configured: rows.some((r) => r.provider === id),
+            isDefault: rows.some((r) => r.provider === id && r.is_default),
+            model: rows.find((r) => r.provider === id)?.model ?? null,
+            defaultModel: p.model,
           })),
         });
+      }
+
+      const defMatch = url.pathname.match(/^\/ai\/providers\/([a-z]+)\/default$/);
+      if (request.method === "POST" && defMatch) {
+        if (!isProviderId(defMatch[1])) return json({ error: "unknown provider" }, 400);
+        if (!(await setDefaultProvider(env.DB, 1, defMatch[1]))) return json({ error: "provider not configured" }, 404);
+        await recordRun(env.DB, "ai-settings", { notes: `default provider -> ${defMatch[1]}` });
+        return json({ ok: true });
       }
 
       const delMatch = url.pathname.match(/^\/ai\/providers\/([a-z]+)$/);
@@ -471,12 +568,15 @@ export default {
       }
 
       if (request.method === "PUT" && url.pathname === "/ai/providers") {
-        const body = (await request.json().catch(() => ({}))) as { provider?: string; apiKey?: string };
+        const body = (await request.json().catch(() => ({}))) as { provider?: string; apiKey?: string; model?: string | null; makeDefault?: boolean };
         if (!isProviderId(body.provider)) return json({ error: "unknown provider" }, 400);
         if (!body.apiKey || body.apiKey.trim().length < 8) return json({ error: "apiKey required" }, 400);
         if (!env.BYOK_MASTER_KEY) return json({ error: "BYOK_MASTER_KEY secret not set on worker" }, 503);
         const keyB64 = await encryptApiKey(env.BYOK_MASTER_KEY, body.apiKey.trim());
-        await saveProvider(env.DB, 1, body.provider, keyB64);
+        const model = sanitizeModel(body.model);
+        if (body.model && !model) return json({ error: "invalid model" }, 400);
+        await saveProvider(env.DB, 1, body.provider, keyB64, model);
+        if (body.makeDefault) await setDefaultProvider(env.DB, 1, body.provider);
         await recordRun(env.DB, "ai-settings", { notes: `stored ${body.provider} key (encrypted)` });
         return json({ ok: true });
       }
@@ -593,8 +693,10 @@ export default {
     if (url.pathname === "/applications" || url.pathname.startsWith("/applications/")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) return new Response("not found", { status: 404 });
-      const json = (body: unknown) =>
-        new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      const isStatus = (v: unknown): v is (typeof STATUSES)[number] =>
+        typeof v === "string" && (STATUSES as readonly string[]).includes(v);
       const now = Math.floor(Date.now() / 1000);
 
       if (request.method === "GET" && url.pathname === "/applications") {
@@ -604,7 +706,7 @@ export default {
                   s.fit, s.quality
            FROM applications a
            JOIN jobs j ON j.repost_hash = a.job_hash
-           JOIN companies c ON c.board_type || ':' || c.slug = j.board
+           ${JOIN_COMPANY}
            LEFT JOIN scores s ON s.job_hash = a.job_hash AND s.profile_id = 1
            WHERE a.profile_id = 1
            ORDER BY CASE a.status
@@ -620,15 +722,15 @@ export default {
         const id = Number(idMatch[1]);
         if (request.method === "PATCH") {
           const body = (await request.json().catch(() => ({}))) as { status?: string; notes?: string };
-          const valid = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
-          if (body.status && !valid.includes(body.status)) {
-            return json({ error: "invalid status" }, );
+          if (body.status !== undefined && !isStatus(body.status)) {
+            return json({ error: "invalid status" }, 400);
           }
-          await env.DB.prepare(
+          const upd = await env.DB.prepare(
             `UPDATE applications SET status = COALESCE(?, status), notes = COALESCE(?, notes),
              applied_at = CASE WHEN ? = 'applied' AND applied_at IS NULL THEN ? ELSE applied_at END,
              updated_at = ? WHERE id = ? AND profile_id = 1`
           ).bind(body.status ?? null, body.notes ?? null, body.status ?? "", now, now, id).run();
+          if (!upd.meta.changes) return json({ error: "application not found" }, 404);
           if (body.status) {
             await env.DB.prepare(
               "INSERT INTO application_events (application_id, status, at) VALUES (?, ?, ?)"
@@ -637,14 +739,17 @@ export default {
           await recordRun(env.DB, "application", { notes: `app ${id} -> ${body.status ?? "notes"}` });
           return json({ ok: true });
         }
-        return json({ error: "unsupported" });
+        return json({ error: "unsupported" }, 405);
       }
 
       if (request.method === "POST" && url.pathname === "/applications") {
         const body = (await request.json().catch(() => ({}))) as { job_hash?: string; status?: string; notes?: string };
-        if (!body.job_hash) return json({ error: "job_hash required" });
-        const valid = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
-        const status = body.status && valid.includes(body.status) ? body.status : "interested";
+        if (!body.job_hash) return json({ error: "job_hash required" }, 400);
+        if (body.status !== undefined && !isStatus(body.status)) return json({ error: "invalid status" }, 400);
+        const status = body.status ?? "interested";
+        const job = await env.DB.prepare("SELECT 1 AS x FROM jobs WHERE repost_hash = ? LIMIT 1")
+          .bind(body.job_hash).first();
+        if (!job) return json({ error: "job not found" }, 404);
         await env.DB.prepare(
           `INSERT INTO applications (profile_id, job_hash, status, notes, applied_at, updated_at)
            VALUES (1, ?, ?, ?, ?, ?)
@@ -661,7 +766,7 @@ export default {
         await recordRun(env.DB, "application", { notes: `tracked ${body.job_hash.slice(0, 12)} -> ${status}` });
         return json({ ok: true, id: row!.id });
       }
-      return json({ error: "unsupported" });
+      return json({ error: "unsupported" }, 405);
     }
 
     // ---- Jobs list API for the UI (auth-gated, scored-first) ----
@@ -675,7 +780,7 @@ export default {
                 c.name AS company, s.fit, s.quality, s.quality_flags,
                 a.id AS application_id, a.status AS application_status
          FROM jobs j
-         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         ${JOIN_COMPANY}
          LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
          LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
          WHERE j.first_seen > ? ${tier ? "AND j.tier = ?" : ""} ${level === "junior" ? "AND j.level != 'senior'" : ""}
@@ -720,7 +825,7 @@ export default {
                   j.title, c.name AS company
            FROM applications a
            JOIN jobs j ON j.repost_hash = a.job_hash
-           JOIN companies c ON c.board_type || ':' || c.slug = j.board
+           ${JOIN_COMPANY}
            WHERE a.profile_id = 1
            ORDER BY a.updated_at DESC LIMIT 50`
         ).all<Record<string, unknown>>();
@@ -745,7 +850,7 @@ export default {
                 c.name AS company, s.fit, s.quality, s.quality_flags,
                 a.id AS application_id, a.status AS application_status
          FROM jobs j
-         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         ${JOIN_COMPANY}
          LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
          LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
          WHERE ${where.join(" AND ")}
@@ -764,7 +869,7 @@ export default {
                 j.title, c.name AS company
          FROM drafts d
          JOIN jobs j ON j.repost_hash = d.job_hash
-         JOIN companies c ON c.board_type || ':' || c.slug = j.board
+         ${JOIN_COMPANY}
          WHERE d.profile_id = 1
          ORDER BY d.created_at DESC LIMIT 50`
       ).all<Record<string, unknown>>();
