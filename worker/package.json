@@ -5,8 +5,8 @@
   "scripts": {
     "dev": "wrangler dev --test-scheduled",
     "typecheck": "tsc --noEmit",
-    "deploy": "wrangler deploy",
-    "test": "vitest run"
+    "test": "vitest run",
+    "deploy": "wrangler deploy"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261129.1",
