@@ -4,6 +4,7 @@
     "module": "es2022",
     "moduleResolution": "bundler",
     "strict": true,
+    "resolveJsonModule": true,
     "noEmit": true,
     "lib": [
       "es2022"

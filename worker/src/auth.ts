@@ -21,17 +21,28 @@ interface JwtHeader {
 interface JwtPayload {
   sub?: string;
   exp?: number;
+  nbf?: number;
   iss?: string;
+  azp?: string;
 }
 
 interface Jwks {
   keys?: { kid?: string; kty?: string; n?: string; e?: string; alg?: string; use?: string }[];
 }
 
-let jwksCache: { at: number; keys: NonNullable<Jwks["keys"]> } | null = null;
+type JwkList = NonNullable<Jwks["keys"]>;
+let jwksCache: { at: number; keys: JwkList } | null = null;
 
-async function getJwks(fapiHost: string): Promise<NonNullable<Jwks["keys"]>> {
-  if (jwksCache && Date.now() - jwksCache.at < 3600_000) return jwksCache.keys;
+const JWKS_TTL_MS = 3600_000;
+const JWKS_REFETCH_MIN_MS = 60_000; // rate limit for kid-miss refetches
+const CLOCK_SKEW_S = 5;
+
+/** Test hook: drop the in-memory JWKS cache. */
+export function _resetJwksCache(): void {
+  jwksCache = null;
+}
+
+async function fetchJwks(fapiHost: string): Promise<JwkList> {
   const res = await fetch(`https://${fapiHost}/.well-known/jwks.json`);
   if (!res.ok) throw new Error(`jwks: HTTP ${res.status}`);
   const json = (await res.json()) as Jwks;
@@ -39,18 +50,49 @@ async function getJwks(fapiHost: string): Promise<NonNullable<Jwks["keys"]>> {
   return jwksCache.keys;
 }
 
+async function getJwks(fapiHost: string): Promise<JwkList> {
+  if (jwksCache && Date.now() - jwksCache.at < JWKS_TTL_MS) return jwksCache.keys;
+  return fetchJwks(fapiHost);
+}
+
+// Find the signing key for a kid. On a miss, refetch once (at most once per
+// JWKS_REFETCH_MIN_MS) to pick up key rotation before failing.
+async function findJwk(fapiHost: string, kid: string | undefined) {
+  const match = (keys: JwkList) =>
+    keys.find((k) => k.kid === kid && k.kty === "RSA" && k.n && k.e);
+  let jwk = match(await getJwks(fapiHost));
+  if (!jwk && jwksCache && Date.now() - jwksCache.at >= JWKS_REFETCH_MIN_MS) {
+    jwk = match(await fetchJwks(fapiHost));
+  }
+  return jwk;
+}
+
+async function sha256(s: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+}
+
+/** Constant-time string comparison (compares fixed-length SHA-256 digests). */
+export async function timingSafeEqualStr(a: string, b: string): Promise<boolean> {
+  const [da, db] = await Promise.all([sha256(a), sha256(b)]);
+  let diff = 0;
+  for (let i = 0; i < da.length; i++) diff |= da[i] ^ db[i];
+  return diff === 0;
+}
+
 export async function verifyClerkToken(
   request: Request,
-  fapiHost: string
+  fapiHost: string,
+  authorizedParties?: string
 ): Promise<AuthResult> {
   const auth = request.headers.get("authorization") ?? "";
   if (!auth.startsWith("Bearer ")) return { ok: false };
-  return verifyClerkJwt(auth.slice(7), fapiHost);
+  return verifyClerkJwt(auth.slice(7), fapiHost, authorizedParties);
 }
 
 export async function verifyClerkJwt(
   token: string,
-  fapiHost: string
+  fapiHost: string,
+  authorizedParties?: string
 ): Promise<AuthResult> {
   const parts = token.split(".");
   if (parts.length !== 3) return { ok: false };
@@ -64,11 +106,24 @@ export async function verifyClerkJwt(
     return { ok: false };
   }
   if (header.alg !== "RS256" || !payload.sub) return { ok: false };
-  if (typeof payload.exp === "number" && payload.exp * 1000 < Date.now()) return { ok: false };
-  if (payload.iss && payload.iss !== `https://${fapiHost}`) return { ok: false };
+  const nowS = Date.now() / 1000;
+  if (typeof payload.exp !== "number" || payload.exp <= nowS) return { ok: false };
+  if (payload.iss !== `https://${fapiHost}`) return { ok: false };
+  if (payload.nbf !== undefined && (typeof payload.nbf !== "number" || payload.nbf > nowS + CLOCK_SKEW_S)) {
+    return { ok: false };
+  }
+  // azp (authorized party): when an allowlist is configured, a present azp must be on it.
+  const parties = (authorizedParties ?? "").split(",").map((p) => p.trim()).filter(Boolean);
+  if (parties.length > 0 && payload.azp !== undefined && !parties.includes(payload.azp)) {
+    return { ok: false };
+  }
 
-  const keys = await getJwks(fapiHost);
-  const jwk = keys.find((k) => k.kid === header.kid && k.kty === "RSA" && k.n && k.e);
+  let jwk;
+  try {
+    jwk = await findJwk(fapiHost, header.kid);
+  } catch {
+    return { ok: false };
+  }
   if (!jwk) return { ok: false };
 
   const cryptoKey = await crypto.subtle.importKey(
@@ -84,24 +139,28 @@ export async function verifyClerkJwt(
   return valid ? { ok: true, userId: payload.sub } : { ok: false };
 }
 
+// Who authenticated. authorize() only proves identity; mapping a principal to
+// a profile (and the allow-list / admin policy) lives in profile.ts.
+export type Principal = { via: "clerk"; userId: string } | { via: "token" };
+
 // Combined gate during the migration: Clerk JWT or the legacy token.
 // A Clerk JWT is accepted from either the Authorization header or the
 // ?token= query param (plain links like /draft/... cannot set headers);
 // the legacy static token works from either place too.
 export async function authorize(
   request: Request,
-  env: { DIGEST_TOKEN?: string; CLERK_FAPI_HOST?: string },
+  env: { DIGEST_TOKEN?: string; CLERK_FAPI_HOST?: string; CLERK_AUTHORIZED_PARTIES?: string },
   urlToken?: string | null
-): Promise<{ ok: true; via: "clerk" | "token" } | { ok: false }> {
+): Promise<({ ok: true } & Principal) | { ok: false }> {
   const headerToken = request.headers.get("authorization")?.replace(/^Bearer /, "");
   if (env.CLERK_FAPI_HOST) {
     for (const t of [headerToken, urlToken]) {
       if (!t) continue;
-      const clerk = await verifyClerkJwt(t, env.CLERK_FAPI_HOST);
-      if (clerk.ok) return { ok: true, via: "clerk" };
+      const clerk = await verifyClerkJwt(t, env.CLERK_FAPI_HOST, env.CLERK_AUTHORIZED_PARTIES);
+      if (clerk.ok) return { ok: true, via: "clerk", userId: clerk.userId };
     }
   }
   const token = urlToken ?? headerToken;
-  if (env.DIGEST_TOKEN && token === env.DIGEST_TOKEN) return { ok: true, via: "token" };
+  if (env.DIGEST_TOKEN && token && (await timingSafeEqualStr(token, env.DIGEST_TOKEN))) return { ok: true, via: "token" };
   return { ok: false };
 }

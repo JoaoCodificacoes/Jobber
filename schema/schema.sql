@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS companies (
   active      INTEGER NOT NULL DEFAULT 1
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_companies_slug ON companies(board_type, slug);
+-- jobs.board = '<board_type>:<slug>'; every listing query joins on this expression
+-- (JOIN_COMPANY in worker/src/sql.ts). The CAST gives it TEXT affinity so the
+-- planner can use the index against j.board; keep the expression in sync.
+CREATE INDEX IF NOT EXISTS idx_companies_board ON companies(CAST(board_type || ':' || slug AS TEXT));
 
 CREATE TABLE IF NOT EXISTS jobs (
   board       TEXT NOT NULL,
@@ -22,13 +26,37 @@ CREATE TABLE IF NOT EXISTS jobs (
   tier        TEXT NOT NULL,             -- A | B | C (all-European coverage; no role dropped)
   level       TEXT,                      -- junior | new-grad | mid | senior | ...
   categories   TEXT NOT NULL DEFAULT '[]', -- JSON array of labels: ["Engineering","AI","Big Tech",...] (existing D1: ALTER TABLE jobs ADD COLUMN categories TEXT NOT NULL DEFAULT '[]')
+  categories_version INTEGER NOT NULL DEFAULT 0, -- CATEGORIES_VERSION (src/categories.ts) the row was last classified with; backfill re-scans rows below current. '[]' = classified, no match
   title       TEXT NOT NULL,
   raw_ref     TEXT,                      -- R2 key of archived raw payload
+  -- Stable, unique job key. repost_hash is NOT stable (it changes when the
+  -- title/location/level changes) and NOT unique (identical postings on one
+  -- board share it), so applications/drafts reference uid instead.
+  -- Existing D1: schema/migrations/2026120400_stable_job_key.sql
+  uid         TEXT GENERATED ALWAYS AS (board || '|' || job_id) VIRTUAL,
   PRIMARY KEY (board, job_id)
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_hash ON jobs(repost_hash);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_uid ON jobs(uid);
 CREATE INDEX IF NOT EXISTS idx_jobs_tier ON jobs(tier, last_seen);
+CREATE INDEX IF NOT EXISTS idx_jobs_first_seen ON jobs(first_seen);
+CREATE INDEX IF NOT EXISTS idx_jobs_tier_first_seen ON jobs(tier, first_seen);
+CREATE INDEX IF NOT EXISTS idx_jobs_uncategorized ON jobs(board) WHERE categories = '[]';
 
+-- Job descriptions (list-level or per-job fetch), keyed on the stable
+-- (board, job_id). Feeds /draft CV tailoring and scoreCatchup.
+-- Existing D1: schema/migrations/2026120400_job_descriptions.sql
+CREATE TABLE IF NOT EXISTS job_descriptions (
+  board       TEXT NOT NULL,             -- `${board_type}:${slug}`, same as jobs.board
+  job_id      TEXT NOT NULL,
+  text        TEXT NOT NULL,             -- plain text, capped at 8000 chars by the worker
+  source      TEXT NOT NULL,             -- e.g. ashby:list | greenhouse:job-page
+  fetched_at  INTEGER NOT NULL,          -- epoch seconds
+  PRIMARY KEY (board, job_id)
+);
+
+-- Scores stay keyed by repost_hash on purpose: a repost (changed hash) is
+-- rescored. Always join them through the job row (s.job_hash = j.repost_hash).
 CREATE TABLE IF NOT EXISTS scores (
   job_hash       TEXT NOT NULL,
   profile_id     INTEGER NOT NULL,
@@ -44,13 +72,16 @@ CREATE TABLE IF NOT EXISTS scores (
 CREATE TABLE IF NOT EXISTS drafts (
   id            INTEGER PRIMARY KEY,
   profile_id    INTEGER NOT NULL,
-  job_hash      TEXT NOT NULL,
+  job_hash      TEXT NOT NULL,                    -- repost_hash at draft time (informational)
   status        TEXT NOT NULL DEFAULT 'drafted',  -- drafted only; submission is the user's action
   html          TEXT NOT NULL,
   pdf_r2_key    TEXT,
   answers_json  TEXT,
-  created_at    INTEGER NOT NULL
+  created_at    INTEGER NOT NULL,
+  job_uid       TEXT                              -- jobs.uid (stable key)
 );
+CREATE INDEX IF NOT EXISTS idx_drafts_job_uid ON drafts(profile_id, job_uid);
+CREATE INDEX IF NOT EXISTS idx_drafts_profile_created ON drafts(profile_id, created_at);
 
 CREATE TABLE IF NOT EXISTS users (
   id            INTEGER PRIMARY KEY,
@@ -67,6 +98,14 @@ CREATE TABLE IF NOT EXISTS profiles (
 );
 CREATE INDEX IF NOT EXISTS idx_profiles_user ON profiles(user_id);
 
+-- Owner seed (migrations/2026120417_owner_user_profile.sql): every request is
+-- scoped to the caller's profile; the owner is users.id 1 / profiles.id 1,
+-- admin. Replace the placeholder with your Clerk user id ("user_...") after
+-- applying: UPDATE users SET clerk_user_id = 'user_...' WHERE id = 1;
+INSERT OR IGNORE INTO users (id, clerk_user_id, display_name, is_admin, created_at)
+VALUES (1, 'owner-placeholder-set-me', 'owner', 1, CAST(strftime('%s', 'now') AS INTEGER));
+INSERT OR IGNORE INTO profiles (id, user_id, config_json) VALUES (1, 1, '{}');
+
 CREATE TABLE IF NOT EXISTS runs (
   id         INTEGER PRIMARY KEY,
   started_at INTEGER NOT NULL,
@@ -76,6 +115,7 @@ CREATE TABLE IF NOT EXISTS runs (
   bytes      INTEGER,
   notes      TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_runs_kind_started ON runs(kind, started_at);
 
 CREATE TABLE IF NOT EXISTS link_checks (
   job_hash   TEXT NOT NULL,
@@ -115,19 +155,22 @@ CREATE TABLE IF NOT EXISTS scrape_round_items (
   at         INTEGER NOT NULL,
   PRIMARY KEY (round_id, company_id)
 );
+CREATE INDEX IF NOT EXISTS idx_digests_created ON digests(created_at);
 
 -- Application tracker: the pipeline's ground truth (DESIGN.md step 6).
 -- One row per (profile, job); the user always presses Submit.
 CREATE TABLE IF NOT EXISTS applications (
   id          INTEGER PRIMARY KEY,
   profile_id  INTEGER NOT NULL,
-  job_hash    TEXT NOT NULL,
+  job_uid     TEXT,                                -- jobs.uid (stable key); NULL only for legacy rows whose job could not be resolved
+  job_hash    TEXT,                                -- repost_hash at tracking time (informational)
   status      TEXT NOT NULL DEFAULT 'interested',  -- interested|drafted|applied|interviewing|offer|rejected|withdrawn
   notes       TEXT,
   applied_at  INTEGER,
   updated_at  INTEGER NOT NULL,
-  UNIQUE (profile_id, job_hash)
+  UNIQUE (profile_id, job_uid)
 );
+CREATE INDEX IF NOT EXISTS idx_applications_profile_updated ON applications(profile_id, updated_at);
 CREATE TABLE IF NOT EXISTS application_events (
   id          INTEGER PRIMARY KEY,
   application_id INTEGER NOT NULL REFERENCES applications(id),
@@ -142,6 +185,8 @@ CREATE TABLE IF NOT EXISTS ai_providers (
   profile_id  INTEGER NOT NULL,
   provider    TEXT NOT NULL,                      -- anthropic|mistral|openai
   key_b64     TEXT NOT NULL,                      -- base64(iv || AES-GCM ciphertext)
+  model       TEXT,                               -- optional model override (NULL = built-in default)
+  is_default  INTEGER NOT NULL DEFAULT 0,         -- 1 = used for drafts unless ?provider= says otherwise
   updated_at  INTEGER NOT NULL,
   UNIQUE (profile_id, provider)
 );

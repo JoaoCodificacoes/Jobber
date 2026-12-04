@@ -97,7 +97,14 @@ function makeEnv(db: FakeD1): { env: Env; sent: Sent[] } {
       for (const m of msgs) sent.push({ body: m.body });
     },
   };
-  const env = { DB: db.asD1(), SCRAPE_QUEUE: queue, DIGEST_TOKEN: "t" } as unknown as Env;
+  const env = {
+    DB: db.asD1(),
+    SCRAPE_QUEUE: queue,
+    DIGEST_TOKEN: "t",
+    // The queue consumer reaches /admin/browser-scrape through the SELF
+    // service binding; route it to global fetch so tests can stub it.
+    SELF: { fetch: (input: unknown, init?: unknown) => (globalThis as { fetch: typeof fetch }).fetch(input as Request, init as RequestInit) },
+  } as unknown as Env;
   return { env, sent };
 }
 
