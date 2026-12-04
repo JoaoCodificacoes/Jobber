@@ -389,6 +389,19 @@ export default {
          WHERE j.repost_hash = ?`
       ).bind(jobHash).first<{ title: string; city: string | null; country: string | null; company: string }>();
       if (!job) return new Response("job not found", { status: 404 });
+      // GET (incl. PDF and link prefetch) only serves the stored draft; the AI
+      // runs when none exists yet or on an explicit POST (regenerate).
+      if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "POST") {
+        return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD, POST" } });
+      }
+      let html: string | null = null;
+      if (request.method !== "POST") {
+        const stored = await env.DB.prepare(
+          "SELECT html FROM drafts WHERE profile_id = 1 AND job_hash = ? ORDER BY id DESC LIMIT 1"
+        ).bind(jobHash).first<{ html: string }>();
+        html = stored?.html ?? null;
+      }
+      if (html === null) {
       const facts = await loadFacts(env.DB, 1);
       if (!facts) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
       const ai = env.AI as unknown as Parameters<typeof tailorSummary>[0];
@@ -415,11 +428,35 @@ export default {
       if (!summary) {
         ({ summary, unsupported } = await tailorSummary(ai, facts, draftCtx));
       }
-      const html = renderCvHtml(facts, draftCtx, summary, { provider: providerUsed });
-      await env.DB.prepare(
+      html = renderCvHtml(facts, draftCtx, summary, { provider: providerUsed });
+      const nowTs = Math.floor(Date.now() / 1000);
+      const ins = await env.DB.prepare(
         "INSERT INTO drafts (profile_id, job_hash, status, html, created_at) VALUES (1, ?, 'drafted', ?, ?)"
-      ).bind(jobHash, html, Math.floor(Date.now() / 1000)).run();
+      ).bind(jobHash, html, nowTs).run();
+      // Keep only the latest draft per job so history does not accumulate.
+      await env.DB.prepare(
+        "DELETE FROM drafts WHERE profile_id = 1 AND job_hash = ? AND id <> ?"
+      ).bind(jobHash, ins.meta.last_row_id).run();
+      // First draft for an untracked/'interested' job moves it to 'drafted'.
+      const appRow = await env.DB.prepare(
+        "SELECT id, status FROM applications WHERE profile_id = 1 AND job_hash = ?"
+      ).bind(jobHash).first<{ id: number; status: string }>();
+      if (!appRow || appRow.status === "interested") {
+        let appId = appRow?.id;
+        if (appRow) {
+          await env.DB.prepare("UPDATE applications SET status = 'drafted', updated_at = ? WHERE id = ?").bind(nowTs, appId).run();
+        } else {
+          await env.DB.prepare(
+            "INSERT INTO applications (profile_id, job_hash, status, updated_at) VALUES (1, ?, 'drafted', ?) ON CONFLICT(profile_id, job_hash) DO NOTHING"
+          ).bind(jobHash, nowTs).run();
+          appId = (await env.DB.prepare("SELECT id FROM applications WHERE profile_id = 1 AND job_hash = ?").bind(jobHash).first<{ id: number }>())?.id;
+        }
+        if (appId) {
+          await env.DB.prepare("INSERT INTO application_events (application_id, status, at) VALUES (?, 'drafted', ?)").bind(appId, nowTs).run();
+        }
+      }
       await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title} via ${providerUsed}${byokError ? ` (BYOK failed: ${byokError}; fell back)` : ""}${unsupported ? " (HAS [UNSUPPORTED] MARKS - facts missing)" : ""}` });
+      }
       if (wantPdf) {
         const browser = await (puppeteer as unknown as {
           launch(binding: unknown): Promise<{

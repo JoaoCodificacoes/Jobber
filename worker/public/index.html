@@ -455,12 +455,14 @@ document.addEventListener("click", async e => {
   const t = await freshToken();
   const w = window.open("", "_blank");
   try {
-    const res = await fetch(a.getAttribute("href"), t ? { headers: { "Authorization": "Bearer " + t } } : undefined);
+    const method = a.dataset.method || "GET";
+    const res = await fetch(a.getAttribute("href"), { method, ...(t ? { headers: { "Authorization": "Bearer " + t } } : {}) });
     if (!res.ok) throw new Error("draft failed");
     const blobUrl = URL.createObjectURL(await res.blob());
     if (w) w.location.href = blobUrl; else location.href = blobUrl;
   } catch {
     if (w) w.close();
+    if (a.dataset.method) { alert("Regenerate failed"); return; }
     location.href = a.getAttribute("href") + (t ? (a.getAttribute("href").includes("?") ? "&" : "?") + "token=" + encodeURIComponent(t) : "");
   }
 });
@@ -832,6 +834,7 @@ function renderDrafts(main) {
           <div class="btnrow" style="margin-top:0">
             <a class="btn primary" data-draft href="/draft/${encodeURIComponent(d.job_hash)}" target="_blank">Open draft &#8599;</a>
             <a class="btn" data-draft href="/draft/${encodeURIComponent(d.job_hash)}.pdf" target="_blank">PDF &#8599;</a>
+            <a class="btn" data-draft data-method="POST" href="/draft/${encodeURIComponent(d.job_hash)}" target="_blank">Regenerate</a>
           </div>
         </div>`).join("")}</div>`}`;
 }
@@ -911,6 +914,7 @@ async function openPanel(hash) {
       <a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">Open posting &#8599;</a>
       <a class="btn primary" data-draft href="/draft/${encodeURIComponent(hash)}" target="_blank">Draft CV</a>
       <a class="btn" data-draft href="/draft/${encodeURIComponent(hash)}.pdf" target="_blank">Draft PDF</a>
+      <a class="btn" data-draft data-method="POST" href="/draft/${encodeURIComponent(hash)}" target="_blank">Regenerate</a>
     </div>
     <div class="btnrow" id="status-row">
       ${STATUSES.map(s => `<button class="btn ${s === "rejected" || s === "withdrawn" ? "warn" : ""} ${app?.status === s ? "primary" : ""}"
