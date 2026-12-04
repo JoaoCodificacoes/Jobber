@@ -20,12 +20,12 @@ interface MsftPosting {
 // The `domain` query param is REQUIRED (verified: without it pcsx answers
 // 422 {"messages":{"domain":["Missing data for required field."]}}). Sandbox
 // egress is 429-blocked, but Worker egress reaches the pcsx app.
-export async function fetchMicrosoft(_opts: Record<string, unknown>): Promise<RawJob[]> {
+export async function fetchMicrosoft(opts: { fetch?: typeof fetch }): Promise<RawJob[]> {
   const jobs: RawJob[] = [];
   let total = Infinity;
   for (let page = 0; page < MAX_PAGES && jobs.length < total; page++) {
     const url = `https://apply.careers.microsoft.com/api/pcsx/search?api-version=v1.0&locale=en-us&domain=careers.microsoft.com&$top=${PAGE_SIZE}&$skip=${page * PAGE_SIZE}`;
-    const res = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" } });
+    const res = await (opts.fetch ?? fetch)(url, { headers: { "user-agent": UA, accept: "application/json" } });
     if (!res.ok) throw new Error(`microsoft: HTTP ${res.status}`);
     const body = (await res.json()) as { totalJobs?: number; jobPostings?: MsftPosting[] };
     total = body.totalJobs ?? 0;
