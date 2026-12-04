@@ -41,6 +41,11 @@ binding = "BROWSER"
 [vars]
 CLERK_FAPI_HOST = "settled-crane-6668.clerk.accounts.dev"
 CLERK_PUBLISHABLE_KEY = "pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
+# Comma-separated Clerk user ids ("user_...") allowed in besides those already
+# in the users table; each is auto-provisioned (non-admin user + empty profile)
+# on first request. Empty = only existing users rows (owner = users.id 1).
+# Any other signed-in Clerk user gets 403.
+ALLOWED_CLERK_USER_IDS = ""
 
 # The briefing UI (public/index.html) served at /
 [assets]

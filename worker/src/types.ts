@@ -32,6 +32,7 @@ export interface Env {
   CLERK_PUBLISHABLE_KEY?: string; // [var] - public by design
   SCRAPINGANT_API_KEY?: string; // residential proxy for Greenhouse boards (datacenter-egress blocked)
   SCRAPER_API_KEY?: string;      // alternative: ScraperAPI
+  ALLOWED_CLERK_USER_IDS?: string; // [var] comma-separated Clerk user ids auto-provisioned on first sign-in
   BYOK_MASTER_KEY?: string;      // AES-GCM master key for stored BYOK provider keys (DESIGN.md §5)
 }
 
