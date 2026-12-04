@@ -41,16 +41,45 @@ function tokenize(text: string, extra: string[] = []): string[] {
     .filter((w) => w.length > 1 && !drop.has(w));
 }
 
+// Status words recognised in a track message. Only consulted once the message
+// is known to be a track request, so "what do they offer" never yields status=offer.
+const STATUS_ALIASES: [RegExp, TrackStatus][] = [
+  [/\binterested\b/, "interested"],
+  [/\bdrafted\b/, "drafted"],
+  [/\bapplied\b/, "applied"],
+  [/\b(interviewing|interviewed|interview)\b/, "interviewing"],
+  [/\boffer(?:ed)?\b/, "offer"],
+  [/\brejected\b/, "rejected"],
+  [/\bwithdrawn\b/, "withdrawn"],
+];
+const STATUS_WORDS = ["interested", "drafted", "applied", "interviewing", "interviewed", "interview", "offer", "offered", "rejected", "withdrawn"];
+const STATUS_ALT = STATUS_WORDS.join("|");
+
+// Words that only matter for intent detection, never as search terms.
+const DIGEST_WORDS = ["digest", "briefing", "yesterday", "latest", "newest", "news", "recent", "recently"];
+
+function detectStatus(text: string): TrackStatus | null {
+  for (const [re, st] of STATUS_ALIASES) if (re.test(text)) return st;
+  return null;
+}
+
+// Explicit track constructions only: "track/mark ...", "i applied", "applied to/for/at",
+// or move/set/update/change followed by "to/as/status <status>". Bare "move"/"set" are not enough.
+function isTrackRequest(text: string): boolean {
+  if (/\bdraft\b/.test(text)) return false;
+  if (/\b(track|mark)\b/.test(text)) return true;
+  if (/\b(i applied|i'?ve applied|i have applied|applied (?:to|for|at))\b/.test(text)) return true;
+  if (new RegExp(`\\b(?:move|set|update|change)\\b.*\\b(?:to|as|status)\\s+(?:${STATUS_ALT})\\b`).test(text)) return true;
+  return false;
+}
+
 export function parseIntentRules(message: string): ChatIntent | null {
   const text = message.toLowerCase().trim();
   if (!text) return null;
 
-  const status = STATUSES.find((s) => new RegExp(`\\b${s}(?:ing)?\\b`).test(text)) ?? null;
-  const statusWords = status ? [status, status + "ing"] : [];
-
-  // "track <job> applied" / "mark stripe as applied"
-  if (/\b(track|mark|move|set|update|applied to|i applied|applied for)\b/.test(text) && !/\bdraft\b/.test(text)) {
-    const terms = tokenize(text, [...statusWords, "applied"]);
+  if (isTrackRequest(text)) {
+    const status = detectStatus(text);
+    const terms = tokenize(text, [...STATUS_WORDS, "applied", "applying", "apply"]);
     return {
       intent: "track",
       terms,
@@ -74,7 +103,22 @@ export function parseIntentRules(message: string): ChatIntent | null {
     };
   }
 
-  if (/\b(digest|what'?s new|whats new|briefing|yesterday|new roles|new jobs|latest)\b/.test(text)) {
+  const tier = /\btier a\b|\bportugal\b|\bremote (?:europe|eu)\b/.test(text)
+    ? ("A" as const)
+    : /\btier b\b|\b(?:dublin|london|amsterdam)\b/.test(text)
+      ? ("B" as const)
+      : /\btier c\b/.test(text)
+        ? ("C" as const)
+        : null;
+  const level = /\b(senior|staff|principal|lead)\b/.test(text) ? ("senior" as const) : /\b(junior|new grad|graduate|entry)\b/.test(text) ? ("junior" as const) : null;
+
+  // Region phrases already encoded by the tier must not become LIKE terms
+  // (they would over-filter, e.g. city LIKE '%europe%').
+  const searchText = text.replace(/\bremote (?:europe|eu)\b|\bportugal\b/g, " ");
+  const terms = tokenize(searchText, DIGEST_WORDS);
+
+  // Digest only wins when nothing meaningful is left to search for.
+  if (/\b(digest|what'?s new|whats new|briefing|yesterday|new roles|new jobs|latest)\b/.test(text) && terms.length === 0 && !tier && !level) {
     return { intent: "digest", terms: [], tier: null, level: null, status: null, reply: "Here's your latest digest.", source: "rules" };
   }
 
@@ -82,16 +126,6 @@ export function parseIntentRules(message: string): ChatIntent | null {
     return { intent: "pipeline", terms: [], tier: null, level: null, status: null, reply: "Here's where your applications stand.", source: "rules" };
   }
 
-  const tier = /\btier a\b|portugal|remote europe/.test(text)
-    ? ("A" as const)
-    : /\btier b\b|dublin|london|amsterdam/.test(text)
-      ? ("B" as const)
-      : /\btier c\b/.test(text)
-        ? ("C" as const)
-        : null;
-  const level = /\b(senior|staff|principal|lead)\b/.test(text) ? ("senior" as const) : /\b(junior|new grad|graduate|entry)\b/.test(text) ? ("junior" as const) : null;
-
-  const terms = tokenize(text);
   if (terms.length > 0 || tier || level) {
     return {
       intent: "search",

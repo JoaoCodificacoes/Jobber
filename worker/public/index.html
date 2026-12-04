@@ -473,12 +473,14 @@ document.addEventListener("click", async e => {
   const t = await freshToken();
   const w = window.open("", "_blank");
   try {
-    const res = await fetch(a.getAttribute("href"), t ? { headers: { "Authorization": "Bearer " + t } } : undefined);
+    const method = a.dataset.method || "GET";
+    const res = await fetch(a.getAttribute("href"), { method, ...(t ? { headers: { "Authorization": "Bearer " + t } } : {}) });
     if (!res.ok) throw new Error("draft failed");
     const blobUrl = URL.createObjectURL(await res.blob());
     if (w) w.location.href = blobUrl; else location.href = blobUrl;
   } catch {
     if (w) w.close();
+    if (a.dataset.method) { alert("Regenerate failed"); return; }
     location.href = a.getAttribute("href") + (t ? (a.getAttribute("href").includes("?") ? "&" : "?") + "token=" + encodeURIComponent(t) : "");
   }
 });
@@ -491,7 +493,15 @@ const VIEWS = ["chat","jobs","applications","drafts","settings"];
 let state = { applications: [], jobs: [], drafts: [], digest: "", view: "chat", focus: -1, catFilter: null };
 
 function q(sel) { return document.querySelector(sel); }
-function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
+function esc(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+// Only absolute http(s) URLs may become an href; anything else collapses to "#".
+function safeUrl(u) {
+  try { const x = new URL(String(u ?? "")); return x.protocol === "http:" || x.protocol === "https:" ? x.href : "#"; }
+  catch { return "#"; }
+}
 function daysAgo(ts) {
   if (!ts) return "";
   const d = Math.floor((Date.now()/1000 - ts) / 86400);
@@ -509,7 +519,10 @@ function mdToHtml(md) {
           .replace(/^## (.*)$/gm, "<h2>$1</h2>")
           .replace(/^# (.*)$/gm, "<h1>$1</h1>")
           .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-          .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+          .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, (m, t, u) => {
+            const href = safeUrl(u.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">"));
+            return href === "#" ? m : `<a href="${esc(href)}" target="_blank" rel="noopener">${t}</a>`;
+          })
           .replace(/^- /gm, "&bull; ");
   return out;
 }
@@ -595,7 +608,7 @@ function jobCard(j, actions = "") {
   return `<article class="job" data-hash="${esc(j.repost_hash)}">
     ${ringSvg(j.fit)}
     <div class="main">
-      <div class="title"><a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a></div>
+      <div class="title"><a href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${esc(j.title)}</a></div>
       <div class="meta">${esc(j.company)}${j.city ? " &middot; " + esc(String(j.city).split(";")[0]) : ""}${j.level === "senior" ? " &middot; senior" : ""}</div>
     </div>
     <div class="side"><div class="tagrow">${tagsFor(j)}</div>${actions}</div>
@@ -754,9 +767,11 @@ async function sendChat() {
   el.querySelectorAll("[data-track]").forEach(btn => btn.addEventListener("click", async () => {
     btn.disabled = true;
     btn.textContent = "tracking\u2026";
-    await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ job_hash: btn.dataset.track, status: btn.dataset.status }) });
+    try {
+      await api("/applications", { method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ job_hash: btn.dataset.track, status: btn.dataset.status }) });
+    } catch { btn.disabled = false; btn.textContent = "failed \u2014 retry"; return; }
     btn.outerHTML = `<div class="confirm-note">tracked as ${STATUS_LABEL[btn.dataset.status] ?? btn.dataset.status} &#10003;</div>`;
     loadAll().catch(() => {});
   }));
@@ -822,7 +837,7 @@ function renderApplications(main) {
         <article class="job" data-hash="${esc(a.job_hash)}">
           <div class="ring"><span class="ring-num" style="color:var(--ink-3)">${a.fit ?? "&mdash;"}</span></div>
           <div class="main">
-            <div class="title"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></div>
+            <div class="title"><a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener">${esc(a.title)}</a></div>
             <div class="meta">${esc(a.company)}${a.notes ? " &mdash; " + esc(a.notes) : ""}</div>
           </div>
           <div class="side"><span class="tag status-${esc(a.status)}">${STATUS_LABEL[a.status] ?? esc(a.status)}</span></div>
@@ -848,6 +863,7 @@ function renderDrafts(main) {
           <div class="btnrow" style="margin-top:0">
             <a class="btn primary" data-draft href="/draft/${encodeURIComponent(d.job_hash)}" target="_blank">Open draft &#8599;</a>
             <a class="btn" data-draft href="/draft/${encodeURIComponent(d.job_hash)}.pdf" target="_blank">PDF &#8599;</a>
+            <a class="btn" data-draft data-method="POST" href="/draft/${encodeURIComponent(d.job_hash)}" target="_blank">Regenerate</a>
           </div>
         </div>`).join("")}</div>`}`;
 }
@@ -869,14 +885,16 @@ async function renderSettings(main) {
         <div class="draft-row" style="cursor:default">
           <div>
             <b style="font-weight:400">${esc(p.label)}</b>
-            <div class="when">${p.configured ? "key saved &#10003; drafts use this provider first" : "no key"}</div>
+            <div class="when">${p.configured ? "key saved &#10003; " + (p.isDefault ? "<b>default</b> for drafts" : "") + " &middot; model " + esc(p.model || p.defaultModel) : "no key"}</div>
           </div>
+          ${p.configured && !p.isDefault ? `<button class="btn" data-default="${esc(p.provider)}">Make default</button>` : ""}
           <button class="btn" data-remove="${esc(p.provider)}" ${p.configured ? "" : "disabled"}>Remove</button>
         </div>`).join("") : `<div class="empty">Could not load providers &mdash; check the token.</div>`}
       <div class="btnrow" style="margin-top:22px">
         <select id="ai-provider" aria-label="provider">
           ${providers.map(p => `<option value="${esc(p.provider)}">${esc(p.label)}</option>`).join("")}
         </select>
+        <input id="ai-model" type="text" placeholder="model (optional)" autocomplete="off" style="min-width:150px">
         <input id="ai-key" type="password" placeholder="paste API key" autocomplete="off" style="flex:1;min-width:200px">
         <button class="btn primary" id="ai-save">Save key</button>
       </div>
@@ -891,13 +909,19 @@ async function renderSettings(main) {
     status.textContent = "saving\u2026";
     try {
       await api("/ai/providers", { method: "PUT",
-        headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, apiKey }) });
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, apiKey, model: q("#ai-model").value.trim() || null,
+          makeDefault: !providers.some(p => p.isDefault) }) });
       q("#ai-key").value = "";
       status.textContent = "saved \u2713";
       renderSettings(main);
     } catch { status.textContent = "save failed \u2014 check the key and that BYOK_MASTER_KEY is set"; }
   });
   q("#ai-key").addEventListener("keydown", e => { if (e.key === "Enter") q("#ai-save").click(); });
+  main.querySelectorAll("[data-default]").forEach(el =>
+    el.addEventListener("click", async () => {
+      await api("/ai/providers/" + el.dataset.default + "/default", { method: "POST" });
+      renderSettings(main);
+    }));
   main.querySelectorAll("[data-remove]").forEach(el =>
     el.addEventListener("click", async () => {
       if (!confirm("remove this key?")) return;
@@ -924,9 +948,10 @@ async function openPanel(hash) {
     <div class="company">${esc(j.company)}${j.city ? " &middot; " + esc(String(j.city).split(";")[0]) : ""}</div>
     ${j.fit != null ? `<div class="fitline">fit ${j.fit} / quality ${j.quality ?? "&mdash;"}${j.quality_flags && j.quality_flags !== "[]" ? " &middot; " + esc(String(j.quality_flags).replace(/[\[\]"]/g,"")) : ""}</div>` : ""}
     <div class="btnrow">
-      <a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">Open posting &#8599;</a>
+      <a class="btn" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">Open posting &#8599;</a>
       <a class="btn primary" data-draft href="/draft/${encodeURIComponent(hash)}" target="_blank">Draft CV</a>
       <a class="btn" data-draft href="/draft/${encodeURIComponent(hash)}.pdf" target="_blank">Draft PDF</a>
+      <a class="btn" data-draft data-method="POST" href="/draft/${encodeURIComponent(hash)}" target="_blank">Regenerate</a>
     </div>
     <div class="btnrow" id="status-row">
       ${STATUSES.map(s => `<button class="btn ${s === "rejected" || s === "withdrawn" ? "warn" : ""} ${app?.status === s ? "primary" : ""}"
@@ -938,17 +963,21 @@ async function openPanel(hash) {
   q("#status-row").addEventListener("click", async e => {
     const status = e.target.dataset?.status;
     if (!status) return;
-    await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ job_hash: hash, status }) });
+    try {
+      await api("/applications", { method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ job_hash: hash, status }) });
+    } catch { alert("Could not update status."); return; }
     await loadAll(); openPanel(hash);
   });
   q("#save-notes").addEventListener("click", async () => {
     const notes = q("#notes").value;
-    if (app) await api("/applications/" + app.id, { method: "PATCH",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ notes }) });
-    else await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ job_hash: hash, notes }) });
+    try {
+      if (app) await api("/applications/" + app.id, { method: "PATCH",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ notes }) });
+      else await api("/applications", { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ job_hash: hash, notes }) });
+    } catch { alert("Could not save note."); return; }
     await loadAll();
   });
 }

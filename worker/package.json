@@ -5,14 +5,17 @@
   "scripts": {
     "dev": "wrangler dev --test-scheduled",
     "typecheck": "tsc --noEmit",
+    "import:companies": "node ../tools/import-companies.mjs",
     "test": "vitest run",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261129.1",
+    "@types/better-sqlite3": "^9.6.0",
+    "better-sqlite3": "^13.2.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.4",
+    "vitest": "^5.1.2",
     "wrangler": "^4.86.0"
   },
   "dependencies": {

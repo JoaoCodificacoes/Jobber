@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "worker/**"
+      - "tools/**"
+      - "companies.json"
       - ".github/workflows/ci.yml"
 
 jobs:
@@ -21,3 +23,5 @@ jobs:
       - run: npm run typecheck
       # Validates config + bundling without touching the account (no secrets needed).
       - run: npx wrangler deploy --dry-run --outdir dist
+      - name: Validate companies.json
+        run: node ../tools/import-companies.mjs --validate
