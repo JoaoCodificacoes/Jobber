@@ -304,7 +304,7 @@ async function verifyClerkTokenInternal(
   const fake = new Request("https://internal/", {
     headers: { authorization: `Bearer ${jwt}` },
   });
-  const res = await verifyClerkToken(fake, env.CLERK_FAPI_HOST ?? "");
+  const res = await verifyClerkToken(fake, env.CLERK_FAPI_HOST ?? "", env.CLERK_AUTHORIZED_PARTIES);
   void (() => 0);
   return res.ok ? { ok: true, userId: res.userId } : { ok: false };
 }
