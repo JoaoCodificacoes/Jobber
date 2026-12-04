@@ -16,14 +16,14 @@ interface WdPosting {
 
 // Workday CXS POST search. Config carries host and site, e.g.
 // { "host": "nvidia.wd1.myworkdayjobs.com", "site": "NVIDIAExternalJobSite" }.
-export async function fetchWorkday(opts: { config?: Record<string, unknown> }): Promise<RawJob[]> {
+export async function fetchWorkday(opts: { config?: Record<string, unknown>; fetch?: typeof fetch }): Promise<RawJob[]> {
   const host = String(opts.config?.host ?? "");
   const site = String(opts.config?.site ?? "");
   if (!host || !site) throw new Error(`workday: missing host/site config`);
   const jobs: RawJob[] = [];
   let total = Infinity;
   for (let page = 0; page < MAX_PAGES && jobs.length < total; page++) {
-    const res = await fetch(`https://${host}/wday/cxs/${host.split(".")[0]}/${site}/jobs`, {
+    const res = await (opts.fetch ?? fetch)(`https://${host}/wday/cxs/${host.split(".")[0]}/${site}/jobs`, {
       method: "POST",
       headers: { "user-agent": UA, "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ appliedFacets: {}, limit: PAGE_SIZE, offset: page * PAGE_SIZE, searchText: "" }),

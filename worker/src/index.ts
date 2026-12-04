@@ -29,13 +29,17 @@ import {
   tailorSummaryByok,
 } from "./byok.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
+import { FREE_PLAN_SUBREQUEST_LIMIT, createBudget, type Budget } from "./budget.js";
 
-async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob; company: string }[], budget: number): Promise<{ scored: number; errors: string[] }> {
+async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob; company: string }[], budget: Budget): Promise<{ scored: number; errors: string[] }> {
   let scored = 0;
   const scoreErrors: string[] = [];
   for (const { job, raw, company } of newJobs) {
-    if (scored >= Math.min(MAX_SCORES_PER_BATCH, budget)) break;
+    if (scored >= MAX_SCORES_PER_BATCH) break;
     if (job.level === "senior") continue; // profile excludes senior; digest keeps them unfiltered
+    // Each AI run is a subrequest; once the invocation budget is spent the
+    // remaining jobs stay unscored and scoreCatchup picks them up later.
+    if (!budget.take(1)) break;
     const res = await scoreJob(env.AI, DEFAULT_PROFILE, {
       title: job.title,
       location: job.locationText,
@@ -79,6 +83,7 @@ type Fetcher = (opts: {
   config?: Record<string, unknown>;
   proxy?: { scrapingantApiKey?: string; scraperApiKey?: string };
   browser?: unknown;
+  fetch?: typeof fetch;
 }) => Promise<{ externalId: string; title: string; locationText: string; url: string }[]>;
 
 const FETCHERS: Record<string, Fetcher> = {
@@ -120,7 +125,16 @@ async function recordRun(
 const WORKER_URL = "https://jobber-pipeline.joao-david-ferreira14.workers.dev";
 const BROWSER_BOARDS = new Set(["microsoft-web", "apple-web", "meta-web", "jetbrains-web"]);
 
+// Subrequests (fetch + Workers AI runs) are counted against the free-plan cap
+// of 50 per invocation. D1 binding queries are assumed NOT to count toward it
+// (they fall under the separate internal-services limit; a single board already
+// issues 2 D1 queries per listed job, hundreds per run, without hitting 50).
+// The reserve covers anything outside this accounting (e.g. a redirect hop,
+// which the runtime counts as its own subrequest).
+const SUBREQUEST_RESERVE = 2;
+
 async function processCompany(env: Env, companyId: number, inFetchHandler = false): Promise<string> {
+  const budget = createBudget(FREE_PLAN_SUBREQUEST_LIMIT - SUBREQUEST_RESERVE);
   const company = await env.DB.prepare(
     "SELECT id, name, board_type, slug, config_json FROM companies WHERE id = ?"
   )
@@ -133,7 +147,7 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
   // browser board is processed from the queue, self-fetch this worker's
   // /admin/browser-scrape route so the browser session runs in a fetch context.
   if (BROWSER_BOARDS.has(company.board_type) && !inFetchHandler) {
-    const r = await fetch(
+    const r = await budget.fetch(
       `${WORKER_URL}/admin/browser-scrape?companyId=${company.id}&token=${env.DIGEST_TOKEN ?? ""}`,
       { method: "POST" }
     );
@@ -164,6 +178,7 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
         scraperApiKey: env.SCRAPER_API_KEY,
       },
       browser: env.BROWSER,
+      fetch: budget.fetch,
     });
   } catch (err) {
     throw new Error(`${company.name} (${company.board_type}:${company.slug}): ${String(err instanceof Error ? err.message : err).slice(0, 500)}`);
@@ -183,27 +198,25 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
     if (isNew) newJobs.push({ job, raw, company: company.name });
   }
 
-  // Greenhouse: fetch real descriptions for the jobs we will score
-  // (cap 20: subrequest headroom - list pages + descriptions + D1 stay under 50).
-  let descFetched = 0;
+  // Greenhouse: fetch real descriptions for the jobs we will score. Jobs are
+  // scored in newJobs order, one AI run each, so before fetching a description
+  // keep enough budget for that fetch plus the score of this job and of every
+  // earlier one (a description without a score is wasted - it is not stored).
   if (company.board_type === "greenhouse") {
+    let pendingScores = 0;
     for (const nj of newJobs) {
-      if (descFetched >= 20) break;
-      if (nj.job.level === "senior" || nj.raw.description) continue;
-      const desc = await fetchGreenhouseJobDescription(company.slug, nj.job.jobId);
-      if (desc) { nj.raw.description = desc; descFetched++; }
+      if (nj.job.level === "senior") continue;
+      if (pendingScores >= MAX_SCORES_PER_BATCH) break;
+      if (!nj.raw.description) {
+        if (budget.remaining() - pendingScores < 2) break;
+        const desc = await fetchGreenhouseJobDescription(company.slug, nj.job.jobId, budget.fetch);
+        if (desc) nj.raw.description = desc;
+      }
+      pendingScores += 1;
     }
   }
 
-  // AI runs count as subrequests, so the free-tier 50/invocation cap must
-  // cover list pages + description fetches + scores. Estimate list requests
-  // per board type and give the rest to scoring.
-  const LIST_REQUESTS: Record<string, number> = {
-    google: 20, amazon: 5, workday: 10, netflix: 6, microsoft: 4,
-    greenhouse: 5, smartrecruiters: 5, ashby: 1, lever: 1,
-  };
-  const scoreBudget = Math.max(5, 44 - (LIST_REQUESTS[company.board_type] ?? 3) - descFetched);
-  const { scored, errors } = await scoreNewJobs(env, newJobs, scoreBudget);
+  const { scored, errors } = await scoreNewJobs(env, newJobs, budget);
   const errNote = errors.length > 0 ? `; ${errors.length} score errors: ${errors.slice(0, 2).join(" | ").slice(0, 120)}` : "";
 
   return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped, ${scored} scored${errNote}`;
