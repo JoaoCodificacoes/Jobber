@@ -44,6 +44,16 @@ CLERK_FAPI_HOST = "settled-crane-6668.clerk.accounts.dev"
 # "https://jobber.<account>.workers.dev". Empty = azp is not checked.
 CLERK_AUTHORIZED_PARTIES = ""
 CLERK_PUBLISHABLE_KEY = "pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
+# Public origin of this worker (used for Clerk allowed origins)
+WORKER_ORIGIN = "https://jobber-pipeline.joao-david-ferreira14.workers.dev"
+
+# Service binding to this same worker: the queue consumer calls
+# /admin/browser-scrape through it so Browser Rendering runs in a fetch
+# invocation (launches 429 from queue invocations) without putting the
+# DIGEST_TOKEN in a URL.
+[[services]]
+binding = "SELF"
+service = "jobber-pipeline"
 
 # The briefing UI (public/index.html) served at /
 [assets]

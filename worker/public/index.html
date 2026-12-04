@@ -479,9 +479,9 @@ document.addEventListener("click", async e => {
     const blobUrl = URL.createObjectURL(await res.blob());
     if (w) w.location.href = blobUrl; else location.href = blobUrl;
   } catch {
+    // No ?token= fallback: never put the session JWT in a URL.
     if (w) w.close();
-    if (a.dataset.method) { alert("Regenerate failed"); return; }
-    location.href = a.getAttribute("href") + (t ? (a.getAttribute("href").includes("?") ? "&" : "?") + "token=" + encodeURIComponent(t) : "");
+    alert("Could not open the draft. Please sign in again and retry.");
   }
 });
 

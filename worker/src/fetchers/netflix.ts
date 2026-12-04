@@ -30,7 +30,8 @@ export async function fetchNetflix(opts: { proxy?: { scrapingantApiKey?: string 
     });
     if (res.status === 429 && proxyKey) {
       const sa = await (opts.fetch ?? fetch)(
-        `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(url)}&browser=false&x-api-key=${proxyKey}`
+        `https://api.scrapingant.com/v2/general?url=${encodeURIComponent(url)}&browser=false`,
+        { headers: { "x-api-key": proxyKey } }
       );
       if (sa.ok) {
         const body = JSON.parse(await sa.text()) as { count?: number; positions?: PhenomPosition[] };
