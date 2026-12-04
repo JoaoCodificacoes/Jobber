@@ -29,9 +29,13 @@ export interface Env {
   DIGEST_TOKEN?: string;
   CLERK_SECRET_KEY?: string;
   CLERK_FAPI_HOST?: string;      // [var] - public by design
+  CLERK_AUTHORIZED_PARTIES?: string; // [var] comma-separated allowed JWT azp origins
   CLERK_PUBLISHABLE_KEY?: string; // [var] - public by design
   SCRAPINGANT_API_KEY?: string; // residential proxy for Greenhouse boards (datacenter-egress blocked)
   SCRAPER_API_KEY?: string;      // alternative: ScraperAPI
+  RETAIN_RUNS_DAYS?: string;       // [var] optional, default 60
+  RETAIN_DIGESTS_DAYS?: string;    // [var] optional, default 90
+  RETAIN_DRAFTS_PER_JOB?: string;  // [var] optional, default 3
   BYOK_MASTER_KEY?: string;      // AES-GCM master key for stored BYOK provider keys (DESIGN.md §5)
   RL_STRICT?: RateLimit;         // [[ratelimits]] 10/min: /chat, /draft generation, PUT /ai/providers (DESIGN.md §7)
   RL_READ?: RateLimit;           // [[ratelimits]] 120/min: read APIs
