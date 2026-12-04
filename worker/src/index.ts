@@ -16,11 +16,23 @@ import { JOIN_COMPANY } from "./sql.js";
 import { normalizeRaw } from "./normalize.js";
 import { pruneOld } from "./retention.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
+import {
+  DIGEST_FALLBACK_DELAY_SECONDS,
+  MAX_ATTEMPTS,
+  claimDigestEnqueue,
+  commitDigest,
+  createRound,
+  finalOutcome,
+  getRound,
+  nextDigestWindow,
+  recordCompanyOutcome,
+  type CompanyOutcome,
+  type RoundState,
+} from "./rounds.js";
 import { MAX_SCORES_PER_BATCH, MODEL, scoreJob, type ProfileConfig } from "./ai.js";
-import { loadProfileConfig, mergeIntoStoredJson, skipLevels, validateProfileInput } from "./profile.js";
+import { loadProfileConfig, mergeIntoStoredJson, resolveProfile, skipLevels, validateProfileInput, type ResolvedProfile } from "./profile.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
-import { resolveProfile, type ResolvedProfile } from "./profile.js";
 import { parseChatIntent, STATUSES } from "./chat.js";
 import { loadFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
@@ -338,11 +350,14 @@ async function backfillCategories(env: Env, limit = 40): Promise<{ scanned: numb
   return { scanned: (results ?? []).length, updated };
 }
 
-async function buildDigest(env: Env): Promise<string> {
-  const last = await env.DB.prepare(
-    "SELECT started_at FROM runs WHERE kind = 'digest' ORDER BY started_at DESC LIMIT 1"
-  ).first<{ started_at: number }>();
-  const since = last?.started_at ?? 0;
+async function buildDigest(
+  env: Env,
+  round: RoundState | null
+): Promise<{ markdown: string; roles: number; committed: boolean }> {
+  // Fixed window (since, until] that starts where the previous digest ended:
+  // a job is reported in exactly one digest.
+  const nowSec = Math.floor(Date.now() / 1000);
+  const { since, until, first } = await nextDigestWindow(env.DB, nowSec);
 
   const { results } = await env.DB.prepare(
     `SELECT j.tier, c.name AS company, j.title, j.city, j.country, j.level, j.categories, j.url,
@@ -350,20 +365,48 @@ async function buildDigest(env: Env): Promise<string> {
      FROM jobs j
      ${JOIN_COMPANY}
      LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
-     WHERE j.first_seen > ?
+     WHERE j.first_seen > ? AND j.first_seen <= ?
      ORDER BY j.tier, (s.fit IS NULL), IFNULL(s.fit, 0) DESC, c.name`
   )
-    .bind(since)
+    .bind(since, until)
     .all<DigestRow>();
 
-  const markdown = renderMarkdown(results ?? [], last ? "last digest" : "the beginning");
-  await env.DB.prepare(
-    "INSERT INTO digests (created_at, since, markdown) VALUES (?, ?, ?)"
-  )
-    .bind(Math.floor(Date.now() / 1000), since, markdown)
-    .run();
-  await recordRun(env.DB, "digest", { notes: `digest: ${(results ?? []).length} new roles` });
-  return markdown;
+  let markdown = renderMarkdown(results ?? [], first ? "the beginning" : "last digest");
+  if (round) {
+    const pending = round.expected - round.done - round.failed;
+    if (pending > 0) {
+      markdown += `\n\n_Built by the fallback timer: ${pending} of ${round.expected} companies had not finished; their new roles will appear in the next digest._`;
+    } else if (round.failed > 0) {
+      markdown += `\n\n_${round.failed} of ${round.expected} companies failed or were skipped this round; check \`runs\`._`;
+    }
+  }
+  const committed = await commitDigest(env.DB, {
+    roundId: round?.id ?? null,
+    createdAt: nowSec,
+    since,
+    until,
+    markdown,
+  });
+  const roles = (results ?? []).length;
+  if (committed) await recordRun(env.DB, "digest", { notes: `digest: ${roles} new roles` });
+  return { markdown, roles, committed };
+}
+
+async function settleCompany(env: Env, roundId: number, companyId: number, outcome: CompanyOutcome): Promise<void> {
+  // Never throws: a lost count only delays the digest to the fallback timer.
+  try {
+    const r = await recordCompanyOutcome(env.DB, roundId, companyId, outcome, Math.floor(Date.now() / 1000));
+    if (r.enqueueDigest) {
+      await env.SCRAPE_QUEUE.send({ type: "digest", roundId } satisfies ScrapeMessage);
+      await recordRun(env.DB, "queue-batch", {
+        notes: `round ${roundId} complete (${r.done} done, ${r.failed} failed of ${r.expected}); digest enqueued`,
+      });
+    }
+  } catch (err) {
+    await recordRun(env.DB, "queue-batch", {
+      notes: `round ${roundId} accounting error: ${String(err).slice(0, 160)}`,
+    }).catch(() => {});
+  }
 }
 
 async function verifyClerkTokenInternal(
@@ -403,20 +446,30 @@ export default {
       "SELECT id FROM companies WHERE active = 1"
     ).all<{ id: number }>();
 
+    // One round per cron run; the digest is enqueued by whichever consumer
+    // settles the round's last company (see rounds.ts).
+    const roundId = await createRound(env.DB, startedAt, (results ?? []).length);
+    // Safety net first: if some company never settles (crash, lost count),
+    // this delayed message builds the digest anyway; it no-ops if built.
+    await env.SCRAPE_QUEUE.send(
+      { type: "digest", roundId, fallback: true } satisfies ScrapeMessage,
+      { delaySeconds: DIGEST_FALLBACK_DELAY_SECONDS }
+    );
+
     const messages = (results ?? []).map((row) => ({
-      body: { type: "company", companyId: row.id } satisfies ScrapeMessage,
+      body: { type: "company", companyId: row.id, roundId } satisfies ScrapeMessage,
     }));
     if (messages.length > 0) {
       await env.SCRAPE_QUEUE.sendBatch(messages);
+    } else if (await claimDigestEnqueue(env.DB, roundId, startedAt)) {
+      await env.SCRAPE_QUEUE.send({ type: "digest", roundId } satisfies ScrapeMessage);
     }
-    await env.SCRAPE_QUEUE.send({ type: "digest" } satisfies ScrapeMessage);
 
     await recordRun(env.DB, "cron", {
       companies: messages.length,
       messages: messages.length + 1,
-      notes: "enqueued",
+      notes: `enqueued round ${roundId}`,
     });
-    void startedAt;
   },
 
   async queue(batch: MessageBatch<ScrapeMessage>, env: Env): Promise<void> {
@@ -424,18 +477,30 @@ export default {
     let profileP: Promise<ProfileConfig> | undefined;
     const getProfile = () => (profileP ??= loadProfileConfig(env.DB, SCORING_PROFILE_ID));
     for (const message of batch.messages) {
+      const isCompany = message.body.type === "company";
+      const roundId = message.body.roundId;
+      let result: "success" | "skipped" | "error" = "error";
       try {
-        if (message.body.type === "company") {
+        if (isCompany) {
           const note = await processCompany(env, message.body.companyId!, false, getProfile);
           await recordRun(env.DB, "queue-batch", { companies: 1, notes: note });
           message.ack();
+          result = "success";
         } else {
+          const round = roundId != null ? await getRound(env.DB, roundId) : null;
+          if (round?.digest_built_at != null) {
+            // Completion message and fallback both arrive; only one builds.
+            message.ack();
+            continue;
+          }
           const caughtUp = await scoreCatchup(env, await getProfile());
           const backfill = await backfillCategories(env);
-          const markdown = await buildDigest(env);
+          const digest = await buildDigest(env, round);
           await recordRun(env.DB, "queue-batch", {
             messages: 1,
-            notes: `digest built: ${markdown.length} bytes; scored catch-up: ${caughtUp}; backfill: ${backfill.updated}/${backfill.scanned} labeled`,
+            notes: digest.committed
+              ? `digest built${round ? ` for round ${round.id}${message.body.fallback ? " (fallback)" : ""}` : ""}: ${digest.markdown.length} bytes; scored catch-up: ${caughtUp}; backfill: ${backfill.updated}/${backfill.scanned} labeled`
+              : `digest for round ${roundId} already built; skipped`,
           });
           await pruneOld(env).then(
             (c) => recordRun(env.DB, "retention", { notes: `pruned runs=${c.runs} digests=${c.digests} drafts=${c.drafts}` }),
@@ -450,6 +515,7 @@ export default {
         // with a fresh quota.
         if (msg.includes("Rate limit exceeded")) {
           message.ack();
+          result = "skipped";
           await recordRun(env.DB, "queue-batch", {
             notes: `SKIP (browser quota): ${msg.slice(0, 120)}`,
           });
@@ -457,9 +523,13 @@ export default {
           // Retry (max_retries=2) then DLQ; visible via queue depth in future digest.
           message.retry();
           await recordRun(env.DB, "queue-batch", {
-            notes: `ERROR ${String(err).slice(0, 200)}`,
+            notes: `ERROR (attempt ${message.attempts}/${MAX_ATTEMPTS}) ${String(err).slice(0, 200)}`,
           });
         }
+      }
+      if (isCompany && roundId != null) {
+        const outcome = finalOutcome(result, message.attempts);
+        if (outcome) await settleCompany(env, roundId, message.body.companyId!, outcome);
       }
     }
   },

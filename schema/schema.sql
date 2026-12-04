@@ -130,8 +130,30 @@ CREATE TABLE IF NOT EXISTS link_checks (
 CREATE TABLE IF NOT EXISTS digests (
   id         INTEGER PRIMARY KEY,
   created_at INTEGER NOT NULL,
-  since      INTEGER NOT NULL,
-  markdown   TEXT NOT NULL
+  since      INTEGER NOT NULL,             -- window is (since, until_at] on jobs.first_seen
+  markdown   TEXT NOT NULL,
+  until_at   INTEGER,                      -- NULL on digests built before scrape rounds
+  round_id   INTEGER                       -- scrape_rounds.id that produced it
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_digests_round ON digests(round_id) WHERE round_id IS NOT NULL;
+
+-- Scrape rounds (migration 2026120400): one row per cron run. The digest is
+-- enqueued when done + failed reaches expected (or by a delayed fallback).
+CREATE TABLE IF NOT EXISTS scrape_rounds (
+  id                 INTEGER PRIMARY KEY,
+  started_at         INTEGER NOT NULL,
+  expected           INTEGER NOT NULL,     -- company messages enqueued
+  done               INTEGER NOT NULL DEFAULT 0,
+  failed             INTEGER NOT NULL DEFAULT 0, -- final failure after retries, or browser-quota skip
+  digest_enqueued_at INTEGER,
+  digest_built_at    INTEGER
+);
+CREATE TABLE IF NOT EXISTS scrape_round_items (
+  round_id   INTEGER NOT NULL REFERENCES scrape_rounds(id),
+  company_id INTEGER NOT NULL,
+  outcome    TEXT NOT NULL,                -- done | failed
+  at         INTEGER NOT NULL,
+  PRIMARY KEY (round_id, company_id)
 );
 CREATE INDEX IF NOT EXISTS idx_digests_created ON digests(created_at);
 
