@@ -347,6 +347,11 @@
     min-height: 40px;
   }
   .aikeys select { text-transform: none; }
+  .search-profile label { display: block; margin: 12px 0 4px; }
+  .search-profile input[type=text], .search-profile textarea { width: 100%; box-sizing: border-box; }
+  .search-profile textarea { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px;
+    border: 1px solid var(--rule-dark); padding: 9px 8px; background: var(--paper); color: var(--ink); min-height: 70px; }
+  .search-profile .tiers label { display: inline-flex; gap: 6px; align-items: center; margin-right: 16px; }
   .draft-row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center;
     padding: 13px 6px; border-bottom: 1px solid var(--rule); }
   .draft-row .when { color: var(--ink-3); font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; margin-top: 2px; }
@@ -412,13 +417,31 @@ let TOKEN = localStorage.getItem("jobber_token");
 let clerkLoaded = false;
 let appRevealed = false;
 </script>
-<script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
-  onload="window.__clerkScriptOk=true"
-  onerror="(function(){var s=document.createElement('script');s.async=true;s.setAttribute('data-clerk-publishable-key','pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ');s.onload=function(){window.__clerkScriptOk=true;window.__clerkV5=true};s.onerror=function(){window.__clerkFailed=true};s.src='https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.browser.js?r='+Date.now();document.body.appendChild(s);})()"
-  src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>
-<script async defer
-  onerror="window.__clerkUiFailed=true"
-  src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/ui@1/dist/ui.browser.js"></script>
+<script src="/config.js"></script>
+<script>
+// Clerk config comes from the worker (/config.js). Bump majors here only.
+(function () {
+  var CLERK_JS_MAJOR = "6", CLERK_JS_FALLBACK_MAJOR = "5", CLERK_UI_MAJOR = "1";
+  var cfg = window.JOBBER_CONFIG || {};
+  var pk = cfg.clerkPublishableKey, base = "https://" + cfg.clerkFapiHost + "/npm/@clerk/";
+  function add(src, ok, fail) {
+    var s = document.createElement("script");
+    s.async = true;
+    if (pk) s.setAttribute("data-clerk-publishable-key", pk);
+    s.onload = ok; s.onerror = fail; s.src = src;
+    document.body.appendChild(s);
+  }
+  if (!pk || !cfg.clerkFapiHost) { window.__clerkFailed = true; return; }
+  add(base + "clerk-js@" + CLERK_JS_MAJOR + "/dist/clerk.browser.js",
+    function () { window.__clerkScriptOk = true; },
+    function () {
+      add(base + "clerk-js@" + CLERK_JS_FALLBACK_MAJOR + "/dist/clerk.browser.js",
+        function () { window.__clerkScriptOk = true; window.__clerkV5 = true; },
+        function () { window.__clerkFailed = true; });
+    });
+  add(base + "ui@" + CLERK_UI_MAJOR + "/dist/ui.browser.js", null, function () { window.__clerkUiFailed = true; });
+})();
+</script>
 <script>
 // clerk-js v6 ships without UI components: the @clerk/ui bundle provides them
 // (window.__internal_ClerkUICtor) and must be passed to Clerk.load() for
@@ -455,13 +478,15 @@ document.addEventListener("click", async e => {
   const t = await freshToken();
   const w = window.open("", "_blank");
   try {
-    const res = await fetch(a.getAttribute("href"), t ? { headers: { "Authorization": "Bearer " + t } } : undefined);
+    const method = a.dataset.method || "GET";
+    const res = await fetch(a.getAttribute("href"), { method, ...(t ? { headers: { "Authorization": "Bearer " + t } } : {}) });
     if (!res.ok) throw new Error("draft failed");
     const blobUrl = URL.createObjectURL(await res.blob());
     if (w) w.location.href = blobUrl; else location.href = blobUrl;
   } catch {
+    // No ?token= fallback: never put the session JWT in a URL.
     if (w) w.close();
-    location.href = a.getAttribute("href") + (t ? (a.getAttribute("href").includes("?") ? "&" : "?") + "token=" + encodeURIComponent(t) : "");
+    alert("Could not open the draft. Please sign in again and retry.");
   }
 });
 
@@ -473,7 +498,15 @@ const VIEWS = ["chat","jobs","applications","drafts","settings"];
 let state = { applications: [], jobs: [], drafts: [], digest: "", view: "chat", focus: -1, catFilter: null };
 
 function q(sel) { return document.querySelector(sel); }
-function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
+function esc(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+// Only absolute http(s) URLs may become an href; anything else collapses to "#".
+function safeUrl(u) {
+  try { const x = new URL(String(u ?? "")); return x.protocol === "http:" || x.protocol === "https:" ? x.href : "#"; }
+  catch { return "#"; }
+}
 function daysAgo(ts) {
   if (!ts) return "";
   const d = Math.floor((Date.now()/1000 - ts) / 86400);
@@ -491,7 +524,10 @@ function mdToHtml(md) {
           .replace(/^## (.*)$/gm, "<h2>$1</h2>")
           .replace(/^# (.*)$/gm, "<h1>$1</h1>")
           .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-          .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+          .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, (m, t, u) => {
+            const href = safeUrl(u.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">"));
+            return href === "#" ? m : `<a href="${esc(href)}" target="_blank" rel="noopener">${t}</a>`;
+          })
           .replace(/^- /gm, "&bull; ");
   return out;
 }
@@ -577,7 +613,7 @@ function jobCard(j, actions = "") {
   return `<article class="job" data-hash="${esc(j.uid)}">
     ${ringSvg(j.fit)}
     <div class="main">
-      <div class="title"><a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a></div>
+      <div class="title"><a href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${esc(j.title)}</a></div>
       <div class="meta">${esc(j.company)}${j.city ? " &middot; " + esc(String(j.city).split(";")[0]) : ""}${j.level === "senior" ? " &middot; senior" : ""}</div>
     </div>
     <div class="side"><div class="tagrow">${tagsFor(j)}</div>${actions}</div>
@@ -736,9 +772,11 @@ async function sendChat() {
   el.querySelectorAll("[data-track]").forEach(btn => btn.addEventListener("click", async () => {
     btn.disabled = true;
     btn.textContent = "tracking\u2026";
-    await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ job_uid: btn.dataset.track, status: btn.dataset.status }) });
+    try {
+      await api("/applications", { method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ job_uid: btn.dataset.track, status: btn.dataset.status }) });
+    } catch { btn.disabled = false; btn.textContent = "failed \u2014 retry"; return; }
     btn.outerHTML = `<div class="confirm-note">tracked as ${STATUS_LABEL[btn.dataset.status] ?? btn.dataset.status} &#10003;</div>`;
     loadAll().catch(() => {});
   }));
@@ -804,7 +842,7 @@ function renderApplications(main) {
         <article class="job" data-hash="${esc(a.job_uid)}">
           <div class="ring"><span class="ring-num" style="color:var(--ink-3)">${a.fit ?? "&mdash;"}</span></div>
           <div class="main">
-            <div class="title"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></div>
+            <div class="title"><a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener">${esc(a.title)}</a></div>
             <div class="meta">${esc(a.company)}${a.notes ? " &mdash; " + esc(a.notes) : ""}</div>
           </div>
           <div class="side"><span class="tag status-${esc(a.status)}">${STATUS_LABEL[a.status] ?? esc(a.status)}</span></div>
@@ -830,6 +868,7 @@ function renderDrafts(main) {
           <div class="btnrow" style="margin-top:0">
             <a class="btn primary" data-draft href="/draft/${encodeURIComponent(d.job_uid)}" target="_blank">Open draft &#8599;</a>
             <a class="btn" data-draft href="/draft/${encodeURIComponent(d.job_uid)}.pdf" target="_blank">PDF &#8599;</a>
+            <a class="btn" data-draft data-method="POST" href="/draft/${encodeURIComponent(d.job_uid)}" target="_blank">Regenerate</a>
           </div>
         </div>`).join("")}</div>`}`;
 }
@@ -837,7 +876,11 @@ function renderDrafts(main) {
 // ---------- settings view (BYOK, DESIGN.md §5) ----------
 async function renderSettings(main) {
   let data = null;
-  try { data = await api("/ai/providers").then(r => r.json()); } catch {}
+  let prof = null;
+  [data, prof] = await Promise.all([
+    api("/ai/providers").then(r => r.json()).catch(() => null),
+    api("/profile").then(r => r.json()).catch(() => null),
+  ]);
   const providers = data?.providers ?? [];
   main.innerHTML = `
     <div class="section-title"><h2>Settings &mdash; AI keys &amp; session</h2><div class="rule"></div></div>
@@ -851,21 +894,26 @@ async function renderSettings(main) {
         <div class="draft-row" style="cursor:default">
           <div>
             <b style="font-weight:400">${esc(p.label)}</b>
-            <div class="when">${p.configured ? "key saved &#10003; drafts use this provider first" : "no key"}</div>
+            <div class="when">${p.configured ? "key saved &#10003; " + (p.isDefault ? "<b>default</b> for drafts" : "") + " &middot; model " + esc(p.model || p.defaultModel) : "no key"}</div>
           </div>
+          ${p.configured && !p.isDefault ? `<button class="btn" data-default="${esc(p.provider)}">Make default</button>` : ""}
           <button class="btn" data-remove="${esc(p.provider)}" ${p.configured ? "" : "disabled"}>Remove</button>
         </div>`).join("") : `<div class="empty">Could not load providers &mdash; check the token.</div>`}
       <div class="btnrow" style="margin-top:22px">
         <select id="ai-provider" aria-label="provider">
           ${providers.map(p => `<option value="${esc(p.provider)}">${esc(p.label)}</option>`).join("")}
         </select>
+        <input id="ai-model" type="text" placeholder="model (optional)" autocomplete="off" style="min-width:150px">
         <input id="ai-key" type="password" placeholder="paste API key" autocomplete="off" style="flex:1;min-width:200px">
         <button class="btn primary" id="ai-save">Save key</button>
       </div>
       <div class="micro" id="ai-status" style="margin-top:10px"></div>
+      <div class="section-title"><h2>Search profile</h2><div class="rule"></div></div>
+      ${renderSearchProfileForm(prof)}
       <div class="section-title"><h2>Session</h2><div class="rule"></div></div>
       <div class="btnrow"><button class="btn warn" id="settings-signout">Sign out</button></div>
     </div>`;
+  bindSearchProfileForm();
   const status = q("#ai-status");
   q("#ai-save").addEventListener("click", async () => {
     const provider = q("#ai-provider").value, apiKey = q("#ai-key").value.trim();
@@ -873,13 +921,19 @@ async function renderSettings(main) {
     status.textContent = "saving\u2026";
     try {
       await api("/ai/providers", { method: "PUT",
-        headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, apiKey }) });
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, apiKey, model: q("#ai-model").value.trim() || null,
+          makeDefault: !providers.some(p => p.isDefault) }) });
       q("#ai-key").value = "";
       status.textContent = "saved \u2713";
       renderSettings(main);
     } catch { status.textContent = "save failed \u2014 check the key and that BYOK_MASTER_KEY is set"; }
   });
   q("#ai-key").addEventListener("keydown", e => { if (e.key === "Enter") q("#ai-save").click(); });
+  main.querySelectorAll("[data-default]").forEach(el =>
+    el.addEventListener("click", async () => {
+      await api("/ai/providers/" + el.dataset.default + "/default", { method: "POST" });
+      renderSettings(main);
+    }));
   main.querySelectorAll("[data-remove]").forEach(el =>
     el.addEventListener("click", async () => {
       if (!confirm("remove this key?")) return;
@@ -887,6 +941,55 @@ async function renderSettings(main) {
       renderSettings(main);
     }));
   q("#settings-signout").addEventListener("click", signOut);
+}
+
+// ---------- search profile (profiles.config_json; drives AI scoring) ----------
+const PROFILE_LISTS = [
+  ["roles", "Roles / domains"],
+  ["levels", "Target levels"],
+  ["exclude_levels", "Excluded levels (not scored)"],
+  ["dealbreakers", "Dealbreakers"],
+];
+function renderSearchProfileForm(prof) {
+  if (!prof?.config) return `<div class="empty">Could not load the search profile &mdash; check the token.</div>`;
+  const c = prof.config;
+  return `<div class="search-profile">
+    <p class="micro">Used by AI scoring for new jobs and the nightly catch-up. Comma-separated lists.
+      ${prof.stored ? "" : "<br>Showing built-in defaults (no saved profile yet)."}</p>
+    <label class="micro" for="sp-query">Search query</label>
+    <textarea id="sp-query" maxlength="500">${esc(c.query)}</textarea>
+    ${PROFILE_LISTS.map(([k, label]) => `
+      <label class="micro" for="sp-${k}">${label}</label>
+      <input type="text" id="sp-${k}" value="${esc((c[k] ?? []).join(", "))}">`).join("")}
+    <label class="micro">Tiers to score</label>
+    <div class="tiers">${["A","B","C"].map(t => `
+      <label class="micro"><input type="checkbox" data-sp-tier="${t}" ${(c.tiers ?? []).includes(t) ? "checked" : ""}> ${t}</label>`).join("")}</div>
+    <div class="btnrow" style="margin-top:16px"><button class="btn primary" id="sp-save">Save profile</button></div>
+    <div class="micro" id="sp-status" style="margin-top:10px"></div>
+  </div>`;
+}
+function bindSearchProfileForm() {
+  const btn = q("#sp-save");
+  if (!btn) return;
+  const status = q("#sp-status");
+  const split = v => v.split(",").map(s => s.trim()).filter(Boolean);
+  btn.addEventListener("click", async () => {
+    const body = { query: q("#sp-query").value.trim() };
+    for (const [k] of PROFILE_LISTS) body[k] = split(q("#sp-" + k).value);
+    body.tiers = [...document.querySelectorAll("[data-sp-tier]")].filter(el => el.checked).map(el => el.dataset.spTier);
+    if (!body.query) { status.textContent = "query is required"; return; }
+    if (!body.tiers.length) { status.textContent = "pick at least one tier"; return; }
+    status.textContent = "saving\u2026";
+    try {
+      await api("/profile", { method: "PUT",
+        headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      status.textContent = "saved \u2713 (applies to jobs scored from now on)";
+    } catch (r) {
+      let msg = "save failed";
+      try { const j = await r.json(); msg += ": " + (j.details ? j.details.join("; ") : j.error); } catch {}
+      status.textContent = msg;
+    }
+  });
 }
 
 // ---------- detail panel ----------
@@ -906,9 +1009,10 @@ async function openPanel(hash) {
     <div class="company">${esc(j.company)}${j.city ? " &middot; " + esc(String(j.city).split(";")[0]) : ""}</div>
     ${j.fit != null ? `<div class="fitline">fit ${j.fit} / quality ${j.quality ?? "&mdash;"}${j.quality_flags && j.quality_flags !== "[]" ? " &middot; " + esc(String(j.quality_flags).replace(/[\[\]"]/g,"")) : ""}</div>` : ""}
     <div class="btnrow">
-      <a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">Open posting &#8599;</a>
+      <a class="btn" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">Open posting &#8599;</a>
       <a class="btn primary" data-draft href="/draft/${encodeURIComponent(hash)}" target="_blank">Draft CV</a>
       <a class="btn" data-draft href="/draft/${encodeURIComponent(hash)}.pdf" target="_blank">Draft PDF</a>
+      <a class="btn" data-draft data-method="POST" href="/draft/${encodeURIComponent(hash)}" target="_blank">Regenerate</a>
     </div>
     <div class="btnrow" id="status-row">
       ${STATUSES.map(s => `<button class="btn ${s === "rejected" || s === "withdrawn" ? "warn" : ""} ${app?.status === s ? "primary" : ""}"
@@ -920,17 +1024,21 @@ async function openPanel(hash) {
   q("#status-row").addEventListener("click", async e => {
     const status = e.target.dataset?.status;
     if (!status) return;
-    await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ job_uid: hash, status }) });
+    try {
+      await api("/applications", { method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ job_uid: hash, status }) });
+    } catch { alert("Could not update status."); return; }
     await loadAll(); openPanel(hash);
   });
   q("#save-notes").addEventListener("click", async () => {
     const notes = q("#notes").value;
-    if (app) await api("/applications/" + app.id, { method: "PATCH",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ notes }) });
-    else await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ job_uid: hash, notes }) });
+    try {
+      if (app) await api("/applications/" + app.id, { method: "PATCH",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ notes }) });
+      else await api("/applications", { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ job_uid: hash, notes }) });
+    } catch { alert("Could not save note."); return; }
     await loadAll();
   });
 }

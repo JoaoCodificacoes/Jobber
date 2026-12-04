@@ -30,6 +30,22 @@ are only ever proposed; the UI records the action after you confirm. Other views
 Jobs (scored cards), Applications (status board), Drafts (generated CVs via
 `GET /drafts`), Settings (BYOK keys, sign out).
 
+## Clerk instance (dev -> production)
+
+The UI gets its Clerk config from the worker at `GET /config.js`, built from the
+`[vars]` in `wrangler.toml`; nothing is hardcoded in `public/index.html`.
+Clerk-js/@clerk/ui major versions are pinned at the top of the loader script in
+`index.html`.
+
+To move off the development instance:
+1. In the Clerk dashboard create a Production instance and add your custom
+   domain (Clerk shows the DNS records, incl. the `clerk.<domain>` CNAME, to add).
+2. Copy the production publishable key (`pk_live_...`). Set
+   `CLERK_PUBLISHABLE_KEY` in `wrangler.toml` to it, and `CLERK_FAPI_HOST` to
+   `clerk.<your-domain>` (if omitted, it is derived from the key).
+3. `wrangler secret put CLERK_SECRET_KEY` with the production `sk_live_...` key.
+4. In Clerk (Domains / Paths) add this worker's origin as an allowed origin, then deploy.
+
 ## Boards
 
 Step 2 fetchers: ashby, greenhouse, lever, smartrecruiters. Coming: workable,
