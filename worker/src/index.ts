@@ -9,7 +9,7 @@ import { fetchNetflix } from "./fetchers/netflix.js";
 import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { fetchWorkday } from "./fetchers/workday.js";
 import { classifyCategories } from "./categories.js";
-import { persistJob } from "./jobs.js";
+import { persistJobs } from "./jobs.js";
 import { normalizeRaw } from "./normalize.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, MODEL, scoreJob } from "./ai.js";
@@ -169,9 +169,8 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
     throw new Error(`${company.name} (${company.board_type}:${company.slug}): ${String(err instanceof Error ? err.message : err).slice(0, 500)}`);
   }
   const nowSec = Math.floor(Date.now() / 1000);
-  const counts = { seen: 0, newCount: 0, updated: 0 };
   let droppedNonEu = 0;
-  const newJobs: { job: NormalizedJob; raw: RawJob; company: string }[] = [];
+  const normalized: { job: NormalizedJob; raw: RawJob }[] = [];
 
   for (const raw of rawJobs) {
     const job = await normalizeRaw(company.board_type, company.slug, company.name, raw);
@@ -179,9 +178,13 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
       droppedNonEu += 1;
       continue;
     }
-    const isNew = await persistJob(env.DB, job, nowSec, counts);
-    if (isNew) newJobs.push({ job, raw, company: company.name });
+    normalized.push({ job, raw });
   }
+  const counts = await persistJobs(env.DB, normalized.map((n) => n.job), nowSec);
+  const newSet = new Set(counts.newJobs);
+  const newJobs: { job: NormalizedJob; raw: RawJob; company: string }[] = normalized
+    .filter((n) => newSet.has(n.job))
+    .map((n) => ({ job: n.job, raw: n.raw, company: company.name }));
 
   // Greenhouse: fetch real descriptions for the jobs we will score
   // (cap 20: subrequest headroom - list pages + descriptions + D1 stay under 50).
