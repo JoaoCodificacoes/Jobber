@@ -867,14 +867,16 @@ async function renderSettings(main) {
         <div class="draft-row" style="cursor:default">
           <div>
             <b style="font-weight:400">${esc(p.label)}</b>
-            <div class="when">${p.configured ? "key saved &#10003; drafts use this provider first" : "no key"}</div>
+            <div class="when">${p.configured ? "key saved &#10003; " + (p.isDefault ? "<b>default</b> for drafts" : "") + " &middot; model " + esc(p.model || p.defaultModel) : "no key"}</div>
           </div>
+          ${p.configured && !p.isDefault ? `<button class="btn" data-default="${esc(p.provider)}">Make default</button>` : ""}
           <button class="btn" data-remove="${esc(p.provider)}" ${p.configured ? "" : "disabled"}>Remove</button>
         </div>`).join("") : `<div class="empty">Could not load providers &mdash; check the token.</div>`}
       <div class="btnrow" style="margin-top:22px">
         <select id="ai-provider" aria-label="provider">
           ${providers.map(p => `<option value="${esc(p.provider)}">${esc(p.label)}</option>`).join("")}
         </select>
+        <input id="ai-model" type="text" placeholder="model (optional)" autocomplete="off" style="min-width:150px">
         <input id="ai-key" type="password" placeholder="paste API key" autocomplete="off" style="flex:1;min-width:200px">
         <button class="btn primary" id="ai-save">Save key</button>
       </div>
@@ -889,13 +891,19 @@ async function renderSettings(main) {
     status.textContent = "saving\u2026";
     try {
       await api("/ai/providers", { method: "PUT",
-        headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, apiKey }) });
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ provider, apiKey, model: q("#ai-model").value.trim() || null,
+          makeDefault: !providers.some(p => p.isDefault) }) });
       q("#ai-key").value = "";
       status.textContent = "saved \u2713";
       renderSettings(main);
     } catch { status.textContent = "save failed \u2014 check the key and that BYOK_MASTER_KEY is set"; }
   });
   q("#ai-key").addEventListener("keydown", e => { if (e.key === "Enter") q("#ai-save").click(); });
+  main.querySelectorAll("[data-default]").forEach(el =>
+    el.addEventListener("click", async () => {
+      await api("/ai/providers/" + el.dataset.default + "/default", { method: "POST" });
+      renderSettings(main);
+    }));
   main.querySelectorAll("[data-remove]").forEach(el =>
     el.addEventListener("click", async () => {
       if (!confirm("remove this key?")) return;
