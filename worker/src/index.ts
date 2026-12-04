@@ -430,7 +430,7 @@ export default {
         try {
           const page = await browser.newPage();
           await page.setContent(html, { waitUntil: "domcontentloaded" });
-          const pdf = await page.pdf({ format: "A4", printBackground: true });
+          const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
           return new Response(new Uint8Array(pdf), {
             headers: { "content-type": "application/pdf", "content-disposition": "inline" },
           });
