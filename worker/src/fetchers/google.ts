@@ -35,13 +35,13 @@ function parseCards(html: string): RawJob[] {
   return jobs;
 }
 
-export async function fetchGoogle(_opts: Record<string, unknown>): Promise<RawJob[]> {
+export async function fetchGoogle(opts: { fetch?: typeof fetch }): Promise<RawJob[]> {
   const jobs: RawJob[] = [];
   const seen = new Set<string>();
   for (const city of CITIES) {
     for (let p = 1; p <= PAGES_PER_CITY; p++) {
       const url = `https://www.google.com/about/careers/applications/jobs/results/?location=${encodeURIComponent(city)}&distance=50&hl=en&gl=us${p > 1 ? `&page=${p}` : ""}`;
-      const res = await fetch(url, { headers: { "user-agent": UA } });
+      const res = await (opts.fetch ?? fetch)(url, { headers: { "user-agent": UA } });
       if (!res.ok) throw new Error(`google ${city} p${p}: HTTP ${res.status}`);
       const pageJobs = parseCards(await res.text());
       for (const j of pageJobs) {

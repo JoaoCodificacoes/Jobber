@@ -1,4 +1,5 @@
 import type { RawJob } from "../types.js";
+import { htmlToText } from "../text.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
@@ -6,6 +7,7 @@ export interface FetchOptions {
   slug: string;
   config?: { fetchOffices?: boolean };
   proxy?: { scrapingantApiKey?: string; scraperApiKey?: string };
+  fetch?: typeof fetch;
 }
 
 interface EmbeddedJob {
@@ -59,14 +61,15 @@ function extractEmbeddedArray(html: string, marker: string): { total: number; to
 async function fetchBoardPage(
   slug: string,
   page: number,
-  mode: "board" | "embed"
+  mode: "board" | "embed",
+  fetchImpl: typeof fetch = fetch
 ): Promise<string> {
   const base =
     mode === "board"
       ? `https://job-boards.greenhouse.io/${slug}`
       : `https://job-boards.greenhouse.io/embed/job_board?for=${slug}`;
   const url = page === 1 ? base : `${base}${base.includes("?") ? "&" : "?"}page=${page}`;
-  const res = await fetch(url, { headers: { "user-agent": UA, accept: "text/html" } });
+  const res = await fetchImpl(url, { headers: { "user-agent": UA, accept: "text/html" } });
   if (!res.ok) throw new Error(`greenhouse ${slug} ${mode} page ${page}: HTTP ${res.status}`);
   return await res.text();
 }
@@ -75,10 +78,10 @@ export async function fetchGreenhouse(opts: FetchOptions): Promise<RawJob[]> {
   // Two board templates exist: the SSR page embeds job data; the older SPA
   // template does not, but /embed/job_board?for=slug always does (verified:
   // adyen/deliveroo on the page, cloudflare 538 / datadog 392 via embed).
-  let first = await fetchBoardPage(opts.slug, 1, "board");
+  let first = await fetchBoardPage(opts.slug, 1, "board", opts.fetch);
   let embedded = extractEmbeddedArray(first, '"data":');
   if (!embedded) {
-    first = await fetchBoardPage(opts.slug, 1, "embed");
+    first = await fetchBoardPage(opts.slug, 1, "embed", opts.fetch);
     embedded = extractEmbeddedArray(first, '"data":');
   }
   if (!embedded) throw new Error(`greenhouse ${opts.slug}: no embedded job data in board or embed page`);
@@ -86,7 +89,7 @@ export async function fetchGreenhouse(opts: FetchOptions): Promise<RawJob[]> {
   const pages: string[] = [first];
   const maxPages = Math.min(embedded.totalPages, 20);
   for (let p = 2; p <= maxPages; p++) {
-    pages.push(await fetchBoardPage(opts.slug, p, mode));
+    pages.push(await fetchBoardPage(opts.slug, p, mode, opts.fetch));
   }
 
   const out: RawJob[] = [];
@@ -115,12 +118,13 @@ export async function fetchGreenhouse(opts: FetchOptions): Promise<RawJob[]> {
 // Per-job description: the SSR job page embeds the full posting as JSON
 // ("content":"<p>…</p>"), unblocked like the board pages. Fetched only for
 // new jobs that pass filters (DESIGN.md: descriptions cost a request each;
-// Greenhouse boards get a 20/job cap to stay inside the 50-subrequest limit).
+// the caller passes a budget-counting fetch to stay inside the 50-subrequest limit).
 export async function fetchGreenhouseJobDescription(
   slug: string,
-  jobId: string
+  jobId: string,
+  fetchImpl: typeof fetch = fetch
 ): Promise<string | undefined> {
-  const res = await fetch(`https://job-boards.greenhouse.io/${slug}/jobs/${jobId}`, {
+  const res = await fetchImpl(`https://job-boards.greenhouse.io/${slug}/jobs/${jobId}`, {
     headers: { "user-agent": UA, accept: "text/html" },
   });
   if (!res.ok) return undefined;
@@ -140,14 +144,7 @@ export async function fetchGreenhouseJobDescription(
   }
   try {
     const htmlContent = JSON.parse('"' + html.slice(start, i) + '"') as string;
-    const text = htmlContent
-      .replace(/<[^>]+>/g, " ")
-      .replace(/&nbsp;/g, " ")
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/\s+/g, " ")
-      .trim();
+    const text = htmlToText(htmlContent);
     return text.slice(0, 5000) || undefined;
   } catch {
     return undefined;
