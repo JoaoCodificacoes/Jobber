@@ -1,4 +1,5 @@
 import type { RawJob } from "../types.js";
+import { htmlToText } from "../text.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
@@ -140,14 +141,7 @@ export async function fetchGreenhouseJobDescription(
   }
   try {
     const htmlContent = JSON.parse('"' + html.slice(start, i) + '"') as string;
-    const text = htmlContent
-      .replace(/<[^>]+>/g, " ")
-      .replace(/&nbsp;/g, " ")
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/\s+/g, " ")
-      .trim();
+    const text = htmlToText(htmlContent);
     return text.slice(0, 5000) || undefined;
   } catch {
     return undefined;
