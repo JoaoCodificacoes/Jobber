@@ -33,6 +33,8 @@ export interface Env {
   SCRAPINGANT_API_KEY?: string; // residential proxy for Greenhouse boards (datacenter-egress blocked)
   SCRAPER_API_KEY?: string;      // alternative: ScraperAPI
   BYOK_MASTER_KEY?: string;      // AES-GCM master key for stored BYOK provider keys (DESIGN.md §5)
+  RL_STRICT?: RateLimit;         // [[ratelimits]] 10/min: /chat, /draft generation, PUT /ai/providers (DESIGN.md §7)
+  RL_READ?: RateLimit;           // [[ratelimits]] 120/min: read APIs
 }
 
 export interface ScrapeMessage {

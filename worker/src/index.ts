@@ -20,7 +20,7 @@ import { loadFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import {
   PROVIDERS,
-  decryptApiKey,
+  decryptStoredKey,
   deleteProvider,
   encryptApiKey,
   isProviderId,
@@ -28,6 +28,7 @@ import {
   saveProvider,
   tailorSummaryByok,
 } from "./byok.js";
+import { enforceRateLimit } from "./ratelimit.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
 
 async function scoreNewJobs(env: Env, newJobs: { job: NormalizedJob; raw: RawJob; company: string }[], budget: number): Promise<{ scored: number; errors: string[] }> {
@@ -380,6 +381,8 @@ export default {
       if (!auth.ok) {
         return new Response("not found", { status: 404 });
       }
+      const limited = await enforceRateLimit(env.RL_STRICT, request, auth);
+      if (limited) return limited;
       const raw = decodeURIComponent(url.pathname.slice("/draft/".length));
       const wantPdf = raw.endsWith(".pdf");
       const jobHash = wantPdf ? raw.slice(0, -4) : raw;
@@ -405,7 +408,7 @@ export default {
         : undefined;
       if (byokRow) {
         try {
-          const apiKey = await decryptApiKey(env.BYOK_MASTER_KEY!, byokRow.key_b64);
+          const apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY!, 1, byokRow);
           ({ summary, unsupported } = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx));
           providerUsed = PROVIDERS[byokRow.provider].label;
         } catch (err) {
@@ -444,6 +447,8 @@ export default {
     if (url.pathname === "/ai/providers" || url.pathname.startsWith("/ai/providers/")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) return new Response("not found", { status: 404 });
+      const limited = await enforceRateLimit(request.method === "GET" ? env.RL_READ : env.RL_STRICT, request, auth);
+      if (limited) return limited;
       const json = (body: unknown, status = 200) =>
         new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -472,7 +477,7 @@ export default {
         if (!isProviderId(body.provider)) return json({ error: "unknown provider" }, 400);
         if (!body.apiKey || body.apiKey.trim().length < 8) return json({ error: "apiKey required" }, 400);
         if (!env.BYOK_MASTER_KEY) return json({ error: "BYOK_MASTER_KEY secret not set on worker" }, 503);
-        const keyB64 = await encryptApiKey(env.BYOK_MASTER_KEY, body.apiKey.trim());
+        const keyB64 = await encryptApiKey(env.BYOK_MASTER_KEY, body.apiKey.trim(), 1, body.provider);
         await saveProvider(env.DB, 1, body.provider, keyB64);
         await recordRun(env.DB, "ai-settings", { notes: `stored ${body.provider} key (encrypted)` });
         return json({ ok: true });
@@ -590,6 +595,8 @@ export default {
     if (url.pathname === "/applications" || url.pathname.startsWith("/applications/")) {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) return new Response("not found", { status: 404 });
+      const limited = await enforceRateLimit(env.RL_READ, request, auth);
+      if (limited) return limited;
       const json = (body: unknown) =>
         new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
       const now = Math.floor(Date.now() / 1000);
@@ -665,6 +672,8 @@ export default {
     if (url.pathname === "/jobs") {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) return new Response("not found", { status: 404 });
+      const limited = await enforceRateLimit(env.RL_READ, request, auth);
+      if (limited) return limited;
       const tier = url.searchParams.get("tier");
       const level = url.searchParams.get("level");
       const { results } = await env.DB.prepare(
@@ -690,6 +699,8 @@ export default {
     if (url.pathname === "/chat" && request.method === "POST") {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) return new Response("not found", { status: 404 });
+      const limited = await enforceRateLimit(env.RL_STRICT, request, auth);
+      if (limited) return limited;
       const json = (body: unknown, status = 200) =>
         new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
       const body = (await request.json().catch(() => ({}))) as { message?: string };
@@ -756,6 +767,8 @@ export default {
     if (url.pathname === "/drafts") {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) return new Response("not found", { status: 404 });
+      const limited = await enforceRateLimit(env.RL_READ, request, auth);
+      if (limited) return limited;
       const { results } = await env.DB.prepare(
         `SELECT d.id, d.job_hash, d.created_at, d.status AS draft_status,
                 j.title, c.name AS company
@@ -775,6 +788,8 @@ export default {
       if (!auth.ok) {
         return new Response("not found", { status: 404 });
       }
+      const limited = await enforceRateLimit(env.RL_READ, request, auth);
+      if (limited) return limited;
       const latest = await env.DB.prepare(
         "SELECT markdown FROM digests ORDER BY created_at DESC LIMIT 1"
       ).first<{ markdown: string }>();
