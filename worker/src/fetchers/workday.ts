@@ -54,7 +54,7 @@ export function mapPosting(p: WdPosting, host: string, site: string, locationOve
 
 // Workday CXS POST search. Config carries host and site, e.g.
 // { "host": "nvidia.wd5.myworkdayjobs.com", "site": "NVIDIAExternalCareerSite" }.
-export async function fetchWorkday(opts: { config?: Record<string, unknown> }): Promise<RawJob[]> {
+export async function fetchWorkday(opts: { config?: Record<string, unknown>; fetch?: typeof fetch }): Promise<RawJob[]> {
   const host = String(opts.config?.host ?? "");
   const site = String(opts.config?.site ?? "");
   if (!host || !site) throw new Error(`workday: missing host/site config`);
@@ -63,7 +63,7 @@ export async function fetchWorkday(opts: { config?: Record<string, unknown> }): 
   const jobs: RawJob[] = [];
   let total = Infinity;
   for (let page = 0; page < MAX_PAGES && jobs.length < total; page++) {
-    const res = await fetch(`https://${host}/wday/cxs/${tenant}/${site}/jobs`, {
+    const res = await (opts.fetch ?? fetch)(`https://${host}/wday/cxs/${tenant}/${site}/jobs`, {
       method: "POST",
       headers: { "user-agent": UA, "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ appliedFacets: {}, limit: PAGE_SIZE, offset: page * PAGE_SIZE, searchText: "" }),

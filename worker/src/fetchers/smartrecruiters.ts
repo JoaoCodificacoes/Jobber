@@ -5,6 +5,7 @@ const UA = "jobber/0.2 (+https://github.com/JoaoCodificacoes/Jobber)";
 export interface FetchOptions {
   slug: string;
   config?: Record<string, unknown>;
+  fetch?: typeof fetch;
 }
 
 interface SRPosting {
@@ -20,7 +21,7 @@ export async function fetchSmartrecruiters(opts: FetchOptions): Promise<RawJob[]
   const limit = 100;
   const seenIds = new Set<string>();
   for (let offset = 0; offset < 50 * limit; offset += limit) {
-    const res = await fetch(
+    const res = await (opts.fetch ?? fetch)(
       `https://api.smartrecruiters.com/v1/companies/${opts.slug}/postings?limit=${limit}&offset=${offset}`,
       { headers: { "user-agent": UA, accept: "application/json" } }
     );

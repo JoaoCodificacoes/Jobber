@@ -6,6 +6,7 @@ const UA = "jobber/0.2 (+https://github.com/JoaoCodificacoes/Jobber)";
 export interface FetchOptions {
   slug: string;
   config?: Record<string, unknown>;
+  fetch?: typeof fetch;
 }
 
 export interface LeverPosting {
@@ -48,7 +49,7 @@ export function leverPostingToRawJob(p: LeverPosting): RawJob {
 // Lever's postings API ignores `offset` (verified: same page for any offset),
 // but returns the full list in a single request when `limit` is omitted.
 export async function fetchLever(opts: FetchOptions): Promise<RawJob[]> {
-  const res = await fetch(`https://api.lever.co/v0/postings/${opts.slug}?mode=json`, {
+  const res = await (opts.fetch ?? fetch)(`https://api.lever.co/v0/postings/${opts.slug}?mode=json`, {
     headers: { "user-agent": UA, accept: "application/json" },
   });
   if (!res.ok) throw new Error(`lever ${opts.slug}: HTTP ${res.status}`);
