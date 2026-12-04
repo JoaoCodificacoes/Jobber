@@ -40,9 +40,26 @@ binding = "BROWSER"
 # Clerk (publishable values only - public by design; sk stays a secret)
 [vars]
 CLERK_FAPI_HOST = "settled-crane-6668.clerk.accounts.dev"
+# Comma-separated origins allowed as the JWT `azp` claim, e.g.
+# "https://jobber.<account>.workers.dev". Empty = azp is not checked.
+CLERK_AUTHORIZED_PARTIES = ""
 CLERK_PUBLISHABLE_KEY = "pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
 
 # The briefing UI (public/index.html) served at /
 [assets]
 directory = "public"
 binding = "ASSETS"
+
+# Rate limiting (DESIGN.md §7), keyed per principal (Clerk sub / "token" /
+# client IP). namespace_id is any account-unique integer string; limits are
+# per Cloudflare location and eventually consistent (abuse protection, not
+# exact accounting). Absent bindings => limiter is a no-op (local dev/tests).
+[[ratelimits]]
+name = "RL_STRICT" # /chat, /draft generation, PUT/DELETE /ai/providers
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "RL_READ" # /jobs, /drafts, /applications, /digest, GET /ai/providers
+namespace_id = "1002"
+simple = { limit = 120, period = 60 }
