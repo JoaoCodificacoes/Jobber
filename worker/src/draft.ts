@@ -51,8 +51,20 @@ export async function tailorSummary(
   return { summary, unsupported: summary.includes("[UNSUPPORTED]") };
 }
 
-function esc(s: string): string {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export function esc(s: string): string {
+  return String(s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/** Only absolute http(s) URLs may become an href; anything else is "#". */
+export function safeUrl(u: string): string {
+  try {
+    const x = new URL(String(u));
+    return x.protocol === "http:" || x.protocol === "https:" ? x.href : "#";
+  } catch {
+    return "#";
+  }
 }
 
 // ---- Generic CV rendering -------------------------------------------------
@@ -138,7 +150,7 @@ export function renderCvHtml(
     .map((c) => {
       const v = String(c);
       if (v.includes("@")) return `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
-      if (v.startsWith("http")) return `<a href="${esc(v)}">${esc(v.replace(/^https?:\/\/(www\.)?/, ""))}</a>`;
+      if (/^https?:\/\//i.test(v) && safeUrl(v) !== "#") return `<a href="${esc(safeUrl(v))}">${esc(v.replace(/^https?:\/\/(www\.)?/, ""))}</a>`;
       return esc(v);
     })
     .join(` <span class="sep">|</span> `);
