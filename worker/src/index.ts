@@ -8,6 +8,7 @@ import { fetchMicrosoft } from "./fetchers/microsoft.js";
 import { fetchNetflix } from "./fetchers/netflix.js";
 import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { fetchWorkday } from "./fetchers/workday.js";
+import { FETCHABLE_BOARD_TYPES } from "./boards.js";
 import { classifyCategories } from "./categories.js";
 import { persistJob } from "./jobs.js";
 import { normalizeRaw } from "./normalize.js";
@@ -96,6 +97,8 @@ const FETCHERS: Record<string, Fetcher> = {
   lever: fetchLever as Fetcher,
   smartrecruiters: fetchSmartrecruiters as Fetcher,
 };
+for (const t of FETCHABLE_BOARD_TYPES) if (!FETCHERS[t]) throw new Error(`boards.json lists ${t} but FETCHERS has no fetcher`);
+for (const t of Object.keys(FETCHERS)) if (!FETCHABLE_BOARD_TYPES.includes(t)) throw new Error(`FETCHERS has ${t} but boards.json does not list it`);
 
 async function recordRun(
   db: D1Database,

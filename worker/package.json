@@ -5,12 +5,15 @@
   "scripts": {
     "dev": "wrangler dev --test-scheduled",
     "typecheck": "tsc --noEmit",
+    "import:companies": "node ../tools/import-companies.mjs",
+    "test": "vitest run",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261129.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
+    "vitest": "^3.2.7",
     "wrangler": "^4.86.0"
   },
   "dependencies": {
