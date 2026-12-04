@@ -414,9 +414,21 @@ let appRevealed = false;
 </script>
 <script async defer data-clerk-publishable-key="pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
   onload="window.__clerkScriptOk=true"
-  onerror="(function(){var s=document.createElement('script');s.async=true;s.setAttribute('data-clerk-publishable-key','pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ');s.onload=function(){window.__clerkScriptOk=true};s.onerror=function(){window.__clerkFailed=true};s.src='https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.browser.js?r='+Date.now();document.body.appendChild(s);})()"
+  onerror="(function(){var s=document.createElement('script');s.async=true;s.setAttribute('data-clerk-publishable-key','pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ');s.onload=function(){window.__clerkScriptOk=true;window.__clerkV5=true};s.onerror=function(){window.__clerkFailed=true};s.src='https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@5/dist/clerk.browser.js?r='+Date.now();document.body.appendChild(s);})()"
   src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>
+<script async defer
+  onerror="window.__clerkUiFailed=true"
+  src="https://settled-crane-6668.clerk.accounts.dev/npm/@clerk/ui@1/dist/ui.browser.js"></script>
 <script>
+// clerk-js v6 ships without UI components: the @clerk/ui bundle provides them
+// (window.__internal_ClerkUICtor) and must be passed to Clerk.load() for
+// openSignIn to work. clerk-js v5 (the fallback) bundles them already.
+function clerkUiReady() { return !!window.__internal_ClerkUICtor || !!window.__clerkV5; }
+async function loadClerk() {
+  const opts = window.__internal_ClerkUICtor ? { ui: { ClerkUI: window.__internal_ClerkUICtor } } : undefined;
+  return window.Clerk.load(opts);
+}
+
 // Clerk session JWTs live ~60s, so fetch a fresh one per request instead of caching it.
 async function freshToken() {
   if (window.Clerk?.session) {
@@ -490,7 +502,7 @@ async function clerkAuth() {
   if (!window.Clerk?.load) return false;
   if (!clerkLoaded) {
     clerkLoaded = true;
-    try { await window.Clerk.load(); } catch { return false; }
+    try { await loadClerk(); } catch { return false; }
   }
   if (window.Clerk.session) {
     const jwt = await window.Clerk.session.getToken();
@@ -952,12 +964,12 @@ document.querySelectorAll(".topnav a[data-view]").forEach(el =>
 q("#signout").addEventListener("click", signOut);
 q("#cover-signin").addEventListener("click", async () => {
   try {
-    if (window.Clerk?.load && !clerkLoaded) { clerkLoaded = true; await window.Clerk.load(); }
+    if (window.Clerk?.load && !clerkLoaded) { clerkLoaded = true; await loadClerk(); }
     window.Clerk?.openSignIn?.();
   } catch {}
 });
 
-window.addEventListener("clerk:ready", () => { if (!appRevealed) showCoverCard(); });
+window.addEventListener("clerk:ready", () => { if (!appRevealed && clerkUiReady()) showCoverCard(); });
 
 (function boot() {
   if (TOKEN) {
@@ -970,7 +982,7 @@ window.addEventListener("clerk:ready", () => { if (!appRevealed) showCoverCard()
   let waited = 0;
   const timer = setInterval(async () => {
     if (appRevealed) { clearInterval(timer); return; }
-    if (window.Clerk?.load && !window.__clerkFailed) {
+    if (window.Clerk?.load && !window.__clerkFailed && clerkUiReady()) {
       if (await clerkAuth()) { clearInterval(timer); revealApp(); return; }
       showCoverCard();
     } else {
