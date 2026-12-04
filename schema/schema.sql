@@ -120,6 +120,8 @@ CREATE TABLE IF NOT EXISTS ai_providers (
   profile_id  INTEGER NOT NULL,
   provider    TEXT NOT NULL,                      -- anthropic|mistral|openai
   key_b64     TEXT NOT NULL,                      -- base64(iv || AES-GCM ciphertext)
+  model       TEXT,                               -- optional model override (NULL = built-in default)
+  is_default  INTEGER NOT NULL DEFAULT 0,         -- 1 = used for drafts unless ?provider= says otherwise
   updated_at  INTEGER NOT NULL,
   UNIQUE (profile_id, provider)
 );

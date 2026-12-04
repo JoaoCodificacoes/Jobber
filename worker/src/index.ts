@@ -25,6 +25,9 @@ import {
   encryptApiKey,
   isProviderId,
   loadProviders,
+  pickProvider,
+  sanitizeModel,
+  setDefaultProvider,
   saveProvider,
   tailorSummaryByok,
 } from "./byok.js";
@@ -400,14 +403,23 @@ export default {
       let unsupported = false;
       let providerUsed = "workers-ai (free default)";
       let byokError: string | null = null;
-      const byokRow = env.BYOK_MASTER_KEY
-        ? (await loadProviders(env.DB, 1))[0]
+      // ?provider=<id> picks a configured provider, "free" skips BYOK;
+      // otherwise the profile default, else the most recently updated.
+      const reqProvider = url.searchParams.get("provider");
+      if (reqProvider && reqProvider !== "free" && !isProviderId(reqProvider)) {
+        return new Response("unknown provider", { status: 400 });
+      }
+      const byokRow = env.BYOK_MASTER_KEY && reqProvider !== "free"
+        ? pickProvider(await loadProviders(env.DB, 1), reqProvider)
         : undefined;
+      if (reqProvider && reqProvider !== "free" && env.BYOK_MASTER_KEY && !byokRow) {
+        return new Response("provider not configured", { status: 400 });
+      }
       if (byokRow) {
         try {
           const apiKey = await decryptApiKey(env.BYOK_MASTER_KEY!, byokRow.key_b64);
-          ({ summary, unsupported } = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx));
-          providerUsed = PROVIDERS[byokRow.provider].label;
+          ({ summary, unsupported } = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx, byokRow.model));
+          providerUsed = `${PROVIDERS[byokRow.provider].label} (${byokRow.model || PROVIDERS[byokRow.provider].model})`;
         } catch (err) {
           byokError = String(err instanceof Error ? err.message : err).slice(0, 120);
         }
@@ -455,8 +467,19 @@ export default {
             provider: id,
             label: p.label,
             configured: rows.some((r) => r.provider === id),
+            isDefault: rows.some((r) => r.provider === id && r.is_default),
+            model: rows.find((r) => r.provider === id)?.model ?? null,
+            defaultModel: p.model,
           })),
         });
+      }
+
+      const defMatch = url.pathname.match(/^\/ai\/providers\/([a-z]+)\/default$/);
+      if (request.method === "POST" && defMatch) {
+        if (!isProviderId(defMatch[1])) return json({ error: "unknown provider" }, 400);
+        if (!(await setDefaultProvider(env.DB, 1, defMatch[1]))) return json({ error: "provider not configured" }, 404);
+        await recordRun(env.DB, "ai-settings", { notes: `default provider -> ${defMatch[1]}` });
+        return json({ ok: true });
       }
 
       const delMatch = url.pathname.match(/^\/ai\/providers\/([a-z]+)$/);
@@ -468,12 +491,15 @@ export default {
       }
 
       if (request.method === "PUT" && url.pathname === "/ai/providers") {
-        const body = (await request.json().catch(() => ({}))) as { provider?: string; apiKey?: string };
+        const body = (await request.json().catch(() => ({}))) as { provider?: string; apiKey?: string; model?: string | null; makeDefault?: boolean };
         if (!isProviderId(body.provider)) return json({ error: "unknown provider" }, 400);
         if (!body.apiKey || body.apiKey.trim().length < 8) return json({ error: "apiKey required" }, 400);
         if (!env.BYOK_MASTER_KEY) return json({ error: "BYOK_MASTER_KEY secret not set on worker" }, 503);
         const keyB64 = await encryptApiKey(env.BYOK_MASTER_KEY, body.apiKey.trim());
-        await saveProvider(env.DB, 1, body.provider, keyB64);
+        const model = sanitizeModel(body.model);
+        if (body.model && !model) return json({ error: "invalid model" }, 400);
+        await saveProvider(env.DB, 1, body.provider, keyB64, model);
+        if (body.makeDefault) await setDefaultProvider(env.DB, 1, body.provider);
         await recordRun(env.DB, "ai-settings", { notes: `stored ${body.provider} key (encrypted)` });
         return json({ ok: true });
       }
