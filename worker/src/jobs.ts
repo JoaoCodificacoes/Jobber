@@ -52,3 +52,25 @@ export async function persistJob(
     return true;
   }
 }
+
+export interface JobKey {
+  uid: string;
+  repost_hash: string;
+}
+
+// Resolve a client-supplied job key to the job's stable uid (board|job_id).
+// Accepts the uid itself or, for backward compatibility (old links, old UI),
+// a repost_hash; a hash shared by several postings resolves to the one seen
+// most recently.
+export async function resolveJobKey(db: D1Database, key: string): Promise<JobKey | null> {
+  if (!key) return null;
+  const byUid = await db
+    .prepare("SELECT uid, repost_hash FROM jobs WHERE uid = ?")
+    .bind(key)
+    .first<JobKey>();
+  if (byUid) return byUid;
+  return db
+    .prepare("SELECT uid, repost_hash FROM jobs WHERE repost_hash = ? ORDER BY last_seen DESC, uid LIMIT 1")
+    .bind(key)
+    .first<JobKey>();
+}

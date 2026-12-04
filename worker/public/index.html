@@ -574,7 +574,7 @@ function tagsFor(j) {
     ${j.quality_flags && j.quality_flags !== "[]" ? `<span class="flags">${esc(String(j.quality_flags).replace(/[\[\]"]/g,"").slice(0,30))}</span>` : ""}`;
 }
 function jobCard(j, actions = "") {
-  return `<article class="job" data-hash="${esc(j.repost_hash)}">
+  return `<article class="job" data-hash="${esc(j.uid)}">
     ${ringSvg(j.fit)}
     <div class="main">
       <div class="title"><a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a></div>
@@ -720,13 +720,13 @@ async function sendChat() {
     } else if (data.intent === "track") {
       inner += jobs.map(j => jobCard(j, `
         <div class="card-actions">
-          <button class="btn primary" data-track="${esc(j.repost_hash)}" data-status="${esc(data.parsed.status)}">Track &mdash; ${STATUS_LABEL[data.parsed.status] ?? esc(data.parsed.status)}</button>
+          <button class="btn primary" data-track="${esc(j.uid)}" data-status="${esc(data.parsed.status)}">Track &mdash; ${STATUS_LABEL[data.parsed.status] ?? esc(data.parsed.status)}</button>
         </div>`)).join("");
     } else if (data.intent === "draft") {
       inner += jobs.map(j => jobCard(j, `
         <div class="card-actions">
-          <a class="btn primary" data-draft href="/draft/${encodeURIComponent(j.repost_hash)}" target="_blank">Draft CV &#8599;</a>
-          <a class="btn" data-draft href="/draft/${encodeURIComponent(j.repost_hash)}.pdf" target="_blank">Draft PDF &#8599;</a>
+          <a class="btn primary" data-draft href="/draft/${encodeURIComponent(j.uid)}" target="_blank">Draft CV &#8599;</a>
+          <a class="btn" data-draft href="/draft/${encodeURIComponent(j.uid)}.pdf" target="_blank">Draft PDF &#8599;</a>
         </div>`)).join("");
     } else {
       inner += jobs.map(j => jobCard(j)).join("");
@@ -738,7 +738,7 @@ async function sendChat() {
     btn.textContent = "tracking\u2026";
     await api("/applications", { method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ job_hash: btn.dataset.track, status: btn.dataset.status }) });
+      body: JSON.stringify({ job_uid: btn.dataset.track, status: btn.dataset.status }) });
     btn.outerHTML = `<div class="confirm-note">tracked as ${STATUS_LABEL[btn.dataset.status] ?? btn.dataset.status} &#10003;</div>`;
     loadAll().catch(() => {});
   }));
@@ -793,7 +793,7 @@ function renderApplications(main) {
       ${cols.map(c => {
         const items = state.applications.filter(a => a.status === c.key);
         return `<div class="col"><h3>${c.title}<span class="count mono">${items.length}</span></h3>
-          <ul>${items.map(a => `<li data-hash="${esc(a.job_hash)}">
+          <ul>${items.map(a => `<li data-hash="${esc(a.job_uid)}">
             ${esc(a.title)}
             <div class="company">${esc(a.company)} &middot; <span class="when">${daysAgo(a.updated_at)}</span></div>
           </li>`).join("") || `<li class="empty-col">&mdash;</li>`}</ul></div>`;
@@ -801,7 +801,7 @@ function renderApplications(main) {
     </div>
     ${done.length ? `<div class="section-title"><h2>Closed</h2><div class="rule"></div></div>
       <div class="jobs">${done.map(a => `
-        <article class="job" data-hash="${esc(a.job_hash)}">
+        <article class="job" data-hash="${esc(a.job_uid)}">
           <div class="ring"><span class="ring-num" style="color:var(--ink-3)">${a.fit ?? "&mdash;"}</span></div>
           <div class="main">
             <div class="title"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></div>
@@ -828,8 +828,8 @@ function renderDrafts(main) {
             <div class="when">${esc(d.company)} &middot; ${daysAgo(d.created_at)} &middot; ${esc(d.draft_status ?? "drafted")}</div>
           </div>
           <div class="btnrow" style="margin-top:0">
-            <a class="btn primary" data-draft href="/draft/${encodeURIComponent(d.job_hash)}" target="_blank">Open draft &#8599;</a>
-            <a class="btn" data-draft href="/draft/${encodeURIComponent(d.job_hash)}.pdf" target="_blank">PDF &#8599;</a>
+            <a class="btn primary" data-draft href="/draft/${encodeURIComponent(d.job_uid)}" target="_blank">Open draft &#8599;</a>
+            <a class="btn" data-draft href="/draft/${encodeURIComponent(d.job_uid)}.pdf" target="_blank">PDF &#8599;</a>
           </div>
         </div>`).join("")}</div>`}`;
 }
@@ -892,15 +892,15 @@ async function renderSettings(main) {
 // ---------- detail panel ----------
 let panelHash = null;
 function findJob(hash) {
-  return state.jobs.find(j => j.repost_hash === hash)
-      ?? state.applications.find(a => a.job_hash === hash)
+  return state.jobs.find(j => j.uid === hash)
+      ?? state.applications.find(a => a.job_uid === hash)
       ?? null;
 }
 async function openPanel(hash) {
   panelHash = hash;
   const j = findJob(hash);
   if (!j) return;
-  const app = state.applications.find(a => a.job_hash === hash);
+  const app = state.applications.find(a => a.job_uid === hash);
   q("#panel-body").innerHTML = `
     <h2>${esc(j.title)}</h2>
     <div class="company">${esc(j.company)}${j.city ? " &middot; " + esc(String(j.city).split(";")[0]) : ""}</div>
@@ -922,7 +922,7 @@ async function openPanel(hash) {
     if (!status) return;
     await api("/applications", { method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ job_hash: hash, status }) });
+      body: JSON.stringify({ job_uid: hash, status }) });
     await loadAll(); openPanel(hash);
   });
   q("#save-notes").addEventListener("click", async () => {
@@ -930,7 +930,7 @@ async function openPanel(hash) {
     if (app) await api("/applications/" + app.id, { method: "PATCH",
       headers: { "content-type": "application/json" }, body: JSON.stringify({ notes }) });
     else await api("/applications", { method: "POST",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ job_hash: hash, notes }) });
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ job_uid: hash, notes }) });
     await loadAll();
   });
 }

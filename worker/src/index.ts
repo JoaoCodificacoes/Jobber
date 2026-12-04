@@ -9,7 +9,7 @@ import { fetchNetflix } from "./fetchers/netflix.js";
 import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { fetchWorkday } from "./fetchers/workday.js";
 import { classifyCategories } from "./categories.js";
-import { persistJob } from "./jobs.js";
+import { persistJob, resolveJobKey } from "./jobs.js";
 import { normalizeRaw } from "./normalize.js";
 import { renderMarkdown, type DigestRow } from "./digest.js";
 import { DEFAULT_PROFILE, MAX_SCORES_PER_BATCH, MODEL, scoreJob } from "./ai.js";
@@ -382,12 +382,14 @@ export default {
       }
       const raw = decodeURIComponent(url.pathname.slice("/draft/".length));
       const wantPdf = raw.endsWith(".pdf");
-      const jobHash = wantPdf ? raw.slice(0, -4) : raw;
+      // Key is the stable jobs.uid; a repost_hash is still accepted (old links).
+      const jobKey = await resolveJobKey(env.DB, wantPdf ? raw.slice(0, -4) : raw);
+      if (!jobKey) return new Response("job not found", { status: 404 });
       const job = await env.DB.prepare(
         `SELECT j.title, j.city, j.country, c.name AS company
          FROM jobs j JOIN companies c ON c.board_type || ':' || c.slug = j.board
-         WHERE j.repost_hash = ?`
-      ).bind(jobHash).first<{ title: string; city: string | null; country: string | null; company: string }>();
+         WHERE j.uid = ?`
+      ).bind(jobKey.uid).first<{ title: string; city: string | null; country: string | null; company: string }>();
       if (!job) return new Response("job not found", { status: 404 });
       const facts = await loadFacts(env.DB, 1);
       if (!facts) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
@@ -417,8 +419,8 @@ export default {
       }
       const html = renderCvHtml(facts, draftCtx, summary, { provider: providerUsed });
       await env.DB.prepare(
-        "INSERT INTO drafts (profile_id, job_hash, status, html, created_at) VALUES (1, ?, 'drafted', ?, ?)"
-      ).bind(jobHash, html, Math.floor(Date.now() / 1000)).run();
+        "INSERT INTO drafts (profile_id, job_uid, job_hash, status, html, created_at) VALUES (1, ?, ?, 'drafted', ?, ?)"
+      ).bind(jobKey.uid, jobKey.repost_hash, html, Math.floor(Date.now() / 1000)).run();
       await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title} via ${providerUsed}${byokError ? ` (BYOK failed: ${byokError}; fell back)` : ""}${unsupported ? " (HAS [UNSUPPORTED] MARKS - facts missing)" : ""}` });
       if (wantPdf) {
         const browser = await (puppeteer as unknown as {
@@ -596,13 +598,13 @@ export default {
 
       if (request.method === "GET" && url.pathname === "/applications") {
         const { results } = await env.DB.prepare(
-          `SELECT a.id, a.job_hash, a.status, a.notes, a.applied_at, a.updated_at,
+          `SELECT a.id, a.job_uid, j.repost_hash AS job_hash, a.status, a.notes, a.applied_at, a.updated_at,
                   j.title, c.name AS company, j.tier, j.city, j.country, j.url,
                   s.fit, s.quality
            FROM applications a
-           JOIN jobs j ON j.repost_hash = a.job_hash
+           JOIN jobs j ON j.uid = a.job_uid
            JOIN companies c ON c.board_type || ':' || c.slug = j.board
-           LEFT JOIN scores s ON s.job_hash = a.job_hash AND s.profile_id = 1
+           LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
            WHERE a.profile_id = 1
            ORDER BY CASE a.status
              WHEN 'interviewing' THEN 0 WHEN 'applied' THEN 1 WHEN 'drafted' THEN 2
@@ -638,24 +640,28 @@ export default {
       }
 
       if (request.method === "POST" && url.pathname === "/applications") {
-        const body = (await request.json().catch(() => ({}))) as { job_hash?: string; status?: string; notes?: string };
-        if (!body.job_hash) return json({ error: "job_hash required" });
+        const body = (await request.json().catch(() => ({}))) as { job_uid?: string; job_hash?: string; status?: string; notes?: string };
+        // job_uid is the stable key; job_hash (repost_hash) is accepted for old clients.
+        const key = body.job_uid ?? body.job_hash;
+        if (!key) return json({ error: "job_uid required" });
+        const jobKey = await resolveJobKey(env.DB, key);
+        if (!jobKey) return json({ error: "job not found" });
         const valid = ["interested", "drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"];
         const status = body.status && valid.includes(body.status) ? body.status : "interested";
         await env.DB.prepare(
-          `INSERT INTO applications (profile_id, job_hash, status, notes, applied_at, updated_at)
-           VALUES (1, ?, ?, ?, ?, ?)
-           ON CONFLICT(profile_id, job_hash) DO UPDATE SET
+          `INSERT INTO applications (profile_id, job_uid, job_hash, status, notes, applied_at, updated_at)
+           VALUES (1, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(profile_id, job_uid) DO UPDATE SET
              status = excluded.status, notes = COALESCE(excluded.notes, applications.notes),
              updated_at = excluded.updated_at`
-        ).bind(body.job_hash, status, body.notes ?? null, status === "applied" ? now : null, now).run();
+        ).bind(jobKey.uid, jobKey.repost_hash, status, body.notes ?? null, status === "applied" ? now : null, now).run();
         const row = await env.DB.prepare(
-          "SELECT id FROM applications WHERE profile_id = 1 AND job_hash = ?"
-        ).bind(body.job_hash).first<{ id: number }>();
+          "SELECT id FROM applications WHERE profile_id = 1 AND job_uid = ?"
+        ).bind(jobKey.uid).first<{ id: number }>();
         await env.DB.prepare(
           "INSERT INTO application_events (application_id, status, at) VALUES (?, ?, ?)"
         ).bind(row!.id, status, now).run();
-        await recordRun(env.DB, "application", { notes: `tracked ${body.job_hash.slice(0, 12)} -> ${status}` });
+        await recordRun(env.DB, "application", { notes: `tracked ${jobKey.uid.slice(0, 60)} -> ${status}` });
         return json({ ok: true, id: row!.id });
       }
       return json({ error: "unsupported" });
@@ -668,13 +674,13 @@ export default {
       const tier = url.searchParams.get("tier");
       const level = url.searchParams.get("level");
       const { results } = await env.DB.prepare(
-        `SELECT j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen,
+        `SELECT j.uid, j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen,
                 c.name AS company, s.fit, s.quality, s.quality_flags,
                 a.id AS application_id, a.status AS application_status
          FROM jobs j
          JOIN companies c ON c.board_type || ':' || c.slug = j.board
          LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
-         LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
+         LEFT JOIN applications a ON a.job_uid = j.uid AND a.profile_id = 1
          WHERE j.first_seen > ? ${tier ? "AND j.tier = ?" : ""} ${level === "junior" ? "AND j.level != 'senior'" : ""}
          ORDER BY s.fit DESC NULLS LAST, j.first_seen DESC
          LIMIT 300`
@@ -713,10 +719,10 @@ export default {
 
       if (parsed.intent === "pipeline") {
         const { results } = await env.DB.prepare(
-          `SELECT a.id, a.job_hash, a.status, a.notes, a.updated_at,
+          `SELECT a.id, a.job_uid, j.repost_hash AS job_hash, a.status, a.notes, a.updated_at,
                   j.title, c.name AS company
            FROM applications a
-           JOIN jobs j ON j.repost_hash = a.job_hash
+           JOIN jobs j ON j.uid = a.job_uid
            JOIN companies c ON c.board_type || ':' || c.slug = j.board
            WHERE a.profile_id = 1
            ORDER BY a.updated_at DESC LIMIT 50`
@@ -738,13 +744,13 @@ export default {
         binds.push(`%${t}%`, `%${t}%`, `%${t}%`);
       }
       const { results } = await env.DB.prepare(
-        `SELECT j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen,
+        `SELECT j.uid, j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen,
                 c.name AS company, s.fit, s.quality, s.quality_flags,
                 a.id AS application_id, a.status AS application_status
          FROM jobs j
          JOIN companies c ON c.board_type || ':' || c.slug = j.board
          LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
-         LEFT JOIN applications a ON a.job_hash = j.repost_hash AND a.profile_id = 1
+         LEFT JOIN applications a ON a.job_uid = j.uid AND a.profile_id = 1
          WHERE ${where.join(" AND ")}
          ORDER BY s.fit DESC NULLS LAST, j.first_seen DESC
          LIMIT ${parsed.intent === "search" ? 20 : 5}`
@@ -757,10 +763,10 @@ export default {
       const auth = await authorize(request, env, url.searchParams.get("token"));
       if (!auth.ok) return new Response("not found", { status: 404 });
       const { results } = await env.DB.prepare(
-        `SELECT d.id, d.job_hash, d.created_at, d.status AS draft_status,
+        `SELECT d.id, d.job_uid, j.repost_hash AS job_hash, d.created_at, d.status AS draft_status,
                 j.title, c.name AS company
          FROM drafts d
-         JOIN jobs j ON j.repost_hash = d.job_hash
+         JOIN jobs j ON j.uid = d.job_uid
          JOIN companies c ON c.board_type || ':' || c.slug = j.board
          WHERE d.profile_id = 1
          ORDER BY d.created_at DESC LIMIT 50`

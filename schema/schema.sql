@@ -24,11 +24,19 @@ CREATE TABLE IF NOT EXISTS jobs (
   categories   TEXT NOT NULL DEFAULT '[]', -- JSON array of labels: ["Engineering","AI","Big Tech",...] (existing D1: ALTER TABLE jobs ADD COLUMN categories TEXT NOT NULL DEFAULT '[]')
   title       TEXT NOT NULL,
   raw_ref     TEXT,                      -- R2 key of archived raw payload
+  -- Stable, unique job key. repost_hash is NOT stable (it changes when the
+  -- title/location/level changes) and NOT unique (identical postings on one
+  -- board share it), so applications/drafts reference uid instead.
+  -- Existing D1: schema/migrations/2026120400_stable_job_key.sql
+  uid         TEXT GENERATED ALWAYS AS (board || '|' || job_id) VIRTUAL,
   PRIMARY KEY (board, job_id)
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_hash ON jobs(repost_hash);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_uid ON jobs(uid);
 CREATE INDEX IF NOT EXISTS idx_jobs_tier ON jobs(tier, last_seen);
 
+-- Scores stay keyed by repost_hash on purpose: a repost (changed hash) is
+-- rescored. Always join them through the job row (s.job_hash = j.repost_hash).
 CREATE TABLE IF NOT EXISTS scores (
   job_hash       TEXT NOT NULL,
   profile_id     INTEGER NOT NULL,
@@ -44,13 +52,15 @@ CREATE TABLE IF NOT EXISTS scores (
 CREATE TABLE IF NOT EXISTS drafts (
   id            INTEGER PRIMARY KEY,
   profile_id    INTEGER NOT NULL,
-  job_hash      TEXT NOT NULL,
+  job_hash      TEXT NOT NULL,                    -- repost_hash at draft time (informational)
   status        TEXT NOT NULL DEFAULT 'drafted',  -- drafted only; submission is the user's action
   html          TEXT NOT NULL,
   pdf_r2_key    TEXT,
   answers_json  TEXT,
-  created_at    INTEGER NOT NULL
+  created_at    INTEGER NOT NULL,
+  job_uid       TEXT                              -- jobs.uid (stable key)
 );
+CREATE INDEX IF NOT EXISTS idx_drafts_job_uid ON drafts(profile_id, job_uid);
 
 CREATE TABLE IF NOT EXISTS users (
   id            INTEGER PRIMARY KEY,
@@ -99,12 +109,13 @@ CREATE TABLE IF NOT EXISTS digests (
 CREATE TABLE IF NOT EXISTS applications (
   id          INTEGER PRIMARY KEY,
   profile_id  INTEGER NOT NULL,
-  job_hash    TEXT NOT NULL,
+  job_uid     TEXT,                                -- jobs.uid (stable key); NULL only for legacy rows whose job could not be resolved
+  job_hash    TEXT,                                -- repost_hash at tracking time (informational)
   status      TEXT NOT NULL DEFAULT 'interested',  -- interested|drafted|applied|interviewing|offer|rejected|withdrawn
   notes       TEXT,
   applied_at  INTEGER,
   updated_at  INTEGER NOT NULL,
-  UNIQUE (profile_id, job_hash)
+  UNIQUE (profile_id, job_uid)
 );
 CREATE TABLE IF NOT EXISTS application_events (
   id          INTEGER PRIMARY KEY,
