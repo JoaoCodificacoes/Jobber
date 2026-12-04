@@ -212,15 +212,14 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
 async function scoreCatchup(env: Env): Promise<number> {
   // Jobs persisted but never scored (subrequest-capped batches, historical
   // rows): score the oldest few on each digest run until the backlog clears.
-  const companies = await env.DB.prepare("SELECT slug, name FROM companies").all<{ slug: string; name: string }>();
-  const nameBySlug = new Map((companies.results ?? []).map((r) => [r.slug, r.name]));
   const { results } = await env.DB.prepare(
-    `SELECT j.repost_hash, j.title, j.level, j.city, j.country, j.tier, j.url, j.board
+    `SELECT j.repost_hash, j.title, j.level, j.city, j.country, j.tier, j.url, j.board, c.name AS company
      FROM jobs j
+     LEFT JOIN companies c ON c.board_type || ':' || c.slug = j.board
      LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
      WHERE s.job_hash IS NULL AND j.level != 'senior' AND j.tier IN ('A','B','C')
      ORDER BY j.tier, j.first_seen LIMIT 25`
-  ).all<{ repost_hash: string; title: string; city: string; country: string; board: string }>();
+  ).all<{ repost_hash: string; title: string; city: string; country: string; board: string; company: string | null }>();
   if (!results?.length) return 0;
   let scored = 0;
   for (const row of results) {
@@ -229,7 +228,7 @@ async function scoreCatchup(env: Env): Promise<number> {
       title: row.title,
       location: [row.city, row.country].filter(Boolean).join(", "),
       description: "",
-      company: nameBySlug.get(slug) ?? slug,
+      company: row.company ?? slug,
     });
     if (!res.ok) continue;
     const rec = res.record;
@@ -237,7 +236,7 @@ async function scoreCatchup(env: Env): Promise<number> {
       `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
        VALUES (?, 1, ?, ?, ?, ?, ?, ?)`
     )
-      .bind(row.repost_hash, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), "workers-ai", Math.floor(Date.now() / 1000))
+      .bind(row.repost_hash, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), MODEL, Math.floor(Date.now() / 1000))
       .run();
     scored++;
   }
