@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   tier        TEXT NOT NULL,             -- A | B | C (all-European coverage; no role dropped)
   level       TEXT,                      -- junior | new-grad | mid | senior | ...
   categories   TEXT NOT NULL DEFAULT '[]', -- JSON array of labels: ["Engineering","AI","Big Tech",...] (existing D1: ALTER TABLE jobs ADD COLUMN categories TEXT NOT NULL DEFAULT '[]')
+  categories_version INTEGER NOT NULL DEFAULT 0, -- CATEGORIES_VERSION (src/categories.ts) the row was last classified with; backfill re-scans rows below current. '[]' = classified, no match
   title       TEXT NOT NULL,
   raw_ref     TEXT,                      -- R2 key of archived raw payload
   PRIMARY KEY (board, job_id)
