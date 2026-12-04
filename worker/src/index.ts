@@ -10,7 +10,7 @@ import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { fetchWorkday } from "./fetchers/workday.js";
 import { FETCHABLE_BOARD_TYPES } from "./boards.js";
 import { classifyCategories, CATEGORIES_VERSION } from "./categories.js";
-import { persistJob } from "./jobs.js";
+import { persistJobs } from "./jobs.js";
 import { getOrFetchDescription, loadDescription, saveDescriptions } from "./descriptions.js";
 import { JOIN_COMPANY } from "./sql.js";
 import { normalizeRaw } from "./normalize.js";
@@ -178,10 +178,8 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
     throw new Error(`${company.name} (${company.board_type}:${company.slug}): ${String(err instanceof Error ? err.message : err).slice(0, 500)}`);
   }
   const nowSec = Math.floor(Date.now() / 1000);
-  const counts = { seen: 0, newCount: 0, updated: 0 };
   let droppedNonEu = 0;
-  const newJobs: { job: NormalizedJob; raw: RawJob; company: string }[] = [];
-  const keptJobs: { job: NormalizedJob; raw: RawJob }[] = [];
+  const normalized: { job: NormalizedJob; raw: RawJob }[] = [];
 
   for (const raw of rawJobs) {
     const job = await normalizeRaw(company.board_type, company.slug, company.name, raw);
@@ -189,10 +187,14 @@ async function processCompany(env: Env, companyId: number, inFetchHandler = fals
       droppedNonEu += 1;
       continue;
     }
-    const isNew = await persistJob(env.DB, job, nowSec, counts);
-    keptJobs.push({ job, raw });
-    if (isNew) newJobs.push({ job, raw, company: company.name });
+    normalized.push({ job, raw });
   }
+  const counts = await persistJobs(env.DB, normalized.map((n) => n.job), nowSec);
+  const keptJobs = normalized;
+  const newSet = new Set(counts.newJobs);
+  const newJobs: { job: NormalizedJob; raw: RawJob; company: string }[] = normalized
+    .filter((n) => newSet.has(n.job))
+    .map((n) => ({ job: n.job, raw: n.raw, company: company.name }));
 
   // Greenhouse: fetch real descriptions for the jobs we will score
   // (cap 20: subrequest headroom - list pages + descriptions + D1 stay under 50).
