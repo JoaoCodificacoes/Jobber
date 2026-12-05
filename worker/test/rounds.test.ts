@@ -60,23 +60,27 @@ describe("round accounting", () => {
     expect((await getRound(db.asD1(), r1))?.done).toBe(0);
   });
 
-  it("stores at most one digest per round", async () => {
+  it("stores at most one digest per profile per round", async () => {
     const id = await createRound(db.asD1(), 1000, 0);
-    const d = { roundId: id, createdAt: 1100, since: 0, until: 1100, markdown: "x" };
+    const d = { profileId: 1, roundId: id, createdAt: 1100, since: 0, until: 1100, markdown: "x" };
     expect(await commitDigest(db.asD1(), d)).toBe(true);
     expect(await commitDigest(db.asD1(), { ...d, markdown: "y" })).toBe(false);
-    const rows = db.sqlite.prepare("SELECT markdown FROM digests").all();
-    expect(rows).toHaveLength(1);
-    expect((await getRound(db.asD1(), id))?.digest_built_at).toBe(1100);
+    // another profile gets its own digest for the same round
+    expect(await commitDigest(db.asD1(), { ...d, profileId: 2, markdown: "z" })).toBe(true);
+    const rows = db.sqlite.prepare("SELECT profile_id, markdown FROM digests ORDER BY profile_id").all();
+    expect(rows).toEqual([{ profile_id: 1, markdown: "x" }, { profile_id: 2, markdown: "z" }]);
   });
 
-  it("chains windows so each digest starts where the previous ended", async () => {
-    expect(await nextDigestWindow(db.asD1(), 500)).toEqual({ since: 0, until: 500, first: true });
+  it("chains windows per profile so each digest starts where that profile's previous ended", async () => {
+    expect(await nextDigestWindow(db.asD1(), 1, 500)).toEqual({ since: 0, until: 500, first: true });
     // Legacy digest without until_at ends at its created_at.
-    db.sqlite.prepare("INSERT INTO digests (created_at, since, markdown) VALUES (400, 0, 'legacy')").run();
-    expect(await nextDigestWindow(db.asD1(), 500)).toEqual({ since: 400, until: 500, first: false });
-    await commitDigest(db.asD1(), { roundId: null, createdAt: 500, since: 400, until: 500, markdown: "m" });
-    expect(await nextDigestWindow(db.asD1(), 900)).toEqual({ since: 500, until: 900, first: false });
+    db.sqlite.prepare("INSERT INTO digests (profile_id, created_at, since, markdown) VALUES (1, 400, 0, 'legacy')").run();
+    expect(await nextDigestWindow(db.asD1(), 1, 500)).toEqual({ since: 400, until: 500, first: false });
+    // another profile is unaffected by profile 1's digests
+    expect(await nextDigestWindow(db.asD1(), 2, 500)).toEqual({ since: 0, until: 500, first: true });
+    await commitDigest(db.asD1(), { profileId: 1, roundId: null, createdAt: 500, since: 400, until: 500, markdown: "m" });
+    expect(await nextDigestWindow(db.asD1(), 1, 900)).toEqual({ since: 500, until: 900, first: false });
+    expect(await nextDigestWindow(db.asD1(), 2, 900)).toEqual({ since: 0, until: 900, first: true });
   });
 });
 

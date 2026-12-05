@@ -31,16 +31,16 @@ describe("pruneOld", () => {
       db.prepare("INSERT INTO digests (created_at, since, markdown) VALUES (?,0,'x')").run(NOW - age * D);
     }
     for (let i = 0; i < 5; i++) {
-      db.prepare("INSERT INTO drafts (profile_id, job_hash, html, created_at) VALUES (1,'a','h',?)").run(NOW - i * 10);
+      db.prepare("INSERT INTO drafts (profile_id, job_uid, job_hash, html, created_at) VALUES (1,'j:a','a','h',?)").run(NOW - i * 10);
     }
-    db.prepare("INSERT INTO drafts (profile_id, job_hash, html, created_at) VALUES (1,'b','h',?)").run(NOW);
-    db.prepare("INSERT INTO drafts (profile_id, job_hash, html, created_at) VALUES (2,'a','h',?)").run(NOW);
+    db.prepare("INSERT INTO drafts (profile_id, job_uid, job_hash, html, created_at) VALUES (1,'j:b','b','h',?)").run(NOW);
+    db.prepare("INSERT INTO drafts (profile_id, job_uid, job_hash, html, created_at) VALUES (2,'j:a','a','h',?)").run(NOW);
 
     const env: any = { DB: d1(db) };
     expect(await pruneOld(env, NOW)).toEqual({ runs: 2, digests: 3, drafts: 2 });
     expect(db.prepare("SELECT count(*) n FROM runs").get()).toEqual({ n: 2 });
     expect(db.prepare("SELECT count(*) n FROM digests").get()).toEqual({ n: 1 });
-    expect(db.prepare("SELECT count(*) n FROM drafts WHERE profile_id=1 AND job_hash='a'").get()).toEqual({ n: 3 });
+    expect(db.prepare("SELECT count(*) n FROM drafts WHERE profile_id=1 AND job_uid='j:a'").get()).toEqual({ n: 3 });
     expect(await pruneOld(env, NOW)).toEqual({ runs: 0, digests: 0, drafts: 0 });
   });
 

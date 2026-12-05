@@ -53,12 +53,19 @@ import { enforceRateLimit } from "./ratelimit.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
 import { FREE_PLAN_SUBREQUEST_LIMIT, createBudget, type Budget } from "./budget.js";
 
-// Profile whose config drives scoring. Single place to swap once per-user
-// profile resolution lands.
-const SCORING_PROFILE_ID = 1;
+// All profiles with their stored search config. Jobs/companies/descriptions
+// are shared; scores, digests, drafts, applications, facts and BYOK keys are
+// per profile.
+async function listProfiles(env: Env): Promise<{ id: number; config: ProfileConfig }[]> {
+  const { results } = await env.DB.prepare("SELECT id FROM profiles ORDER BY id").all<{ id: number }>();
+  const out: { id: number; config: ProfileConfig }[] = [];
+  for (const r of results ?? []) out.push({ id: r.id, config: await loadProfileConfig(env.DB, r.id) });
+  return out;
+}
 
 async function scoreNewJobs(
   env: Env,
+  profileId: number,
   profile: ProfileConfig,
   newJobs: { job: NormalizedJob; raw: RawJob; company: string }[],
   budget: Budget
@@ -86,10 +93,11 @@ async function scoreNewJobs(
     const rec = res.record;
     await env.DB.prepare(
       `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
-       VALUES (?, ${SCORING_PROFILE_ID}, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         job.repostHash,
+        profileId,
         rec.fit,
         rec.quality,
         JSON.stringify(rec.quality_flags),
@@ -171,7 +179,7 @@ async function processCompany(
   env: Env,
   companyId: number,
   inFetchHandler = false,
-  getProfile: () => Promise<ProfileConfig> = () => loadProfileConfig(env.DB, SCORING_PROFILE_ID)
+  getProfiles: () => Promise<{ id: number; config: ProfileConfig }[]> = () => listProfiles(env)
 ): Promise<string> {
   const budget = createBudget(FREE_PLAN_SUBREQUEST_LIMIT - SUBREQUEST_RESERVE);
   const company = await env.DB.prepare(
@@ -253,8 +261,10 @@ async function processCompany(
   // scored in newJobs order, one AI run each, so before fetching a description
   // keep enough budget for that fetch plus the score of this job and of every
   // earlier one (a description without a score is wasted - it is not stored).
-  const profile = await getProfile();
-  const skip = new Set(skipLevels(profile));
+  const profiles = await getProfiles();
+  // Descriptions are job-scoped (shared), so fetch them unless every profile
+  // excludes the job's level.
+  const skip = new Set(profiles.flatMap((p) => skipLevels(p.config)));
   if (company.board_type === "greenhouse") {
     let pendingScores = 0;
     for (const nj of newJobs) {
@@ -284,15 +294,25 @@ async function processCompany(
     nowSec
   ).catch(() => 0); // never fail the scrape over description storage
 
-  const { scored, errors } = await scoreNewJobs(env, profile, newJobs, budget);
+  // Score new jobs for every profile (fit is per user); the invocation budget
+  // is shared, so later profiles may get fewer scores - their catch-up runs
+  // in the digest phase.
+  let scored = 0;
+  const errors: string[] = [];
+  for (const p of profiles) {
+    const r = await scoreNewJobs(env, p.id, p.config, newJobs, budget);
+    scored += r.scored;
+    errors.push(...r.errors);
+  }
   const errNote = errors.length > 0 ? `; ${errors.length} score errors: ${errors.slice(0, 2).join(" | ").slice(0, 120)}` : "";
 
-  return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped, ${scored} scored${errNote}`;
+  return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped, ${scored} scored for ${profiles.length} profiles${errNote}`;
 }
 
-async function scoreCatchup(env: Env, profile: ProfileConfig): Promise<number> {
-  // Jobs persisted but never scored (subrequest-capped batches, historical
-  // rows): score the oldest few on each digest run until the backlog clears.
+async function scoreCatchup(env: Env, profileId: number, profile: ProfileConfig): Promise<number> {
+  // Jobs persisted but never scored for this profile (subrequest-capped
+  // batches, historical rows): score the oldest few on each digest run until
+  // the backlog clears.
   const skip = skipLevels(profile);
   const tiers = profile.tiers.length ? profile.tiers : ["A", "B", "C"];
   const levelClause = skip.length ? `AND j.level NOT IN (${skip.map(() => "?").join(",")})` : "";
@@ -300,10 +320,10 @@ async function scoreCatchup(env: Env, profile: ProfileConfig): Promise<number> {
     `SELECT j.repost_hash, j.title, j.level, j.city, j.country, j.tier, j.url, j.board, j.job_id, c.name AS company
      FROM jobs j
      LEFT JOIN companies c ON c.board_type || ':' || c.slug = j.board
-     LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = ${SCORING_PROFILE_ID}
+     LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = ?
      WHERE s.job_hash IS NULL ${levelClause} AND j.tier IN (${tiers.map(() => "?").join(",")})
      ORDER BY j.tier, j.first_seen LIMIT 25`
-  ).bind(...skip, ...tiers).all<{ repost_hash: string; title: string; city: string; country: string; board: string; job_id: string; company: string | null }>();
+  ).bind(profileId, ...skip, ...tiers).all<{ repost_hash: string; title: string; city: string; country: string; board: string; job_id: string; company: string | null }>();
   if (!results?.length) return 0;
   let scored = 0;
   for (const row of results) {
@@ -318,9 +338,9 @@ async function scoreCatchup(env: Env, profile: ProfileConfig): Promise<number> {
     const rec = res.record;
     await env.DB.prepare(
       `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
-       VALUES (?, ${SCORING_PROFILE_ID}, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
-      .bind(row.repost_hash, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), MODEL, Math.floor(Date.now() / 1000))
+      .bind(row.repost_hash, profileId, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), MODEL, Math.floor(Date.now() / 1000))
       .run();
     scored++;
   }
@@ -352,23 +372,24 @@ async function backfillCategories(env: Env, limit = 40): Promise<{ scanned: numb
 
 async function buildDigest(
   env: Env,
+  profileId: number,
   round: RoundState | null
 ): Promise<{ markdown: string; roles: number; committed: boolean }> {
-  // Fixed window (since, until] that starts where the previous digest ended:
-  // a job is reported in exactly one digest.
+  // Fixed window (since, until] that starts where this profile's previous
+  // digest ended: a job is reported in exactly one digest per profile.
   const nowSec = Math.floor(Date.now() / 1000);
-  const { since, until, first } = await nextDigestWindow(env.DB, nowSec);
+  const { since, until, first } = await nextDigestWindow(env.DB, profileId, nowSec);
 
   const { results } = await env.DB.prepare(
     `SELECT j.tier, c.name AS company, j.title, j.city, j.country, j.level, j.categories, j.url,
             s.fit, s.quality, s.quality_flags
      FROM jobs j
      ${JOIN_COMPANY}
-     LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = 1
+     LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = ?
      WHERE j.first_seen > ? AND j.first_seen <= ?
      ORDER BY j.tier, (s.fit IS NULL), IFNULL(s.fit, 0) DESC, c.name`
   )
-    .bind(since, until)
+    .bind(profileId, since, until)
     .all<DigestRow>();
 
   let markdown = renderMarkdown(results ?? [], first ? "the beginning" : "last digest");
@@ -381,6 +402,7 @@ async function buildDigest(
     }
   }
   const committed = await commitDigest(env.DB, {
+    profileId,
     roundId: round?.id ?? null,
     createdAt: nowSec,
     since,
@@ -473,16 +495,16 @@ export default {
   },
 
   async queue(batch: MessageBatch<ScrapeMessage>, env: Env): Promise<void> {
-    // Load the search profile at most once per invocation.
-    let profileP: Promise<ProfileConfig> | undefined;
-    const getProfile = () => (profileP ??= loadProfileConfig(env.DB, SCORING_PROFILE_ID));
+    // Load all profiles at most once per invocation.
+    let profilesP: Promise<{ id: number; config: ProfileConfig }[]> | undefined;
+    const getProfiles = () => (profilesP ??= listProfiles(env));
     for (const message of batch.messages) {
       const isCompany = message.body.type === "company";
       const roundId = message.body.roundId;
       let result: "success" | "skipped" | "error" = "error";
       try {
         if (isCompany) {
-          const note = await processCompany(env, message.body.companyId!, false, getProfile);
+          const note = await processCompany(env, message.body.companyId!, false, getProfiles);
           await recordRun(env.DB, "queue-batch", { companies: 1, notes: note });
           message.ack();
           result = "success";
@@ -493,14 +515,24 @@ export default {
             message.ack();
             continue;
           }
-          const caughtUp = await scoreCatchup(env, await getProfile());
+          const profiles = await getProfiles();
+          let caughtUp = 0;
+          let digestsBuilt = 0;
+          let digestBytes = 0;
+          for (const p of profiles) {
+            caughtUp += await scoreCatchup(env, p.id, p.config);
+            const digest = await buildDigest(env, p.id, round);
+            if (digest.committed) { digestsBuilt += 1; digestBytes += digest.markdown.length; }
+          }
+          if (round) {
+            await env.DB.prepare(
+              "UPDATE scrape_rounds SET digest_built_at = ? WHERE id = ? AND digest_built_at IS NULL"
+            ).bind(Math.floor(Date.now() / 1000), round.id).run();
+          }
           const backfill = await backfillCategories(env);
-          const digest = await buildDigest(env, round);
           await recordRun(env.DB, "queue-batch", {
             messages: 1,
-            notes: digest.committed
-              ? `digest built${round ? ` for round ${round.id}${message.body.fallback ? " (fallback)" : ""}` : ""}: ${digest.markdown.length} bytes; scored catch-up: ${caughtUp}; backfill: ${backfill.updated}/${backfill.scanned} labeled`
-              : `digest for round ${roundId} already built; skipped`,
+            notes: `digests built for ${digestsBuilt}/${profiles.length} profiles${round ? ` (round ${round.id}${message.body.fallback ? ", fallback" : ""})` : ""}: ${digestBytes} bytes; scored catch-up: ${caughtUp}; backfill: ${backfill.updated}/${backfill.scanned} labeled`,
           });
           await pruneOld(env).then(
             (c) => recordRun(env.DB, "retention", { notes: `pruned runs=${c.runs} digests=${c.digests} drafts=${c.drafts}` }),
@@ -1005,8 +1037,8 @@ export default {
 
       if (parsed.intent === "digest") {
         const latest = await env.DB.prepare(
-          "SELECT markdown FROM digests ORDER BY created_at DESC LIMIT 1"
-        ).first<{ markdown: string }>();
+          "SELECT markdown FROM digests WHERE profile_id = ? ORDER BY created_at DESC LIMIT 1"
+        ).bind(me.profileId).first<{ markdown: string }>();
         return json({ reply: parsed.reply, intent: parsed.intent, parsed, digest: latest?.markdown ?? "" });
       }
 
@@ -1077,8 +1109,8 @@ export default {
       const limited = await enforceRateLimit(env.RL_READ, request, me);
       if (limited) return limited;
       const latest = await env.DB.prepare(
-        "SELECT markdown FROM digests ORDER BY created_at DESC LIMIT 1"
-      ).first<{ markdown: string }>();
+        "SELECT markdown FROM digests WHERE profile_id = ? ORDER BY created_at DESC LIMIT 1"
+      ).bind(me.profileId).first<{ markdown: string }>();
       if (!latest) return new Response("no digest yet — cron runs 04:00 UTC daily", { status: 200 });
       return new Response(latest.markdown, {
         headers: { "content-type": "text/markdown; charset=utf-8" },

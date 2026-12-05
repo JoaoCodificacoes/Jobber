@@ -129,13 +129,14 @@ CREATE TABLE IF NOT EXISTS link_checks (
 -- Step 2: digest storage (added to production D1 via migration on deploy)
 CREATE TABLE IF NOT EXISTS digests (
   id         INTEGER PRIMARY KEY,
+  profile_id INTEGER NOT NULL DEFAULT 1,   -- digests are per user
   created_at INTEGER NOT NULL,
   since      INTEGER NOT NULL,             -- window is (since, until_at] on jobs.first_seen
   markdown   TEXT NOT NULL,
   until_at   INTEGER,                      -- NULL on digests built before scrape rounds
   round_id   INTEGER                       -- scrape_rounds.id that produced it
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_digests_round ON digests(round_id) WHERE round_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_digests_round ON digests(profile_id, round_id) WHERE round_id IS NOT NULL;
 
 -- Scrape rounds (migration 2026120400): one row per cron run. The digest is
 -- enqueued when done + failed reaches expected (or by a delayed fallback).
