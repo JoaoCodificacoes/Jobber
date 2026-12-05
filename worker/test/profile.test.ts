@@ -238,6 +238,6 @@ describe("resolveProfile", () => {
 
   it("denies an empty Clerk subject", async () => {
     const m = mockDb();
-    expect(await resolveProfile({ DB: m.db, ALLOWED_CLERK_USER_IDS: "" }, { via: "clerk", userId: "" })).toBeNull();
+    expect(await resolveProfile({ DB: m.db }, { via: "clerk", userId: "" })).toBeNull();
   });
 });
