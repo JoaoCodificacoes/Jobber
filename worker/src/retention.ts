@@ -45,12 +45,15 @@ export async function pruneOld(env: Env, now = Math.floor(Date.now() / 1000)): P
     [now - runsDays * day]
   );
 
-  // Always keep the latest digest.
+  // Keep each profile's newest digest: nextDigestWindow() uses it as the
+  // per-profile `since` watermark.
   const digests = await loop(
     env.DB,
     `DELETE FROM digests WHERE id IN (
-       SELECT id FROM digests WHERE created_at < ?
-         AND id NOT IN (SELECT id FROM digests ORDER BY created_at DESC, id DESC LIMIT 1)
+       SELECT id FROM (
+         SELECT id, created_at, ROW_NUMBER() OVER (PARTITION BY profile_id ORDER BY created_at DESC, id DESC) AS rn
+         FROM digests
+       ) WHERE rn > 1 AND created_at < ?
        LIMIT ${BATCH})`,
     [now - digestDays * day]
   );
@@ -59,7 +62,7 @@ export async function pruneOld(env: Env, now = Math.floor(Date.now() / 1000)): P
     env.DB,
     `DELETE FROM drafts WHERE id IN (
        SELECT id FROM (
-         SELECT id, ROW_NUMBER() OVER (PARTITION BY profile_id, job_hash ORDER BY created_at DESC, id DESC) AS rn
+         SELECT id, ROW_NUMBER() OVER (PARTITION BY profile_id, job_uid ORDER BY created_at DESC, id DESC) AS rn
          FROM drafts
        ) WHERE rn > ? LIMIT ${BATCH})`,
     [draftsKeep]

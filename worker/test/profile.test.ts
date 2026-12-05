@@ -5,7 +5,6 @@ import {
   loadProfileConfig,
   mergeIntoStoredJson,
   mergeProfileConfig,
-  parseAllowList,
   resolveProfile,
   skipLevels,
   validateProfileInput,
@@ -190,14 +189,6 @@ function mockDb(seed: {
 
 const OWNER = { id: 1, clerk_user_id: "user_owner", is_admin: 1 };
 
-describe("parseAllowList", () => {
-  it("splits, trims and drops empties", () => {
-    expect([...parseAllowList(" user_a, ,user_b ,")]).toEqual(["user_a", "user_b"]);
-    expect(parseAllowList(undefined).size).toBe(0);
-    expect(parseAllowList("").size).toBe(0);
-  });
-});
-
 describe("resolveProfile", () => {
   it("maps the legacy token to the owner profile as admin without touching the DB", async () => {
     const m = mockDb();
@@ -221,31 +212,21 @@ describe("resolveProfile", () => {
     expect(r).toEqual({ profileId: 7, userId: 2, isAdmin: false });
   });
 
-  it("denies an unknown Clerk user that is not allow-listed, with no writes", async () => {
+  it("auto-provisions any unknown Clerk user as non-admin with a fresh profile (open registration)", async () => {
     const m = mockDb({ users: [OWNER], profiles: [{ id: 1, user_id: 1 }] });
-    const r = await resolveProfile(
-      { DB: m.db, ALLOWED_CLERK_USER_IDS: "user_someone_else" },
-      { via: "clerk", userId: "user_stranger" }
-    );
-    expect(r).toBeNull();
-    expect(m.writes).toEqual([]);
-  });
-
-  it("denies everyone unknown when the allow-list is empty", async () => {
-    const m = mockDb();
-    expect(await resolveProfile({ DB: m.db, ALLOWED_CLERK_USER_IDS: "" }, { via: "clerk", userId: "user_x" })).toBeNull();
-  });
-
-  it("auto-provisions an allow-listed user as non-admin with a fresh profile", async () => {
-    const m = mockDb({ users: [OWNER], profiles: [{ id: 1, user_id: 1 }] });
-    const env = { DB: m.db, ALLOWED_CLERK_USER_IDS: "user_a, user_new" };
-    const r = await resolveProfile(env, { via: "clerk", userId: "user_new" });
+    const r = await resolveProfile({ DB: m.db }, { via: "clerk", userId: "user_stranger" });
     expect(r).toEqual({ profileId: 2, userId: 2, isAdmin: false });
     expect(m.writes).toEqual(["user", "profile"]);
     // second request reuses the rows
-    const again = await resolveProfile(env, { via: "clerk", userId: "user_new" });
+    const again = await resolveProfile({ DB: m.db }, { via: "clerk", userId: "user_stranger" });
     expect(again).toEqual(r);
     expect(m.writes).toEqual(["user", "profile"]);
+  });
+
+  it("auto-provisions even with no existing users at all", async () => {
+    const m = mockDb();
+    const r = await resolveProfile({ DB: m.db }, { via: "clerk", userId: "user_x" });
+    expect(r).toEqual({ profileId: 1, userId: 1, isAdmin: false });
   });
 
   it("creates a profile for an existing user row that has none", async () => {

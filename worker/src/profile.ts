@@ -161,16 +161,6 @@ export interface ResolvedProfile {
 
 interface PolicyEnv {
   DB: D1Database;
-  ALLOWED_CLERK_USER_IDS?: string;
-}
-
-export function parseAllowList(raw: string | undefined): Set<string> {
-  return new Set(
-    (raw ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0)
-  );
 }
 
 interface UserProfileRow {
@@ -210,7 +200,8 @@ export async function resolveProfile(
 
   let row = await lookupUser(env.DB, auth.userId);
   if (!row) {
-    if (!parseAllowList(env.ALLOWED_CLERK_USER_IDS).has(auth.userId)) return null;
+    // Open registration: any authenticated Clerk user is auto-provisioned
+    // (non-admin user + fresh empty profile) on first request.
     // INSERT OR IGNORE: a concurrent first request may have created it.
     await env.DB.prepare(
       "INSERT OR IGNORE INTO users (clerk_user_id, display_name, is_admin, created_at) VALUES (?, NULL, 0, ?)"

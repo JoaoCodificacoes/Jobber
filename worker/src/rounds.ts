@@ -119,45 +119,43 @@ export async function claimDigestEnqueue(db: D1Database, roundId: number, nowSec
 }
 
 /**
- * The next digest window: (end of the previous digest's window, now].
- * Legacy digests (before until_at existed) end at their created_at.
+ * The next digest window for a profile: (end of that profile's previous
+ * digest's window, now]. Legacy digests (before until_at existed) end at
+ * their created_at.
  */
-export async function nextDigestWindow(db: D1Database, nowSec: number): Promise<{ since: number; until: number; first: boolean }> {
+export async function nextDigestWindow(db: D1Database, profileId: number, nowSec: number): Promise<{ since: number; until: number; first: boolean }> {
   const row = await db
-    .prepare("SELECT MAX(COALESCE(until_at, created_at)) AS last FROM digests")
+    .prepare("SELECT MAX(COALESCE(until_at, created_at)) AS last FROM digests WHERE profile_id = ?")
+    .bind(profileId)
     .first<{ last: number | null }>();
   const since = row?.last ?? 0;
   return { since, until: Math.max(nowSec, since), first: row?.last == null };
 }
 
 /**
- * Store a digest. For a round, the insert and the digest_built_at guard run
- * in one D1 batch (a transaction), so at most one digest is stored per round
- * even if the completion message and the fallback race. Returns false if the
- * round's digest was already built (nothing stored).
+ * Store a digest for a profile. For a round, the partial unique index on
+ * (profile_id, round_id) makes the insert idempotent: at most one digest per
+ * profile per round, even if the completion message and the fallback race.
+ * Returns false if that profile's digest for the round already exists.
  */
 export async function commitDigest(
   db: D1Database,
-  d: { roundId: number | null; createdAt: number; since: number; until: number; markdown: string }
+  d: { profileId: number; roundId: number | null; createdAt: number; since: number; until: number; markdown: string }
 ): Promise<boolean> {
   if (d.roundId == null) {
     await db
-      .prepare("INSERT INTO digests (created_at, since, until_at, markdown) VALUES (?, ?, ?, ?)")
-      .bind(d.createdAt, d.since, d.until, d.markdown)
+      .prepare("INSERT INTO digests (profile_id, created_at, since, until_at, markdown) VALUES (?, ?, ?, ?, ?)")
+      .bind(d.profileId, d.createdAt, d.since, d.until, d.markdown)
       .run();
     return true;
   }
-  const [, upd] = await db.batch<{ id: number }>([
-    db
-      .prepare(
-        `INSERT INTO digests (created_at, since, until_at, round_id, markdown)
-         SELECT ?, ?, ?, ?, ?
-         WHERE EXISTS (SELECT 1 FROM scrape_rounds WHERE id = ? AND digest_built_at IS NULL)`
-      )
-      .bind(d.createdAt, d.since, d.until, d.roundId, d.markdown, d.roundId),
-    db
-      .prepare("UPDATE scrape_rounds SET digest_built_at = ? WHERE id = ? AND digest_built_at IS NULL RETURNING id")
-      .bind(d.createdAt, d.roundId),
-  ]);
-  return (upd.results?.length ?? 0) > 0;
+  try {
+    await db
+      .prepare("INSERT INTO digests (profile_id, created_at, since, until_at, round_id, markdown) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(d.profileId, d.createdAt, d.since, d.until, d.roundId, d.markdown)
+      .run();
+    return true;
+  } catch {
+    return false; // unique (profile_id, round_id) violation: already built
+  }
 }
