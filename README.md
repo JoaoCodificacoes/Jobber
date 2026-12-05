@@ -1,5 +1,7 @@
 # Jobber
 
+**Live app:** https://jobber-pipeline.joao-david-ferreira14.workers.dev
+
 Jobber is a €0-by-default, Europe-wide job pipeline that runs entirely on the
 Cloudflare free tier. Every morning it scrapes ~250 company job boards,
 normalizes and scores new postings against your profile, sends you a tiered
