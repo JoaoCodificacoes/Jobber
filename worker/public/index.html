@@ -540,6 +540,7 @@ async function clerkAuth() {
     clerkLoaded = true;
     try { await loadClerk(); } catch { return false; }
   }
+  listenForSignIn();
   if (window.Clerk.session) {
     const jwt = await window.Clerk.session.getToken();
     if (jwt) {
@@ -550,6 +551,17 @@ async function clerkAuth() {
     }
   }
   return false;
+}
+
+// Open the app whenever a Clerk session appears (modal sign-in, sign-up with
+// email verification, ...), however long it takes. Replaces a capped poll.
+let clerkListening = false;
+function listenForSignIn() {
+  if (clerkListening || !window.Clerk?.addListener) return;
+  clerkListening = true;
+  window.Clerk.addListener(({ session }) => {
+    if (session && !appRevealed) clerkAuth().then(ok => { if (ok) revealApp(); });
+  });
 }
 
 function revealApp() {
@@ -1073,6 +1085,9 @@ q("#signout").addEventListener("click", signOut);
 q("#cover-signin").addEventListener("click", async () => {
   try {
     if (window.Clerk?.load && !clerkLoaded) { clerkLoaded = true; await loadClerk(); }
+    listenForSignIn();
+    // Already signed in: Clerk refuses to render sign-in, so just open the app.
+    if (window.Clerk?.session) { if (await clerkAuth()) revealApp(); return; }
     window.Clerk?.openSignIn?.();
   } catch {}
 });
@@ -1093,6 +1108,8 @@ window.addEventListener("clerk:ready", () => { if (!appRevealed && clerkUiReady(
     if (window.Clerk?.load && !window.__clerkFailed && clerkUiReady()) {
       if (await clerkAuth()) { clearInterval(timer); revealApp(); return; }
       showCoverCard();
+      // Clerk is loaded: the session listener takes over from here.
+      if (clerkListening) clearInterval(timer);
     } else {
       if (waited >= 4000) showCoverCard();
     }
