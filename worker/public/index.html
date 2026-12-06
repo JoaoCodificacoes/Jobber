@@ -209,6 +209,9 @@
   .section-title h2 { font-size: 21px; font-weight: 400; font-style: italic; }
   .section-title .rule { height: 1px; background: var(--rule); margin-top: 8px; }
   .empty { color: var(--ink-3); font-style: italic; margin-top: 14px; }
+  #load-error { margin: 14px 0 0; padding: 10px 14px; border: 1px solid var(--rule); color: var(--warn);
+    display: flex; gap: 14px; align-items: center; justify-content: space-between; }
+  #load-error[hidden] { display: none; }
 
   /* ============ chat ============ */
   .chat-wrap { display: flex; flex-direction: column; min-height: calc(100vh - 220px); }
@@ -403,6 +406,7 @@
     </div>
   </header>
 
+  <div id="load-error" role="alert" hidden></div>
   <main id="main"></main>
 
   <footer class="micro">
@@ -619,16 +623,43 @@ async function signOut() {
 }
 
 // ---------- data ----------
+// Each list loads on its own: one failure must not blank the whole app.
 async function loadAll() {
-  const [apps, jobs, drafts] = await Promise.all([
+  const results = await Promise.allSettled([
     api("/applications").then(r => r.json()),
     api("/jobs?level=junior").then(r => r.json()),
-    api("/drafts").then(r => r.json()).catch(() => ({ drafts: [] })),
+    api("/drafts").then(r => r.json()),
   ]);
+  if (!appRevealed) return; // session lost while loading: the cover is back
+  const [apps, jobs, drafts] = results.map(r => r.status === "fulfilled" ? r.value : {});
   state.applications = apps.applications ?? [];
   state.jobs = jobs.jobs ?? [];
   state.drafts = drafts.drafts ?? [];
   render();
+  const failed = results.filter(r => r.status === "rejected").map(r => r.reason);
+  if (failed.length) await showLoadError(failed);
+  else q("#load-error").hidden = true;
+}
+
+// Unauthenticated requests get 404 from the worker (routes stay invisible),
+// so a 404 with no Clerk session means "signed out", not "missing".
+async function showLoadError(reasons) {
+  const res = reasons.find(r => r instanceof Response);
+  if (res && (res.status === 401 || res.status === 404) && !window.Clerk?.session) { backToSignIn(); return; }
+  let msg = "Some of your data could not be loaded.";
+  if (res?.status === 403) msg = (await res.text().catch(() => "")) || "This account is not enabled.";
+  else if (res?.status === 404) msg = "The server did not accept your sign-in. Try signing out and in again.";
+  else if (res?.status === 429) msg = "Too many requests. Wait a minute, then retry.";
+  const box = q("#load-error");
+  box.replaceChildren();
+  const text = document.createElement("span");
+  text.textContent = msg;
+  const retry = document.createElement("button");
+  retry.className = "btn";
+  retry.textContent = "Retry";
+  retry.addEventListener("click", () => { box.hidden = true; loadAll(); });
+  box.append(text, retry);
+  box.hidden = false;
 }
 
 // ---------- job card ----------
