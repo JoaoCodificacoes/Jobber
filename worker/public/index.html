@@ -579,6 +579,9 @@ function listenForSignIn() {
   clerkListening = true;
   window.Clerk.addListener(({ session }) => {
     if (session && !appRevealed) clerkAuth().then(ok => { if (ok) revealApp(); });
+    // Signed out elsewhere (another tab, session revoked): back to the cover
+    // now instead of on the next failing request.
+    else if (session === null && appRevealed) backToSignIn();
   });
 }
 
