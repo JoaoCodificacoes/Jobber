@@ -41,9 +41,11 @@ binding = "BROWSER"
 # Clerk (publishable values only - public by design; sk stays a secret)
 [vars]
 CLERK_FAPI_HOST = "settled-crane-6668.clerk.accounts.dev"
-# Comma-separated origins allowed as the JWT `azp` claim, e.g.
-# "https://jobber.<account>.workers.dev". Empty = azp is not checked.
-CLERK_AUTHORIZED_PARTIES = ""
+# Comma-separated origins allowed as the JWT `azp` claim (the page origin
+# Clerk issued the session token on). Keep in step with WORKER_ORIGIN: add a
+# custom domain or http://localhost:3000 here before signing in from there,
+# or the worker rejects those tokens. Empty = azp is not checked.
+CLERK_AUTHORIZED_PARTIES = "https://jobber-pipeline.joao-david-ferreira14.workers.dev"
 CLERK_PUBLISHABLE_KEY = "pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
 # Public origin of this worker (used for Clerk allowed origins)
 WORKER_ORIGIN = "https://jobber-pipeline.joao-david-ferreira14.workers.dev"

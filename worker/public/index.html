@@ -106,6 +106,8 @@
   .cover-mark span:nth-child(6) { animation-delay: 0.4s; }
   #cover-cta { margin-top: 44px; animation: coverIn 0.8s var(--ease-spring) 0.55s both; }
   #cover-cta[hidden] { display: none; }
+  #cover-error { margin-top: 18px; max-width: 360px; color: var(--ink-3); font-size: 14px; text-align: center; }
+  #cover-error[hidden] { display: none; }
   #cover .btn {
     border-radius: 999px; border: none; font-family: inherit;
     font-size: 15px; letter-spacing: 0; text-transform: none; font-weight: 600;
@@ -207,6 +209,9 @@
   .section-title h2 { font-size: 21px; font-weight: 400; font-style: italic; }
   .section-title .rule { height: 1px; background: var(--rule); margin-top: 8px; }
   .empty { color: var(--ink-3); font-style: italic; margin-top: 14px; }
+  #load-error { margin: 14px 0 0; padding: 10px 14px; border: 1px solid var(--rule); color: var(--warn);
+    display: flex; gap: 14px; align-items: center; justify-content: space-between; }
+  #load-error[hidden] { display: none; }
 
   /* ============ chat ============ */
   .chat-wrap { display: flex; flex-direction: column; min-height: calc(100vh - 220px); }
@@ -381,6 +386,7 @@
     <div id="cover-cta" hidden>
       <button class="btn primary big" id="cover-signin">Find jobs<span class="cta-arrows" aria-hidden="true"><i>&rarr;</i><i>&rarr;</i></span></button>
     </div>
+    <p id="cover-error" role="alert" hidden></p>
   </div>
 </div>
 
@@ -400,6 +406,7 @@
     </div>
   </header>
 
+  <div id="load-error" role="alert" hidden></div>
   <main id="main"></main>
 
   <footer class="micro">
@@ -413,7 +420,10 @@
 </aside>
 
 <script>
-let TOKEN = localStorage.getItem("jobber_token");
+// The static digest-token login is retired in the UI (Clerk only); drop any
+// copy an older version left behind. The worker still accepts DIGEST_TOKEN
+// for its own service-binding calls and admin scripts.
+localStorage.removeItem("jobber_token");
 let clerkLoaded = false;
 let appRevealed = false;
 </script>
@@ -447,26 +457,33 @@ let appRevealed = false;
 // (window.__internal_ClerkUICtor) and must be passed to Clerk.load() for
 // openSignIn to work. clerk-js v5 (the fallback) bundles them already.
 function clerkUiReady() { return !!window.__internal_ClerkUICtor || !!window.__clerkV5; }
+// Clerk can be loaded once only; remember whether the UI components came with it.
+let clerkHasUi = false;
 async function loadClerk() {
   const opts = window.__internal_ClerkUICtor ? { ui: { ClerkUI: window.__internal_ClerkUICtor } } : undefined;
+  clerkHasUi = !!opts || !!window.__clerkV5;
   return window.Clerk.load(opts);
 }
 
-// Clerk session JWTs live ~60s, so fetch a fresh one per request instead of caching it.
+// Clerk session JWTs live ~60s, so fetch a fresh one per request instead of
+// caching it. Never fall back to an older token: it would be expired.
 async function freshToken() {
-  if (window.Clerk?.session) {
-    try {
-      const t = await window.Clerk.session.getToken();
-      if (t) { TOKEN = t; return t; }
-    } catch {}
-  }
-  return TOKEN;
+  if (!window.Clerk?.session) return null;
+  try { return (await window.Clerk.session.getToken()) || null; } catch { return null; }
+}
+
+// A token for a request, or back to the cover when the session is gone
+// (signed out in another tab, session expired or revoked).
+async function authToken() {
+  const t = await freshToken();
+  if (!t) { backToSignIn(); throw new Response(null, { status: 401 }); }
+  return t;
 }
 
 const api = async (path, opts = {}) => {
-  const t = await freshToken();
+  const t = await authToken();
   const headers = new Headers(opts.headers || {});
-  if (t) headers.set("Authorization", "Bearer " + t);
+  headers.set("Authorization", "Bearer " + t);
   return fetch(path, { ...opts, headers }).then(r => r.ok ? r : Promise.reject(r));
 };
 
@@ -475,11 +492,12 @@ document.addEventListener("click", async e => {
   const a = e.target.closest("a[data-draft]");
   if (!a) return;
   e.preventDefault();
-  const t = await freshToken();
+  let t;
+  try { t = await authToken(); } catch { return; }
   const w = window.open("", "_blank");
   try {
     const method = a.dataset.method || "GET";
-    const res = await fetch(a.getAttribute("href"), { method, ...(t ? { headers: { "Authorization": "Bearer " + t } } : {}) });
+    const res = await fetch(a.getAttribute("href"), { method, headers: { "Authorization": "Bearer " + t } });
     if (!res.ok) throw new Error("draft failed");
     const blobUrl = URL.createObjectURL(await res.blob());
     if (w) w.location.href = blobUrl; else location.href = blobUrl;
@@ -534,17 +552,18 @@ function mdToHtml(md) {
 
 // ---------- auth ----------
 async function clerkAuth() {
-  if (TOKEN) return true;
   if (!window.Clerk?.load) return false;
   if (!clerkLoaded) {
     clerkLoaded = true;
-    try { await loadClerk(); } catch { return false; }
+    try { await loadClerk(); } catch {
+      coverError("The sign-in service could not start. Check your connection, then reload.");
+      return false;
+    }
   }
+  listenForSignIn();
   if (window.Clerk.session) {
-    const jwt = await window.Clerk.session.getToken();
+    const jwt = await freshToken();
     if (jwt) {
-      TOKEN = jwt;
-      localStorage.removeItem("jobber_token");
       q("#whoami").textContent = "clerk: " + (window.Clerk.user?.username ?? window.Clerk.user?.firstName ?? "signed in");
       return true;
     }
@@ -552,39 +571,101 @@ async function clerkAuth() {
   return false;
 }
 
+// Open the app whenever a Clerk session appears (modal sign-in, sign-up with
+// email verification, ...), however long it takes. Replaces a capped poll.
+let clerkListening = false;
+function listenForSignIn() {
+  if (clerkListening || !window.Clerk?.addListener) return;
+  clerkListening = true;
+  window.Clerk.addListener(({ session }) => {
+    if (session && !appRevealed) clerkAuth().then(ok => { if (ok) revealApp(); });
+    // Signed out elsewhere (another tab, session revoked): back to the cover
+    // now instead of on the next failing request.
+    else if (session === null && appRevealed) backToSignIn();
+  });
+}
+
+let coverHideTimer;
 function revealApp() {
   if (appRevealed) return;
   appRevealed = true;
   const cover = q("#cover");
   cover.classList.add("out");
-  setTimeout(() => cover.style.display = "none", 750);
+  coverHideTimer = setTimeout(() => cover.style.display = "none", 750);
   const app = q("#app");
   app.hidden = false;
   requestAnimationFrame(() => requestAnimationFrame(() => app.classList.add("in")));
   loadAll();
 }
 
+// Session lost while the app is open: show the cover again. The Clerk
+// session listener reopens the app after the next sign-in.
+function backToSignIn() {
+  if (!appRevealed) return;
+  appRevealed = false;
+  clearTimeout(coverHideTimer);
+  const app = q("#app");
+  app.classList.remove("in");
+  app.hidden = true;
+  const cover = q("#cover");
+  cover.style.display = "";
+  cover.classList.remove("out");
+  showCoverCard();
+}
+
 function showCoverCard() {
   q("#cover-cta").hidden = false;
 }
 
+function coverError(msg) {
+  const el = q("#cover-error");
+  el.textContent = msg;
+  el.hidden = false;
+}
+
 async function signOut() {
   try { if (window.Clerk?.session) await window.Clerk.signOut(); } catch {}
-  localStorage.removeItem("jobber_token");
   location.reload();
 }
 
 // ---------- data ----------
+// Each list loads on its own: one failure must not blank the whole app.
 async function loadAll() {
-  const [apps, jobs, drafts] = await Promise.all([
+  const results = await Promise.allSettled([
     api("/applications").then(r => r.json()),
     api("/jobs?level=junior").then(r => r.json()),
-    api("/drafts").then(r => r.json()).catch(() => ({ drafts: [] })),
+    api("/drafts").then(r => r.json()),
   ]);
+  if (!appRevealed) return; // session lost while loading: the cover is back
+  const [apps, jobs, drafts] = results.map(r => r.status === "fulfilled" ? r.value : {});
   state.applications = apps.applications ?? [];
   state.jobs = jobs.jobs ?? [];
   state.drafts = drafts.drafts ?? [];
   render();
+  const failed = results.filter(r => r.status === "rejected").map(r => r.reason);
+  if (failed.length) await showLoadError(failed);
+  else q("#load-error").hidden = true;
+}
+
+// Unauthenticated requests get 404 from the worker (routes stay invisible),
+// so a 404 with no Clerk session means "signed out", not "missing".
+async function showLoadError(reasons) {
+  const res = reasons.find(r => r instanceof Response);
+  if (res && (res.status === 401 || res.status === 404) && !window.Clerk?.session) { backToSignIn(); return; }
+  let msg = "Some of your data could not be loaded.";
+  if (res?.status === 403) msg = (await res.text().catch(() => "")) || "This account is not enabled.";
+  else if (res?.status === 404) msg = "The server did not accept your sign-in. Try signing out and in again.";
+  else if (res?.status === 429) msg = "Too many requests. Wait a minute, then retry.";
+  const box = q("#load-error");
+  box.replaceChildren();
+  const text = document.createElement("span");
+  text.textContent = msg;
+  const retry = document.createElement("button");
+  retry.className = "btn";
+  retry.textContent = "Retry";
+  retry.addEventListener("click", () => { box.hidden = true; loadAll(); });
+  box.append(text, retry);
+  box.hidden = false;
 }
 
 // ---------- job card ----------
@@ -725,10 +806,10 @@ async function sendChat() {
   const typing = typingBubble(log);
   let data;
   try {
-    const chatToken = await freshToken();
+    const chatToken = await authToken();
     const res = await fetch("/chat", {
       method: "POST",
-      headers: { "content-type": "application/json", ...(chatToken ? { "Authorization": "Bearer " + chatToken } : {}) },
+      headers: { "content-type": "application/json", "Authorization": "Bearer " + chatToken },
       body: JSON.stringify({ message: text }),
     });
     if (!res.ok) throw new Error("chat failed");
@@ -898,7 +979,7 @@ async function renderSettings(main) {
           </div>
           ${p.configured && !p.isDefault ? `<button class="btn" data-default="${esc(p.provider)}">Make default</button>` : ""}
           <button class="btn" data-remove="${esc(p.provider)}" ${p.configured ? "" : "disabled"}>Remove</button>
-        </div>`).join("") : `<div class="empty">Could not load providers &mdash; check the token.</div>`}
+        </div>`).join("") : `<div class="empty">Could not load providers &mdash; try signing in again.</div>`}
       <div class="btnrow" style="margin-top:22px">
         <select id="ai-provider" aria-label="provider">
           ${providers.map(p => `<option value="${esc(p.provider)}">${esc(p.label)}</option>`).join("")}
@@ -951,7 +1032,7 @@ const PROFILE_LISTS = [
   ["dealbreakers", "Dealbreakers"],
 ];
 function renderSearchProfileForm(prof) {
-  if (!prof?.config) return `<div class="empty">Could not load the search profile &mdash; check the token.</div>`;
+  if (!prof?.config) return `<div class="empty">Could not load the search profile &mdash; try signing in again.</div>`;
   const c = prof.config;
   return `<div class="search-profile">
     <p class="micro">Used by AI scoring for new jobs and the nightly catch-up. Comma-separated lists.
@@ -1073,28 +1154,38 @@ q("#signout").addEventListener("click", signOut);
 q("#cover-signin").addEventListener("click", async () => {
   try {
     if (window.Clerk?.load && !clerkLoaded) { clerkLoaded = true; await loadClerk(); }
-    window.Clerk?.openSignIn?.();
-  } catch {}
+    listenForSignIn();
+    // Already signed in: Clerk refuses to render sign-in, so just open the app.
+    if (window.Clerk?.session) { if (await clerkAuth()) revealApp(); return; }
+    if (!window.Clerk?.load) throw new Error("clerk-js not loaded");
+    // Without the @clerk/ui components the modal cannot render: use Clerk's
+    // hosted sign-in page, which returns here afterwards.
+    if (clerkHasUi) window.Clerk.openSignIn();
+    else await window.Clerk.redirectToSignIn({ signInFallbackRedirectUrl: location.href });
+  } catch {
+    coverError("Sign-in could not start. Check your connection or allow this site in your content blocker, then reload.");
+  }
 });
 
-window.addEventListener("clerk:ready", () => { if (!appRevealed && clerkUiReady()) showCoverCard(); });
-
 (function boot() {
-  if (TOKEN) {
-    api("/jobs").then(revealApp).catch(() => {
-      localStorage.removeItem("jobber_token");
-      TOKEN = null;
-      showCoverCard();
-    });
-  }
   let waited = 0;
   const timer = setInterval(async () => {
     if (appRevealed) { clearInterval(timer); return; }
-    if (window.Clerk?.load && !window.__clerkFailed && clerkUiReady()) {
+    // Load Clerk once the UI components are in, or without them if their
+    // script failed: an existing session still works and the button falls
+    // back to the hosted sign-in page.
+    if (window.Clerk?.load && !window.__clerkFailed && (clerkUiReady() || window.__clerkUiFailed)) {
       if (await clerkAuth()) { clearInterval(timer); revealApp(); return; }
       showCoverCard();
+      // Clerk is loaded: the session listener takes over from here.
+      if (clerkListening) clearInterval(timer);
     } else {
       if (waited >= 4000) showCoverCard();
+      if (window.__clerkFailed) {
+        coverError("The sign-in service failed to load. Check your connection or allow this site in your content blocker, then reload.");
+        clearInterval(timer);
+        return;
+      }
     }
     waited += 500;
     if (waited > 120000) clearInterval(timer);

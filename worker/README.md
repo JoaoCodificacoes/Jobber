@@ -22,7 +22,7 @@ using the `CLOUDFLARE_API_TOKEN` repo secret. Manual: `npm run deploy` (needs a 
 
 ## UI (public/index.html)
 
-Chat-first briefing. The cover screen signs you in (Clerk, digest-token fallback)
+Chat-first briefing. The cover screen signs you in with Clerk
 and animates into the app. Default view is the chat: `POST /chat` parses each
 message into a structured intent (rules first, small model fallback) and answers
 with data — digest, job matches, pipeline, draft candidates. Track/draft turns
