@@ -106,6 +106,8 @@
   .cover-mark span:nth-child(6) { animation-delay: 0.4s; }
   #cover-cta { margin-top: 44px; animation: coverIn 0.8s var(--ease-spring) 0.55s both; }
   #cover-cta[hidden] { display: none; }
+  #cover-error { margin-top: 18px; max-width: 360px; color: var(--ink-3); font-size: 14px; text-align: center; }
+  #cover-error[hidden] { display: none; }
   #cover .btn {
     border-radius: 999px; border: none; font-family: inherit;
     font-size: 15px; letter-spacing: 0; text-transform: none; font-weight: 600;
@@ -381,6 +383,7 @@
     <div id="cover-cta" hidden>
       <button class="btn primary big" id="cover-signin">Find jobs<span class="cta-arrows" aria-hidden="true"><i>&rarr;</i><i>&rarr;</i></span></button>
     </div>
+    <p id="cover-error" role="alert" hidden></p>
   </div>
 </div>
 
@@ -447,8 +450,11 @@ let appRevealed = false;
 // (window.__internal_ClerkUICtor) and must be passed to Clerk.load() for
 // openSignIn to work. clerk-js v5 (the fallback) bundles them already.
 function clerkUiReady() { return !!window.__internal_ClerkUICtor || !!window.__clerkV5; }
+// Clerk can be loaded once only; remember whether the UI components came with it.
+let clerkHasUi = false;
 async function loadClerk() {
   const opts = window.__internal_ClerkUICtor ? { ui: { ClerkUI: window.__internal_ClerkUICtor } } : undefined;
+  clerkHasUi = !!opts || !!window.__clerkV5;
   return window.Clerk.load(opts);
 }
 
@@ -578,6 +584,12 @@ function revealApp() {
 
 function showCoverCard() {
   q("#cover-cta").hidden = false;
+}
+
+function coverError(msg) {
+  const el = q("#cover-error");
+  el.textContent = msg;
+  el.hidden = false;
 }
 
 async function signOut() {
@@ -1088,8 +1100,14 @@ q("#cover-signin").addEventListener("click", async () => {
     listenForSignIn();
     // Already signed in: Clerk refuses to render sign-in, so just open the app.
     if (window.Clerk?.session) { if (await clerkAuth()) revealApp(); return; }
-    window.Clerk?.openSignIn?.();
-  } catch {}
+    if (!window.Clerk?.load) throw new Error("clerk-js not loaded");
+    // Without the @clerk/ui components the modal cannot render: use Clerk's
+    // hosted sign-in page, which returns here afterwards.
+    if (clerkHasUi) window.Clerk.openSignIn();
+    else await window.Clerk.redirectToSignIn({ signInFallbackRedirectUrl: location.href });
+  } catch {
+    coverError("Sign-in could not start. Check your connection or allow this site in your content blocker, then reload.");
+  }
 });
 
 window.addEventListener("clerk:ready", () => { if (!appRevealed && clerkUiReady()) showCoverCard(); });
@@ -1105,13 +1123,21 @@ window.addEventListener("clerk:ready", () => { if (!appRevealed && clerkUiReady(
   let waited = 0;
   const timer = setInterval(async () => {
     if (appRevealed) { clearInterval(timer); return; }
-    if (window.Clerk?.load && !window.__clerkFailed && clerkUiReady()) {
+    // Load Clerk once the UI components are in, or without them if their
+    // script failed: an existing session still works and the button falls
+    // back to the hosted sign-in page.
+    if (window.Clerk?.load && !window.__clerkFailed && (clerkUiReady() || window.__clerkUiFailed)) {
       if (await clerkAuth()) { clearInterval(timer); revealApp(); return; }
       showCoverCard();
       // Clerk is loaded: the session listener takes over from here.
       if (clerkListening) clearInterval(timer);
     } else {
       if (waited >= 4000) showCoverCard();
+      if (window.__clerkFailed) {
+        coverError("The sign-in service failed to load. Check your connection or allow this site in your content blocker, then reload.");
+        clearInterval(timer);
+        return;
+      }
     }
     waited += 500;
     if (waited > 120000) clearInterval(timer);
