@@ -1161,8 +1161,6 @@ q("#cover-signin").addEventListener("click", async () => {
   }
 });
 
-window.addEventListener("clerk:ready", () => { if (!appRevealed && clerkUiReady()) showCoverCard(); });
-
 (function boot() {
   let waited = 0;
   const timer = setInterval(async () => {
