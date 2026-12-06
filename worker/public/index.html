@@ -555,11 +555,14 @@ async function clerkAuth() {
   if (!window.Clerk?.load) return false;
   if (!clerkLoaded) {
     clerkLoaded = true;
-    try { await loadClerk(); } catch { return false; }
+    try { await loadClerk(); } catch {
+      coverError("The sign-in service could not start. Check your connection, then reload.");
+      return false;
+    }
   }
   listenForSignIn();
   if (window.Clerk.session) {
-    const jwt = await window.Clerk.session.getToken();
+    const jwt = await freshToken();
     if (jwt) {
       q("#whoami").textContent = "clerk: " + (window.Clerk.user?.username ?? window.Clerk.user?.firstName ?? "signed in");
       return true;
