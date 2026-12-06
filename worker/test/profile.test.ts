@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FakeD1 } from "./fake-d1";
 import { DEFAULT_PROFILE } from "../src/ai.js";
 import {
   LIMITS,
@@ -161,11 +162,9 @@ function mockDb(seed: {
             const p = profiles.filter((x) => x.user_id === u.id).sort((a, b) => a.id - b.id)[0];
             return { user_id: u.id, is_admin: u.is_admin, profile_id: p?.id ?? null } as T;
           }
-          if (sql.startsWith("INSERT INTO profiles")) {
-            writes.push("profile");
-            const id = Math.max(0, ...profiles.map((p) => p.id)) + 1;
-            profiles.push({ id, user_id: args[0] as number });
-            return { id } as T;
+          if (sql.startsWith("SELECT id FROM profiles WHERE user_id = ?")) {
+            const p = profiles.filter((x) => x.user_id === args[0]).sort((a, b) => a.id - b.id)[0];
+            return (p ? { id: p.id } : null) as T;
           }
           throw new Error(`unexpected first(): ${sql}`);
         },
@@ -175,6 +174,14 @@ function mockDb(seed: {
             if (!users.some((u) => u.clerk_user_id === args[0])) {
               const id = Math.max(0, ...users.map((u) => u.id)) + 1;
               users.push({ id, clerk_user_id: args[0] as string, is_admin: 0 });
+            }
+            return { meta: { changes: 1 } };
+          }
+          if (sql.startsWith("INSERT INTO profiles")) {
+            if (!profiles.some((p) => p.user_id === args[0])) {
+              writes.push("profile");
+              const id = Math.max(0, ...profiles.map((p) => p.id)) + 1;
+              profiles.push({ id, user_id: args[0] as number });
             }
             return { meta: { changes: 1 } };
           }
@@ -234,6 +241,20 @@ describe("resolveProfile", () => {
     const r = await resolveProfile({ DB: m.db }, { via: "clerk", userId: "user_owner" });
     expect(r).toEqual({ profileId: 1, userId: 1, isAdmin: true });
     expect(m.writes).toEqual(["profile"]);
+  });
+
+  it("creates one profile when a new user's first requests arrive in parallel", async () => {
+    // The UI loads /applications, /jobs and /drafts at once right after the
+    // first sign-in; each request runs resolveProfile concurrently.
+    const fake = FakeD1.withSchema();
+    const env = { DB: fake as unknown as D1Database };
+    const auth = { via: "clerk" as const, userId: "user_new" };
+    const rs = await Promise.all([resolveProfile(env, auth), resolveProfile(env, auth), resolveProfile(env, auth)]);
+    const rows = fake.sqlite
+      .prepare("SELECT p.id, p.user_id FROM profiles p JOIN users u ON u.id = p.user_id WHERE u.clerk_user_id = 'user_new'")
+      .all() as { id: number; user_id: number }[];
+    expect(rows).toHaveLength(1);
+    for (const r of rs) expect(r).toEqual({ profileId: rows[0].id, userId: rows[0].user_id, isAdmin: false });
   });
 
   it("denies an empty Clerk subject", async () => {

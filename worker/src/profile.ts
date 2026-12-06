@@ -180,12 +180,23 @@ async function lookupUser(db: D1Database, clerkUserId: string): Promise<UserProf
     .first<UserProfileRow>();
 }
 
+// Create the user's profile unless one exists, then return the first one.
+// The check and the insert are one statement: D1 runs writes one at a time,
+// so the parallel first requests after a sign-up cannot each insert a
+// profile (an empty duplicate would still be scored every night).
 async function createProfile(db: D1Database, userId: number): Promise<number> {
+  await db
+    .prepare(
+      `INSERT INTO profiles (user_id, config_json)
+       SELECT ?, '{}' WHERE NOT EXISTS (SELECT 1 FROM profiles WHERE user_id = ?)`
+    )
+    .bind(userId, userId)
+    .run();
   const row = await db
-    .prepare("INSERT INTO profiles (user_id, config_json) VALUES (?, '{}') RETURNING id")
+    .prepare("SELECT id FROM profiles WHERE user_id = ? ORDER BY id LIMIT 1")
     .bind(userId)
     .first<{ id: number }>();
-  if (!row) throw new Error("profile insert returned no id");
+  if (!row) throw new Error("profile insert left no profile");
   return row.id;
 }
 
