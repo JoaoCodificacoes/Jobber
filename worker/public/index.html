@@ -416,7 +416,6 @@
 </aside>
 
 <script>
-let TOKEN = null;
 // The static digest-token login is retired in the UI (Clerk only); drop any
 // copy an older version left behind. The worker still accepts DIGEST_TOKEN
 // for its own service-binding calls and admin scripts.
@@ -462,21 +461,25 @@ async function loadClerk() {
   return window.Clerk.load(opts);
 }
 
-// Clerk session JWTs live ~60s, so fetch a fresh one per request instead of caching it.
+// Clerk session JWTs live ~60s, so fetch a fresh one per request instead of
+// caching it. Never fall back to an older token: it would be expired.
 async function freshToken() {
-  if (window.Clerk?.session) {
-    try {
-      const t = await window.Clerk.session.getToken();
-      if (t) { TOKEN = t; return t; }
-    } catch {}
-  }
-  return TOKEN;
+  if (!window.Clerk?.session) return null;
+  try { return (await window.Clerk.session.getToken()) || null; } catch { return null; }
+}
+
+// A token for a request, or back to the cover when the session is gone
+// (signed out in another tab, session expired or revoked).
+async function authToken() {
+  const t = await freshToken();
+  if (!t) { backToSignIn(); throw new Response(null, { status: 401 }); }
+  return t;
 }
 
 const api = async (path, opts = {}) => {
-  const t = await freshToken();
+  const t = await authToken();
   const headers = new Headers(opts.headers || {});
-  if (t) headers.set("Authorization", "Bearer " + t);
+  headers.set("Authorization", "Bearer " + t);
   return fetch(path, { ...opts, headers }).then(r => r.ok ? r : Promise.reject(r));
 };
 
@@ -485,11 +488,12 @@ document.addEventListener("click", async e => {
   const a = e.target.closest("a[data-draft]");
   if (!a) return;
   e.preventDefault();
-  const t = await freshToken();
+  let t;
+  try { t = await authToken(); } catch { return; }
   const w = window.open("", "_blank");
   try {
     const method = a.dataset.method || "GET";
-    const res = await fetch(a.getAttribute("href"), { method, ...(t ? { headers: { "Authorization": "Bearer " + t } } : {}) });
+    const res = await fetch(a.getAttribute("href"), { method, headers: { "Authorization": "Bearer " + t } });
     if (!res.ok) throw new Error("draft failed");
     const blobUrl = URL.createObjectURL(await res.blob());
     if (w) w.location.href = blobUrl; else location.href = blobUrl;
@@ -553,7 +557,6 @@ async function clerkAuth() {
   if (window.Clerk.session) {
     const jwt = await window.Clerk.session.getToken();
     if (jwt) {
-      TOKEN = jwt;
       q("#whoami").textContent = "clerk: " + (window.Clerk.user?.username ?? window.Clerk.user?.firstName ?? "signed in");
       return true;
     }
@@ -572,16 +575,32 @@ function listenForSignIn() {
   });
 }
 
+let coverHideTimer;
 function revealApp() {
   if (appRevealed) return;
   appRevealed = true;
   const cover = q("#cover");
   cover.classList.add("out");
-  setTimeout(() => cover.style.display = "none", 750);
+  coverHideTimer = setTimeout(() => cover.style.display = "none", 750);
   const app = q("#app");
   app.hidden = false;
   requestAnimationFrame(() => requestAnimationFrame(() => app.classList.add("in")));
   loadAll();
+}
+
+// Session lost while the app is open: show the cover again. The Clerk
+// session listener reopens the app after the next sign-in.
+function backToSignIn() {
+  if (!appRevealed) return;
+  appRevealed = false;
+  clearTimeout(coverHideTimer);
+  const app = q("#app");
+  app.classList.remove("in");
+  app.hidden = true;
+  const cover = q("#cover");
+  cover.style.display = "";
+  cover.classList.remove("out");
+  showCoverCard();
 }
 
 function showCoverCard() {
@@ -750,10 +769,10 @@ async function sendChat() {
   const typing = typingBubble(log);
   let data;
   try {
-    const chatToken = await freshToken();
+    const chatToken = await authToken();
     const res = await fetch("/chat", {
       method: "POST",
-      headers: { "content-type": "application/json", ...(chatToken ? { "Authorization": "Bearer " + chatToken } : {}) },
+      headers: { "content-type": "application/json", "Authorization": "Bearer " + chatToken },
       body: JSON.stringify({ message: text }),
     });
     if (!res.ok) throw new Error("chat failed");
