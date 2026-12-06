@@ -416,7 +416,11 @@
 </aside>
 
 <script>
-let TOKEN = localStorage.getItem("jobber_token");
+let TOKEN = null;
+// The static digest-token login is retired in the UI (Clerk only); drop any
+// copy an older version left behind. The worker still accepts DIGEST_TOKEN
+// for its own service-binding calls and admin scripts.
+localStorage.removeItem("jobber_token");
 let clerkLoaded = false;
 let appRevealed = false;
 </script>
@@ -540,7 +544,6 @@ function mdToHtml(md) {
 
 // ---------- auth ----------
 async function clerkAuth() {
-  if (TOKEN) return true;
   if (!window.Clerk?.load) return false;
   if (!clerkLoaded) {
     clerkLoaded = true;
@@ -551,7 +554,6 @@ async function clerkAuth() {
     const jwt = await window.Clerk.session.getToken();
     if (jwt) {
       TOKEN = jwt;
-      localStorage.removeItem("jobber_token");
       q("#whoami").textContent = "clerk: " + (window.Clerk.user?.username ?? window.Clerk.user?.firstName ?? "signed in");
       return true;
     }
@@ -594,7 +596,6 @@ function coverError(msg) {
 
 async function signOut() {
   try { if (window.Clerk?.session) await window.Clerk.signOut(); } catch {}
-  localStorage.removeItem("jobber_token");
   location.reload();
 }
 
@@ -922,7 +923,7 @@ async function renderSettings(main) {
           </div>
           ${p.configured && !p.isDefault ? `<button class="btn" data-default="${esc(p.provider)}">Make default</button>` : ""}
           <button class="btn" data-remove="${esc(p.provider)}" ${p.configured ? "" : "disabled"}>Remove</button>
-        </div>`).join("") : `<div class="empty">Could not load providers &mdash; check the token.</div>`}
+        </div>`).join("") : `<div class="empty">Could not load providers &mdash; try signing in again.</div>`}
       <div class="btnrow" style="margin-top:22px">
         <select id="ai-provider" aria-label="provider">
           ${providers.map(p => `<option value="${esc(p.provider)}">${esc(p.label)}</option>`).join("")}
@@ -975,7 +976,7 @@ const PROFILE_LISTS = [
   ["dealbreakers", "Dealbreakers"],
 ];
 function renderSearchProfileForm(prof) {
-  if (!prof?.config) return `<div class="empty">Could not load the search profile &mdash; check the token.</div>`;
+  if (!prof?.config) return `<div class="empty">Could not load the search profile &mdash; try signing in again.</div>`;
   const c = prof.config;
   return `<div class="search-profile">
     <p class="micro">Used by AI scoring for new jobs and the nightly catch-up. Comma-separated lists.
@@ -1113,13 +1114,6 @@ q("#cover-signin").addEventListener("click", async () => {
 window.addEventListener("clerk:ready", () => { if (!appRevealed && clerkUiReady()) showCoverCard(); });
 
 (function boot() {
-  if (TOKEN) {
-    api("/jobs").then(revealApp).catch(() => {
-      localStorage.removeItem("jobber_token");
-      TOKEN = null;
-      showCoverCard();
-    });
-  }
   let waited = 0;
   const timer = setInterval(async () => {
     if (appRevealed) { clearInterval(timer); return; }
