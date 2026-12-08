@@ -179,6 +179,14 @@ CREATE TABLE IF NOT EXISTS application_events (
   at          INTEGER NOT NULL
 );
 
+-- Personal CV facts (DESIGN.md §6): the ONLY personal data the worker keeps.
+-- One row per profile; JSON matching CvFacts (src/facts.ts). Never in the repo.
+CREATE TABLE IF NOT EXISTS facts (
+  profile_id  INTEGER PRIMARY KEY,
+  facts_json  TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+
 -- BYOK provider keys (DESIGN.md §5): user's own AI API keys, AES-GCM encrypted
 -- with the BYOK_MASTER_KEY worker secret; never stored or logged in plaintext.
 CREATE TABLE IF NOT EXISTS ai_providers (

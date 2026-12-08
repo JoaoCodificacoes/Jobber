@@ -34,7 +34,7 @@ import { loadProfileConfig, mergeIntoStoredJson, resolveProfile, skipLevels, val
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
 import { parseChatIntent, STATUSES } from "./chat.js";
-import { loadFacts } from "./facts.js";
+import { extractCvFacts, factKeywords, loadFacts, saveFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import {
   PROVIDERS,
@@ -714,6 +714,39 @@ export default {
         "referrer-policy": "no-referrer",
       } });
     }
+    // ---- CV facts (auth-gated): upload/parse your CV, feed CV drafting ----
+    if (url.pathname === "/facts") {
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
+      const limited = await enforceRateLimit(request.method === "GET" ? env.RL_READ : env.RL_STRICT, request, me);
+      if (limited) return limited;
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+      if (request.method === "GET") {
+        const facts = await loadFacts(env.DB, me.profileId);
+        return json({ facts, keywords: facts ? factKeywords(facts) : [] });
+      }
+      if (request.method === "PUT" || request.method === "POST") {
+        const body = (await request.json().catch(() => null)) as { text?: unknown; facts?: unknown } | null;
+        let facts: Record<string, unknown> | null = null;
+        if (body?.facts && typeof body.facts === "object" && !Array.isArray(body.facts)) {
+          facts = body.facts as Record<string, unknown>;
+        } else if (typeof body?.text === "string" && body.text.trim().length >= 40) {
+          facts = await extractCvFacts(env.AI as unknown as Parameters<typeof extractCvFacts>[0], body.text);
+          if (!facts) {
+            return json({ error: "could not parse the CV text — paste the plain text of your CV and retry" }, 422);
+          }
+        } else {
+          return json({ error: "provide the CV text (min 40 chars) or a facts object" }, 400);
+        }
+        await saveFacts(env.DB, me.profileId, facts);
+        await recordRun(env.DB, "cv-upload", { notes: `CV facts saved for profile ${me.profileId} (${factKeywords(facts).length} keywords)` });
+        return json({ ok: true, facts, keywords: factKeywords(facts) });
+      }
+      return json({ error: "unsupported" }, 405);
+    }
+
     // ---- Search profile config (profiles.config_json; auth-gated) ----
     if (url.pathname === "/profile") {
       const me = await gate(request, env, url);
@@ -988,6 +1021,17 @@ export default {
             ).bind(id, body.status, now).run();
           }
           await recordRun(env.DB, "application", { notes: `app ${id} -> ${body.status ?? "notes"}` });
+          return json({ ok: true });
+        }
+        if (request.method === "DELETE") {
+          await env.DB.prepare("DELETE FROM application_events WHERE application_id = ?").bind(id).run();
+          const del = await env.DB.prepare(
+            "DELETE FROM applications WHERE id = ? AND profile_id = ?"
+          ).bind(id, me.profileId).run();
+          if (!del.meta.changes) {
+            return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
+          }
+          await recordRun(env.DB, "application", { notes: `app ${id} deleted (discarded)` });
           return json({ ok: true });
         }
         return json({ error: "unsupported" }, 405);

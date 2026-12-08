@@ -21,6 +21,7 @@ export default defineConfig({
       "/ai": "http://localhost:8787",
       "/profile": "http://localhost:8787",
       "/digest": "http://localhost:8787",
+      "/facts": "http://localhost:8787",
     },
   },
 });

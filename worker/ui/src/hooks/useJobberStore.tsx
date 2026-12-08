@@ -160,6 +160,20 @@ interface JobberStoreValue {
 
 const JobberStoreContext = createContext<JobberStoreValue | null>(null);
 
+function draftErrorMessage(err: unknown, action: string): string {
+  const detail = err instanceof Error ? err.message : String(err);
+  if (/no facts on file/i.test(detail)) {
+    return `Could not ${action}: no CV on file. Upload your CV in Settings → Your CV first.`;
+  }
+  if (/job not found/i.test(detail)) {
+    return `Could not ${action}: this role is not a scraped job (manual roles cannot be drafted).`;
+  }
+  if (/401|403|sign in/i.test(detail)) {
+    return `Could not ${action}. Please sign in again and retry.`;
+  }
+  return `Could not ${action}: ${detail || "please retry."}`;
+}
+
 const DEFAULT_COMP: CompBreakdown = { currency: "€", base: 0, equity: 0, bonus: 0 };
 
 export const JobberStoreProvider: React.FC<{
@@ -429,22 +443,22 @@ export const JobberStoreProvider: React.FC<{
       updateMeta(role.uid, { stageId: targetStage });
       triggerPipelinePulse();
 
+      const appIdRef = { id: role.applicationId ?? null };
       showToast(`${role.company} added to Pipeline → ${stateRef.current.stages[0]?.name ?? "Interested"}`, () => {
-        // Undo: mark withdrawn on backend or restore previous apps
+        // Undo: delete the application row so the role returns to Discover
         dispatch({ type: "SET_APPLICATIONS", applications: prevApps });
-        void apiFetch(
-          "/applications",
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ job_uid: role.uid, status: "withdrawn" }),
-          },
-          onAuthLost
-        ).then(() => reloadAll()).catch(() => {});
+        updateMeta(role.uid, { stageId: undefined });
+        if (appIdRef.id && appIdRef.id > 0) {
+          void apiFetch(
+            `/applications/${appIdRef.id}`,
+            { method: "DELETE" },
+            onAuthLost
+          ).then(() => reloadAll()).catch(() => {});
+        }
       });
 
       try {
-        await apiFetch(
+        const res = await apiFetch(
           "/applications",
           {
             method: "POST",
@@ -456,6 +470,8 @@ export const JobberStoreProvider: React.FC<{
           },
           onAuthLost
         );
+        const created = (await res.json().catch(() => null)) as { id?: number } | null;
+        if (created?.id) appIdRef.id = created.id;
         void reloadAll();
       } catch {
         dispatch({ type: "SET_APPLICATIONS", applications: prevApps });
@@ -577,9 +593,7 @@ export const JobberStoreProvider: React.FC<{
       const prevApps = stateRef.current.applications;
       const existing = prevApps.find((a) => a.job_uid === uid);
 
-      const nextApps = prevApps.map((a) =>
-        a.job_uid === uid ? { ...a, status: "withdrawn" as const } : a
-      );
+      const nextApps = prevApps.filter((a) => a.job_uid !== uid);
       dispatch({ type: "SET_APPLICATIONS", applications: nextApps });
 
       showToast(`Removed ${role.company}`, () => {
@@ -592,11 +606,7 @@ export const JobberStoreProvider: React.FC<{
         if (existing && existing.id > 0) {
           await apiFetch(
             `/applications/${existing.id}`,
-            {
-              method: "PATCH",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ status: "withdrawn" }),
-            },
+            { method: "DELETE" },
             onAuthLost
           );
         }
@@ -792,8 +802,8 @@ export const JobberStoreProvider: React.FC<{
           onAuthLost
         );
         showToast(`Downloaded ${filename}`);
-      } catch {
-        showToast("Could not download CV PDF. Please sign in again and retry.");
+      } catch (err) {
+        showToast(draftErrorMessage(err, "download the CV PDF"));
       }
     },
     [onAuthLost, showToast]
@@ -808,8 +818,8 @@ export const JobberStoreProvider: React.FC<{
           onAuthLost
         );
         void reloadAll();
-      } catch {
-        showToast("Could not open the draft. Please sign in again and retry.");
+      } catch (err) {
+        showToast(draftErrorMessage(err, "build the draft"));
       }
     },
     [onAuthLost, reloadAll, showToast]
