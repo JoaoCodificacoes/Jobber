@@ -53,6 +53,16 @@ Rules:
 - skills: group the CV's keywords/technologies into the four groups (rename groups only if clearly better).
 - bullets: short lines copied or lightly condensed from the CV, 1-2 per role, only if present.`;
 
+const PDF_MAX_BYTES = 4_000_000;
+
+export async function extractPdfCvText(data: ArrayBuffer): Promise<string> {
+  if (data.byteLength === 0) throw new Error("empty PDF");
+  if (data.byteLength > PDF_MAX_BYTES) throw new Error("PDF too large (max 4 MB)");
+  const { extractText } = await import("unpdf");
+  const { text } = await extractText(new Uint8Array(data), { mergePages: true });
+  return String(text ?? "");
+}
+
 export async function extractCvFacts(ai: AiLike, cvText: string): Promise<Record<string, unknown> | null> {
   const res = await ai.run(EXTRACT_MODEL, {
     messages: [

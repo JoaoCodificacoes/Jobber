@@ -64,3 +64,43 @@ describe("saveFacts / loadFacts", () => {
     expect(await loadFacts(db, 2)).toBeNull();
   });
 });
+
+function minimalPdf(lines: string[]): ArrayBuffer {
+  const contentLines = lines.map((t, i) => `BT /F1 12 Tf 72 ${720 - i * 14} Td (${t}) Tj ET`).join("\n");
+  const stream = `stream\n${contentLines}\nendstream`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${stream.length} >>\n${stream}`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((obj, i) => {
+    offsets.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${obj}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const off of offsets) pdf += `${String(off).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const bytes = new Uint8Array(pdf.length);
+  for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
+  return bytes.buffer;
+}
+
+describe("extractPdfCvText", () => {
+  it("extracts text from a PDF buffer", async () => {
+    const { extractPdfCvText } = await import("../src/facts");
+    const text = await extractPdfCvText(minimalPdf(["Ada Lovelace", "Engineer: TypeScript and Python"]));
+    expect(text).toContain("Ada Lovelace");
+    expect(text).toContain("TypeScript");
+  });
+
+  it("rejects oversized PDFs", async () => {
+    const { extractPdfCvText } = await import("../src/facts");
+    const big = new ArrayBuffer(4_000_001);
+    await expect(extractPdfCvText(big)).rejects.toThrow(/too large/);
+  });
+});

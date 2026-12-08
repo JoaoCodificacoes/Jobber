@@ -34,7 +34,7 @@ import { loadProfileConfig, mergeIntoStoredJson, resolveProfile, skipLevels, val
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
 import { parseChatIntent, STATUSES } from "./chat.js";
-import { extractCvFacts, factKeywords, loadFacts, saveFacts } from "./facts.js";
+import { extractCvFacts, extractPdfCvText, factKeywords, loadFacts, saveFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import {
   PROVIDERS,
@@ -56,6 +56,25 @@ import { FREE_PLAN_SUBREQUEST_LIMIT, createBudget, type Budget } from "./budget.
 // All profiles with their stored search config. Jobs/companies/descriptions
 // are shared; scores, digests, drafts, applications, facts and BYOK keys are
 // per profile.
+async function renderHtmlPdf(env: Env, html: string): Promise<Response> {
+  const browser = await (puppeteer as unknown as {
+    launch(binding: unknown): Promise<{
+      newPage(): Promise<{ setContent(h: string, o?: unknown): Promise<unknown>; pdf(o?: unknown): Promise<Buffer> }>;
+      close(): Promise<void>;
+    }>;
+  }).launch(env.BROWSER);
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html, { waitUntil: "domcontentloaded" });
+    const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+    return new Response(new Uint8Array(pdf), {
+      headers: { "content-type": "application/pdf", "content-disposition": "inline" },
+    });
+  } finally {
+    await browser.close();
+  }
+}
+
 async function listProfiles(env: Env): Promise<{ id: number; config: ProfileConfig }[]> {
   const { results } = await env.DB.prepare("SELECT id FROM profiles ORDER BY id").all<{ id: number }>();
   const out: { id: number; config: ProfileConfig }[] = [];
@@ -691,22 +710,7 @@ export default {
       await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title} via ${providerUsed}${byokError ? ` (BYOK failed: ${byokError}; fell back)` : ""}${unsupported ? " (HAS [UNSUPPORTED] MARKS - facts missing)" : ""}` });
       }
       if (wantPdf) {
-        const browser = await (puppeteer as unknown as {
-          launch(binding: unknown): Promise<{
-            newPage(): Promise<{ setContent(h: string, o?: unknown): Promise<unknown>; pdf(o?: unknown): Promise<Buffer> }>;
-            close(): Promise<void>;
-          }>;
-        }).launch(env.BROWSER);
-        try {
-          const page = await browser.newPage();
-          await page.setContent(html, { waitUntil: "domcontentloaded" });
-          const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
-          return new Response(new Uint8Array(pdf), {
-            headers: { "content-type": "application/pdf", "content-disposition": "inline" },
-          });
-        } finally {
-          await browser.close();
-        }
+        return await renderHtmlPdf(env, html);
       }
       return new Response(html, { headers: {
         "content-type": "text/html; charset=utf-8",
@@ -714,6 +718,27 @@ export default {
         "referrer-policy": "no-referrer",
       } });
     }
+    // ---- Base CV PDF (auth-gated): render the saved facts like a draft ----
+    if (url.pathname === "/facts.pdf") {
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
+      const limited = await enforceRateLimit(env.RL_STRICT, request, me);
+      if (limited) return limited;
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
+      }
+      const facts = await loadFacts(env.DB, me.profileId);
+      if (!facts) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
+      const html = renderCvHtml(
+        facts,
+        { company: "", title: "", location: "" },
+        String(facts.summary_signal ?? ""),
+        { untailored: true }
+      );
+      await recordRun(env.DB, "cv-pdf", { notes: `base CV PDF rendered for profile ${me.profileId}` });
+      return await renderHtmlPdf(env, html);
+    }
+
     // ---- CV facts (auth-gated): upload/parse your CV, feed CV drafting ----
     if (url.pathname === "/facts") {
       const me = await gate(request, env, url);
@@ -728,7 +753,21 @@ export default {
         return json({ facts, keywords: facts ? factKeywords(facts) : [] });
       }
       if (request.method === "PUT" || request.method === "POST") {
-        const body = (await request.json().catch(() => null)) as { text?: unknown; facts?: unknown } | null;
+        const contentType = request.headers.get("content-type") || "";
+        let cvText = "";
+        if (contentType.includes("application/pdf")) {
+          try {
+            cvText = (await extractPdfCvText(await request.arrayBuffer())).trim();
+          } catch (err) {
+            return json({ error: `could not read the PDF — ${err instanceof Error ? err.message : String(err)} — paste the plain text instead` }, 422);
+          }
+          if (cvText.length < 40) {
+            return json({ error: "the PDF has no selectable text (it may be a scan) — paste the plain text of your CV instead" }, 422);
+          }
+        }
+        const body = cvText
+          ? ({ text: cvText } as { text?: unknown; facts?: unknown })
+          : ((await request.json().catch(() => null)) as { text?: unknown; facts?: unknown } | null);
         let facts: Record<string, unknown> | null = null;
         if (body?.facts && typeof body.facts === "object" && !Array.isArray(body.facts)) {
           facts = body.facts as Record<string, unknown>;
