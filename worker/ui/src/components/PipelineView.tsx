@@ -125,6 +125,7 @@ export const PipelineView: React.FC = () => {
     closedRoles,
     openRoleSheet,
     openAddRoleSheet,
+    removeRoleFromPipeline,
     moveRoleToStage,
     addStage,
     renameStage,
@@ -435,9 +436,23 @@ export const PipelineView: React.FC = () => {
                       {r.title}
                     </div>
                   </div>
-                  <span className="mono text-[11px] px-2.5 py-0.5 rounded-full bg-[#F4F4F6] text-[#6A6A74] shrink-0">
-                    {r.backendStatus}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="mono text-[11px] px-2.5 py-0.5 rounded-full bg-[#F4F4F6] text-[#6A6A74]">
+                      {r.backendStatus}
+                    </span>
+                    <button
+                      type="button"
+                      title="Delete closed role"
+                      aria-label={`Delete closed role ${r.company} ${r.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void removeRoleFromPipeline(r.uid);
+                      }}
+                      className="press w-7 h-7 rounded-full bg-[#F2F2F4] hover:bg-[#FEE2E2] text-[#8A8A8E] hover:text-[#DC2626] text-sm font-semibold flex items-center justify-center"
+                    >
+                      &times;
+                    </button>
+                  </div>
                 </article>
               ))}
             </div>
