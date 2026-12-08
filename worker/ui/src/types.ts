@@ -89,6 +89,11 @@ export interface PipelineStage {
   name: string;
 }
 
+export interface FactsResponse {
+  facts: Record<string, unknown> | null;
+  keywords: string[];
+}
+
 export interface InterviewStep {
   text: string;
   done: boolean;

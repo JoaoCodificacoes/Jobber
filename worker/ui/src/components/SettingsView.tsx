@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { apiFetch } from "../lib/api";
 import { SettingsProfileSkeleton, SettingsProvidersSkeleton } from "./Skeleton";
-import type { AiProvidersResponse, ProfileResponse } from "../types";
+import type { AiProvidersResponse, FactsResponse, ProfileResponse } from "../types";
 
 interface SettingsViewProps {
   userLabel: string | null;
@@ -42,16 +42,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
   const [spStatus, setSpStatus] = useState("");
   const [spSaving, setSpSaving] = useState(false);
 
+  // CV upload state
+  const [cvText, setCvText] = useState("");
+  const [cvStatus, setCvStatus] = useState("");
+  const [cvSaving, setCvSaving] = useState(false);
+  const [cvKeywords, setCvKeywords] = useState<string[] | null>(null);
+
   const loadSettings = useCallback(async () => {
     setLoading(true);
-    const [prov, prof] = await Promise.all([
+    const [prov, prof, facts] = await Promise.all([
       apiFetch("/ai/providers", {}, onAuthLost)
         .then((r) => r.json() as Promise<AiProvidersResponse>)
         .catch(() => null),
       apiFetch("/profile", {}, onAuthLost)
         .then((r) => r.json() as Promise<ProfileResponse>)
         .catch(() => null),
+      apiFetch("/facts", {}, onAuthLost)
+        .then((r) => r.json() as Promise<FactsResponse>)
+        .catch(() => null),
     ]);
+    setCvKeywords(facts?.keywords ?? []);
 
     setProvidersData(prov);
     if (prov?.providers?.length) {
@@ -196,6 +206,60 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
     }
   };
 
+  const handleSaveCv = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = cvText.trim();
+    if (text.length < 40) {
+      setCvStatus("Paste at least a few lines of your CV (or load a text file) first.");
+      return;
+    }
+    setCvSaving(true);
+    setCvStatus("Parsing your CV with AI…");
+    try {
+      const res = await apiFetch(
+        "/facts",
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text }),
+        },
+        onAuthLost
+      );
+      const j = (await res.json()) as FactsResponse;
+      setCvKeywords(j.keywords ?? []);
+      setCvText("");
+      setCvStatus("Saved ✓ CV drafts will now use this.");
+      showToast("CV saved — drafting is ready");
+    } catch (err) {
+      let msg = "Could not parse the CV — paste plain text and retry.";
+      if (err instanceof Response) {
+        try {
+          msg = ((await err.json()) as { error?: string }).error ?? msg;
+        } catch {
+          // ignore
+        }
+      }
+      setCvStatus(msg);
+    } finally {
+      setCvSaving(false);
+    }
+  };
+
+  const handleCvFile = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 500_000) {
+      setCvStatus("File too large (max 500 KB) — paste the text instead.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCvText(String(reader.result ?? ""));
+      setCvStatus(`Loaded ${file.name} — review and press Parse & Save.`);
+    };
+    reader.onerror = () => setCvStatus("Could not read that file.");
+    reader.readAsText(file);
+  };
+
   const providers = providersData?.providers ?? [];
 
   return (
@@ -318,6 +382,75 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
             {aiStatus && <div className="text-xs text-[#6A6A74]">{aiStatus}</div>}
           </form>
         )}
+      </div>
+
+      {/* Your CV Card */}
+      <div className="lj-card p-5 sm:p-6 space-y-5">
+        <div>
+          <h2 className="text-base font-semibold tracking-[-0.015em] text-[#0B0B0C]">
+            Your CV
+          </h2>
+          <p className="text-xs text-[#6A6A74] mt-1 leading-relaxed">
+            Upload or paste your current CV once. Jobber parses it into private facts
+            (skills, experience, education) and uses them to tailor every CV draft.
+            For PDFs: copy the text out and paste it below.
+          </p>
+        </div>
+
+        {cvKeywords ? (
+          <div className="rounded-2xl bg-[#F4F4F6] px-4 py-3">
+            <div className="text-xs font-semibold text-[#0B0B0C]">
+              CV on file ✓ {cvKeywords.length} keywords
+            </div>
+            {cvKeywords.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {cvKeywords.slice(0, 25).map((k) => (
+                  <span
+                    key={k}
+                    className="mono text-[10px] px-2 py-0.5 rounded-full bg-white text-[#5C5C66]"
+                  >
+                    {k}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="text-xs font-medium text-[#5C5C66]">
+            No CV on file yet — CV drafting needs this.
+          </div>
+        )}
+
+        <form onSubmit={handleSaveCv} className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="press px-4 py-2 rounded-xl bg-[#F4F4F6] hover:bg-[#E7E7EC] text-xs font-semibold text-[#0B0B0C] cursor-pointer">
+              Load CV file (.txt / .md / .tex / .json / .html)
+              <input
+                type="file"
+                accept=".txt,.md,.markdown,.tex,.json,.html,.htm,text/plain"
+                className="hidden"
+                onChange={(e) => handleCvFile(e.target.files?.[0])}
+              />
+            </label>
+          </div>
+          <textarea
+            rows={6}
+            value={cvText}
+            onChange={(e) => setCvText(e.target.value)}
+            placeholder="Or paste your CV text here…"
+            className="w-full bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-2xl p-3 text-sm leading-relaxed outline-none"
+          />
+          <div className="flex items-center gap-3">
+            <button
+              type="submit"
+              disabled={cvSaving}
+              className="cobalt-btn px-5 py-2.5 rounded-full text-xs font-semibold"
+            >
+              {cvSaving ? "Parsing…" : "Parse & Save"}
+            </button>
+            {cvStatus && <span className="text-xs text-[#6A6A74]">{cvStatus}</span>}
+          </div>
+        </form>
       </div>
 
       {/* Search Profile Card */}

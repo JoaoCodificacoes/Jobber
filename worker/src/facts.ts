@@ -24,3 +24,68 @@ export async function loadFacts(db: D1Database, profileId: number): Promise<Reco
     return null;
   }
 }
+
+export async function saveFacts(db: D1Database, profileId: number, facts: Record<string, unknown>): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO facts (profile_id, facts_json, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(profile_id) DO UPDATE SET facts_json = excluded.facts_json, updated_at = excluded.updated_at`
+    )
+    .bind(profileId, JSON.stringify(facts), Math.floor(Date.now() / 1000))
+    .run();
+}
+
+interface AiLike {
+  run(model: string, inputs: Record<string, unknown>): Promise<{
+    response?: string;
+    choices?: { message?: { content?: string } }[];
+  }>;
+}
+
+const EXTRACT_MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct";
+
+const EXTRACT_SYSTEM = `You convert a CV/resume into STRICT JSON only, no prose, no markdown fences.
+Shape:
+{"name":"","contact":{"email":"","phone":"","links":[]},"location":{"city":"","country":""},"summary_signal":"","education":[{"degree":"","school":"","dates":""}],"experience":[{"role":"","company":"","dates":"","stack":[],"bullets":[]}],"projects":[{"name":"","stack":[],"bullets":[]}],"skills":{"Languages":[],"Frameworks":[],"Tools":[],"Other":[]}}
+Rules:
+- Use ONLY information present in the CV text. Never invent employers, dates, tools or metrics.
+- Omit empty fields as empty strings/arrays; keep the keys.
+- skills: group the CV's keywords/technologies into the four groups (rename groups only if clearly better).
+- bullets: short lines copied or lightly condensed from the CV, 1-2 per role, only if present.`;
+
+export async function extractCvFacts(ai: AiLike, cvText: string): Promise<Record<string, unknown> | null> {
+  const res = await ai.run(EXTRACT_MODEL, {
+    messages: [
+      { role: "system", content: EXTRACT_SYSTEM },
+      { role: "user", content: cvText.slice(0, 20000) },
+    ],
+  });
+  const text = res.response ?? res.choices?.[0]?.message?.content ?? "";
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    if (typeof parsed.name !== "string") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** Flattened skill keywords for the UI preview (parse/dedupe). */
+export function factKeywords(facts: Record<string, unknown>): string[] {
+  const skills = facts.skills as Record<string, string[]> | string[] | undefined;
+  const seen = new Set<string>();
+  const add = (v: unknown) => {
+    if (typeof v !== "string") return;
+    const t = v.trim();
+    if (t && !seen.has(t.toLowerCase())) seen.add(t.toLowerCase());
+  };
+  if (Array.isArray(skills)) skills.forEach(add);
+  else if (skills && typeof skills === "object") {
+    for (const items of Object.values(skills)) if (Array.isArray(items)) items.forEach(add);
+  }
+  return [...seen];
+}

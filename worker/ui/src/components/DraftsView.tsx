@@ -51,8 +51,8 @@ export const DraftsView: React.FC = () => {
             No CV drafts built yet.
           </div>
           <p className="text-sm text-[#6A6A74]">
-            Open any role in your Pipeline and click <strong>Build CV in Chat</strong>,
-            or ask Jobber in Chat to draft a CV.
+            Open any role in your Pipeline and click <strong>Build CV</strong>,
+            or upload your CV in Settings first.
           </p>
           <button
             type="button"

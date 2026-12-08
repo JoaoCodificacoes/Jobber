@@ -21,7 +21,7 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
     updateRoleNotesLocal,
     saveRoleNotes,
     downloadCvPdf,
-    startCvDraftInChat,
+    openDraftHtml,
     showToast,
   } = useJobberStore();
 
@@ -92,7 +92,11 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
   const handleDownloadPdf = async () => {
     setDownloading(true);
     try {
-      await downloadCvPdf(role.uid, role.company);
+      if (role.cvReady) {
+        await downloadCvPdf(role.uid, role.company);
+      } else {
+        await openDraftHtml(role.uid, true);
+      }
     } finally {
       setDownloading(false);
     }
@@ -373,10 +377,11 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
           ) : (
             <button
               type="button"
-              onClick={() => startCvDraftInChat(role)}
+              disabled={downloading}
+              onClick={() => void handleDownloadPdf()}
               className="press h-10 px-4 rounded-full bg-[#F2F2F4] hover:bg-[#E5E5E9] text-[#0B0B0C] text-xs font-semibold whitespace-nowrap"
             >
-              Build CV in Chat
+              {downloading ? "Building…" : "Build CV"}
             </button>
           ))}
 

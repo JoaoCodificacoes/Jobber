@@ -78,7 +78,10 @@ export async function fetchDraftBlob(
       method: options.method ?? "GET",
       headers: { Authorization: "Bearer " + token },
     });
-    if (!res.ok) throw new Error(`Draft request failed (${res.status})`);
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).trim().slice(0, 160);
+      throw new Error(detail || `Draft request failed (${res.status})`);
+    }
     const blob = await res.blob();
     const blobUrl = URL.createObjectURL(blob);
     if (shouldDownload && options.downloadFilename) {
