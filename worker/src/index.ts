@@ -461,37 +461,54 @@ async function gate(
   return profile;
 }
 
+const QUEUE_SEND_BATCH_LIMIT = 100;
+
+// Shared by the cron handler and POST /admin/scrape-round (manual trigger):
+// enqueue one scrape message per active company and arm the digest fallback.
+async function startScrapeRound(
+  env: Env,
+  kind: "cron" | "manual"
+): Promise<{ roundId: number; expected: number }> {
+  const startedAt = Math.floor(Date.now() / 1000);
+  const { results } = await env.DB.prepare(
+    "SELECT id FROM companies WHERE active = 1"
+  ).all<{ id: number }>();
+
+  // One round per cron run; the digest is enqueued by whichever consumer
+  // settles the round's last company (see rounds.ts).
+  const roundId = await createRound(env.DB, startedAt, (results ?? []).length);
+  // Safety net first: if some company never settles (crash, lost count),
+  // this delayed message builds the digest anyway; it no-ops if built.
+  await env.SCRAPE_QUEUE.send(
+    { type: "digest", roundId, fallback: true } satisfies ScrapeMessage,
+    { delaySeconds: DIGEST_FALLBACK_DELAY_SECONDS }
+  );
+
+  const messages = (results ?? []).map((row) => ({
+    body: { type: "company", companyId: row.id, roundId } satisfies ScrapeMessage,
+  }));
+  if (messages.length > 0) {
+    // Cloudflare Queues caps sendBatch at 100 messages; rounds with more
+    // active companies (157-company config) must be chunked or the whole
+    // round fails at enqueue time.
+    for (let i = 0; i < messages.length; i += QUEUE_SEND_BATCH_LIMIT) {
+      await env.SCRAPE_QUEUE.sendBatch(messages.slice(i, i + QUEUE_SEND_BATCH_LIMIT));
+    }
+  } else if (await claimDigestEnqueue(env.DB, roundId, startedAt)) {
+    await env.SCRAPE_QUEUE.send({ type: "digest", roundId } satisfies ScrapeMessage);
+  }
+
+  await recordRun(env.DB, kind, {
+    companies: messages.length,
+    messages: messages.length + 1,
+    notes: `enqueued round ${roundId}`,
+  });
+  return { roundId, expected: messages.length };
+}
+
 export default {
   async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
-    const startedAt = Math.floor(Date.now() / 1000);
-    const { results } = await env.DB.prepare(
-      "SELECT id FROM companies WHERE active = 1"
-    ).all<{ id: number }>();
-
-    // One round per cron run; the digest is enqueued by whichever consumer
-    // settles the round's last company (see rounds.ts).
-    const roundId = await createRound(env.DB, startedAt, (results ?? []).length);
-    // Safety net first: if some company never settles (crash, lost count),
-    // this delayed message builds the digest anyway; it no-ops if built.
-    await env.SCRAPE_QUEUE.send(
-      { type: "digest", roundId, fallback: true } satisfies ScrapeMessage,
-      { delaySeconds: DIGEST_FALLBACK_DELAY_SECONDS }
-    );
-
-    const messages = (results ?? []).map((row) => ({
-      body: { type: "company", companyId: row.id, roundId } satisfies ScrapeMessage,
-    }));
-    if (messages.length > 0) {
-      await env.SCRAPE_QUEUE.sendBatch(messages);
-    } else if (await claimDigestEnqueue(env.DB, roundId, startedAt)) {
-      await env.SCRAPE_QUEUE.send({ type: "digest", roundId } satisfies ScrapeMessage);
-    }
-
-    await recordRun(env.DB, "cron", {
-      companies: messages.length,
-      messages: messages.length + 1,
-      notes: `enqueued round ${roundId}`,
-    });
+    await startScrapeRound(env, "cron");
   },
 
   async queue(batch: MessageBatch<ScrapeMessage>, env: Env): Promise<void> {
@@ -798,6 +815,22 @@ export default {
     // ---- Browser-scrape relay (queue consumer calls this via the SELF service
     // binding so the browser session runs in a fetch context; token-gated via
     // Authorization header, companyId in the JSON body) ----
+    // ---- Manual round trigger: same logic as the cron handler, on demand ----
+    if (url.pathname === "/admin/scrape-round" && request.method === "POST") {
+      const me = await gate(request, env, url, { admin: true });
+      if (me instanceof Response) return me;
+      const started = await startScrapeRound(env, "manual");
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          roundId: started.roundId,
+          expected: started.expected,
+          note: "round enqueued; jobs appear as the queue drains, then the digest builds",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }
+
     if (url.pathname === "/admin/browser-scrape" && request.method === "POST") {
       const me = await gate(request, env, url, { admin: true });
       if (me instanceof Response) return me;

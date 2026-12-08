@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "import:companies": "node ../tools/import-companies.mjs",
     "test": "vitest run",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "e2e": "node ../tools/e2e.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261129.1",

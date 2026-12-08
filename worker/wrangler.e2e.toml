@@ -1,0 +1,59 @@
+name = "jobber-pipeline"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+compatibility_flags = ["nodejs_compat"]
+
+# e2e / local-dev config (npm run e2e): identical to wrangler.toml minus the
+# [ai] binding. Workers AI has no local mode, so with [ai] present wrangler dev
+# demands a remote proxy session (CLOUDFLARE_API_TOKEN) just to boot. Without
+# the binding the worker still runs: scoring and chat catch the missing
+# binding and degrade exactly like a failed AI call (score errors, rule-based
+# chat intent). Everything else — D1, queues, rate limits, assets, SELF —
+# runs on the local simulator, no Cloudflare account needed.
+
+[triggers]
+crons = ["0 4 * * *"]
+
+[[queues.producers]]
+binding = "SCRAPE_QUEUE"
+queue = "job-scrape"
+
+[[queues.consumers]]
+queue = "job-scrape"
+max_batch_size = 1
+max_batch_timeout = 10
+max_retries = 2
+dead_letter_queue = "job-scrape-dlq"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jobber-pipeline"
+database_id = "1d2ff688-1d6f-4d89-ab07-0dc96a3257f6"
+migrations_dir = "../schema/migrations"
+
+[browser]
+binding = "BROWSER"
+
+[vars]
+CLERK_FAPI_HOST = ""
+CLERK_AUTHORIZED_PARTIES = ""
+CLERK_PUBLISHABLE_KEY = "pk_test_c2V0dGxlZC1jcmFuZS02NjY4LmNsZXJrLmFjY291bnRzLmRldiQ"
+WORKER_ORIGIN = "http://127.0.0.1:8799"
+
+[[services]]
+binding = "SELF"
+service = "jobber-pipeline"
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+
+[[ratelimits]]
+name = "RL_STRICT"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "RL_READ"
+namespace_id = "1002"
+simple = { limit = 120, period = 60 }

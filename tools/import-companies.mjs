@@ -9,6 +9,7 @@
  *   (default)    print the SQL that would run
  *   --validate   check companies.json only (CI); exits non-zero on problems
  *   --apply      run the SQL against the remote D1 via wrangler
+ *   --apply --local   run against the local dev D1 instead (wrangler dev state)
  */
 import { readFile, writeFile, rm, mkdtemp } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
@@ -81,11 +82,12 @@ stmts.push(`UPDATE companies SET active = 0 WHERE (board_type, slug) NOT IN (VAL
 const sql = stmts.join("\n") + "\n";
 
 if (process.argv.includes("--apply")) {
+  const local = process.argv.includes("--local");
   const dir = await mkdtemp(join(tmpdir(), "jobber-import-"));
   const file = join(dir, "companies.sql");
   await writeFile(file, sql);
   try {
-    execFileSync("npx", ["wrangler", "d1", "execute", DB_NAME, "--remote", "--file", file], {
+    execFileSync("npx", ["wrangler", ...(process.env.WRANGLER_CONFIG ? ["--config", process.env.WRANGLER_CONFIG] : []), "d1", "execute", DB_NAME, ...(local ? ["--local"] : ["--remote"]), "--file", file], {
       cwd: fileURLToPath(new URL("worker/", root)),
       stdio: "inherit",
     });
