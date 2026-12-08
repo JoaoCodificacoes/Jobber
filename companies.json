@@ -3,9 +3,13 @@
     {
       "name": "Stripe",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "stripe",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 738,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "Docker",
@@ -20,9 +24,13 @@
     {
       "name": "Anduril",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "andurilindustries",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 2607,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "Palantir",
@@ -37,9 +45,13 @@
     {
       "name": "Databricks",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "databricks",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 826,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "Deliveroo",
@@ -111,9 +123,13 @@
     {
       "name": "IMC Trading",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "imc",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 139,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "Jump Trading",
@@ -139,9 +155,13 @@
     {
       "name": "Jane Street",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "janestreet",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 223,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "Five Rings",
@@ -190,9 +210,13 @@
     {
       "name": "Riskified",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "riskified",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 46,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "DataLinks",
@@ -292,9 +316,13 @@
     {
       "name": "MongoDB",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "mongodb",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 434,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "Microsoft",
@@ -333,9 +361,13 @@
     {
       "name": "Robinhood",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "robinhood",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 177,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "Proton",
@@ -398,9 +430,13 @@
     {
       "name": "SumUp",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "sumup",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 356,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "Alan",
@@ -450,8 +486,13 @@
     {
       "name": "Helsing",
       "active": true,
-      "board_type": "needs-browser",
-      "notes": "site blocks automated checks; role from live feed"
+      "slug": "helsing",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 174,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was needs-browser)"
     },
     {
       "name": "GetYourGuide",
@@ -677,9 +718,13 @@
     {
       "name": "Riot Games",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "riotgames",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 193,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "PlayStation",
@@ -699,9 +744,13 @@
     {
       "name": "Larian Studios",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "larian",
+      "board_type": "lever",
+      "verified": {
+        "jobs": 71,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "Ubisoft",
@@ -713,8 +762,13 @@
     {
       "name": "Epic Games",
       "active": true,
-      "board_type": "needs-browser",
-      "notes": "site blocks checks per target list"
+      "slug": "epicgames",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 115,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was needs-browser)"
     },
     {
       "name": "Nebius",
@@ -798,9 +852,13 @@
     {
       "name": "Point72",
       "active": true,
-      "board_type": "links-only",
-      "notes": "no url provided and no slug matched",
-      "needsVerify": "add careers URL to classify properly"
+      "slug": "point72",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 202,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "Keyrock",
@@ -963,8 +1021,13 @@
     {
       "name": "Xsolla",
       "active": true,
-      "board_type": "links-only",
-      "notes": "engineering mostly Baku/Serbia/Montreal"
+      "slug": "xsolla",
+      "board_type": "lever",
+      "verified": {
+        "jobs": 182,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "King",
@@ -999,8 +1062,13 @@
     {
       "name": "Sword Health",
       "active": true,
-      "board_type": "links-only",
-      "notes": "only Greece role at last check"
+      "slug": "swordhealth",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 20,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was links-only with no slug)"
     },
     {
       "name": "Grafana Labs",
@@ -1162,16 +1230,24 @@
     {
       "name": "Coinbase",
       "active": true,
-      "board_type": "needs-browser",
-      "notes": "remote EU payments/crypto rails; no url provided and no slug matched; 403 to plain HTTP (HRT/Revolut/Epic pattern)",
-      "slug": "coinbase"
+      "slug": "coinbase",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 253,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was needs-browser)"
     },
     {
       "name": "Feedzai",
       "active": true,
-      "board_type": "needs-browser",
-      "notes": "Portuguese payments fraud/AI, Coimbra/Lisbon - tier A; no url provided and no slug matched; jobs present in HTML; may still be usable headless",
-      "slug": "feedzai"
+      "slug": "feedzai",
+      "board_type": "greenhouse",
+      "verified": {
+        "jobs": 12,
+        "at": "2026-12-08"
+      },
+      "notes": "verified via public board feed probe (was needs-browser)"
     },
     {
       "name": "Qube Research & Technologies",
