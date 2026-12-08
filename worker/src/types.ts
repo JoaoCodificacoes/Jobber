@@ -4,6 +4,7 @@ export interface RawJob {
   locationText: string;
   url: string;
   description?: string; // some boards include it in the light list call (Ashby descriptionPlain)
+  publishedAt?: number | null; // epoch seconds from the board; null when unknown
 }
 
 export interface NormalizedJob {
@@ -18,6 +19,7 @@ export interface NormalizedJob {
   categories: string[]; // multi-label: ["Engineering", "AI", "Big Tech", ...]
   url: string;
   repostHash: string; // list-level hash; description re-hash lands with Step 3
+  publishedAt: number | null; // board-provided posting date; null when unknown
 }
 
 export interface Env {

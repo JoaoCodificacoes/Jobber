@@ -177,7 +177,7 @@ export const DiscoverView: React.FC = () => {
         ) : (
           shown.map((r) => {
             const exitState = exiting[r.uid];
-            const age = daysAgo(r.firstSeen);
+            const age = daysAgo(r.postedAt ?? r.firstSeen);
             return (
               <article
                 key={r.uid}

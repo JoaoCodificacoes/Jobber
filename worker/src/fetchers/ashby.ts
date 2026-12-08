@@ -16,6 +16,7 @@ interface AshbySecondary {
 interface AshbyJob {
   id: string;
   title: string;
+  publishedAt?: string | null;
   location?: string | null;
   secondaryLocations?: AshbySecondary[];
   jobUrl?: string;
@@ -49,6 +50,7 @@ export async function fetchAshby(opts: FetchOptions): Promise<RawJob[]> {
       description: j.descriptionPlain
         ? j.descriptionPlain.slice(0, 5000)
         : (j.department ? `[${j.department}]` : undefined),
+      publishedAt: j.publishedAt ? Math.floor(new Date(j.publishedAt).getTime() / 1000) : null,
     };
   });
 }
