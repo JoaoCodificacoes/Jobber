@@ -141,7 +141,7 @@ export function renderCvHtml(
   facts: Record<string, unknown> & { name?: string; contact?: Record<string, string> },
   job: DraftContext,
   summary: string,
-  opts?: { provider?: string }
+  opts?: { provider?: string; untailored?: boolean }
 ): string {
   const name = String(facts.name ?? "CV");
   const contact = facts.contact ?? {};
@@ -215,6 +215,6 @@ ${contactLine ? `<div class="contact">${contactLine}</div>` : ""}
 <section><h2>Summary</h2><p>${esc(summary)}</p></section>
 ${sections}
 ${skills ? `<section><h2>Technical Skills</h2>${skills}</section>` : ""}
-<p class="draft-note">Draft tailored for: ${esc(job.title)} &mdash; ${esc(job.company)}.${opts?.provider ? ` Written with ${esc(opts.provider)}.` : ""} DRAFT: review every line before sending.</p>
+<p class="draft-note">${opts?.untailored ? "Base CV generated from your saved facts. Review before sending." : `Draft tailored for: ${esc(job.title)} &mdash; ${esc(job.company)}.${opts?.provider ? ` Written with ${esc(opts.provider)}.` : ""} DRAFT: review every line before sending.`}</p>
 </body></html>`;
 }

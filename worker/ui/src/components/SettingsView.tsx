@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
-import { apiFetch } from "../lib/api";
+import { apiFetch, fetchDraftBlob } from "../lib/api";
 import { SettingsProfileSkeleton, SettingsProvidersSkeleton } from "./Skeleton";
 import type { AiProvidersResponse, FactsResponse, ProfileResponse } from "../types";
 
@@ -296,6 +296,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
     reader.readAsText(file);
   };
 
+  const handleDownloadCvPdf = async () => {
+    setCvSaving(true);
+    setCvStatus("Building your CV PDF\u2026");
+    try {
+      await fetchDraftBlob(
+        "/facts.pdf",
+        { method: "GET", downloadFilename: "CV.pdf" },
+        onAuthLost
+      );
+      setCvStatus("Downloaded CV.pdf");
+    } catch (err) {
+      let msg = "Could not build the CV PDF \u2014 try again.";
+      if (err instanceof Response) {
+        try {
+          msg = ((await err.json()) as { error?: string }).error ?? msg;
+        } catch {
+          msg = (await err.text().catch(() => "")).trim().slice(0, 160) || msg;
+        }
+      } else if (err instanceof Error) {
+        msg = err.message;
+      }
+      setCvStatus(msg);
+    } finally {
+      setCvSaving(false);
+    }
+  };
+
   const providers = providersData?.providers ?? [];
 
   return (
@@ -468,6 +495,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
                 onChange={(e) => handleCvFile(e.target.files?.[0])}
               />
             </label>
+            {cvKeywords && cvKeywords.length > 0 && (
+              <button
+                type="button"
+                onClick={handleDownloadCvPdf}
+                disabled={cvSaving}
+                className="press px-4 py-2 rounded-xl bg-[#F4F4F6] hover:bg-[#E7E7EC] text-xs font-semibold text-[#0B0B0C] disabled:opacity-40"
+              >
+                Download CV (PDF)
+              </button>
+            )}
           </div>
           <textarea
             rows={6}
