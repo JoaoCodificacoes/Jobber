@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { companyInitial, daysAgo } from "../lib/sanitize";
 import { DiscoverCardSkeleton, SkeletonPill } from "./Skeleton";
@@ -8,6 +8,8 @@ export const DiscoverView: React.FC = () => {
   const {
     state,
     discoverRoles,
+    allRolesByUid,
+    searchRoles,
     openDiscoverSheet,
     markInterested,
     passRole,
@@ -15,9 +17,16 @@ export const DiscoverView: React.FC = () => {
   } = useJobberStore();
 
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [cityFilter, setCityFilter] = useState("ALL");
   const [catFilter, setCatFilter] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState<{ uids: string[]; total: number } | null>(null);
+  const [searching, setSearching] = useState(true);
   const [exiting, setExiting] = useState<Record<string, "interest" | "pass">>({});
+  const searchSeqRef = useRef(0);
+
+  const PAGE_SIZE = 60;
 
   const cities = useMemo(() => {
     const counts = new Map<string, number>();
@@ -38,21 +47,46 @@ export const DiscoverView: React.FC = () => {
     return [...set].sort();
   }, [discoverRoles]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return discoverRoles.filter((r) => {
-      if (cityFilter !== "ALL" && r.city !== cityFilter) return false;
-      if (catFilter !== "ALL" && !r.categories.includes(catFilter)) return false;
-      if (q) {
-        const hay = `${r.title} ${r.company} ${r.city} ${r.country ?? ""} ${r.categories.join(" ")}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [discoverRoles, query, cityFilter, catFilter]);
 
-  const [visibleCount, setVisibleCount] = useState(60);
-  const shown = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedQuery(query);
+      setPage(1);
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [query]);
+
+  useEffect(() => {
+    const seq = ++searchSeqRef.current;
+    setSearching(true);
+    searchRoles({
+      q: debouncedQuery,
+      city: cityFilter,
+      category: catFilter,
+      page,
+      limit: PAGE_SIZE,
+    })
+      .then((r) => {
+        if (searchSeqRef.current === seq) setResult(r);
+      })
+      .catch(() => {
+        if (searchSeqRef.current === seq) setResult({ uids: [], total: 0 });
+      })
+      .finally(() => {
+        if (searchSeqRef.current === seq) setSearching(false);
+      });
+  }, [debouncedQuery, cityFilter, catFilter, page, searchRoles]);
+
+  const passedSet = useMemo(() => new Set(state.passedUids), [state.passedUids]);
+  const roles = useMemo(
+    () =>
+      (result?.uids ?? [])
+        .map((uid) => allRolesByUid.get(uid))
+        .filter((r): r is UnifiedRole => Boolean(r) && !r!.stageId && !passedSet.has(r!.uid)),
+    [result, allRolesByUid, passedSet]
+  );
+
+  const totalPages = result ? Math.max(1, Math.ceil(result.total / PAGE_SIZE)) : 1;
 
   const handleInterest = (e: React.MouseEvent, role: UnifiedRole) => {
     e.stopPropagation();
@@ -87,11 +121,11 @@ export const DiscoverView: React.FC = () => {
           <span className="text-[#8A8A8E]">Software engineering</span>{" "}
           <span className="text-[#0B0B0C]">across Europe.</span>
         </h1>
-        {state.loading && discoverRoles.length === 0 ? (
+        {searching && result === null ? (
           <SkeletonPill />
         ) : (
           <span className="mono text-xs text-[#6A6A74]">
-            {`${filtered.length} new role${filtered.length === 1 ? "" : "s"} to review`}
+            {`${result?.total ?? 0} role${result?.total === 1 ? "" : "s"} match${result?.total === 1 ? "" : "es"}`}
           </span>
         )}
       </div>
@@ -121,7 +155,10 @@ export const DiscoverView: React.FC = () => {
         <select
           aria-label="Filter by European hub"
           value={cityFilter}
-          onChange={(e) => setCityFilter(e.target.value)}
+          onChange={(e) => {
+            setCityFilter(e.target.value);
+            setPage(1);
+          }}
           className="lj-card !rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#0B0B0C] outline-none cursor-pointer"
         >
           <option value="ALL">All EU Hubs</option>
@@ -135,7 +172,10 @@ export const DiscoverView: React.FC = () => {
         <select
           aria-label="Filter by track"
           value={catFilter}
-          onChange={(e) => setCatFilter(e.target.value)}
+          onChange={(e) => {
+            setCatFilter(e.target.value);
+            setPage(1);
+          }}
           className="lj-card !rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#0B0B0C] outline-none cursor-pointer"
         >
           <option value="ALL">All Tracks</option>
@@ -149,7 +189,7 @@ export const DiscoverView: React.FC = () => {
 
       {/* Discovery Card Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {state.loading && discoverRoles.length === 0 ? (
+        {searching && roles.length === 0 ? (
           <>
             <DiscoverCardSkeleton />
             <DiscoverCardSkeleton />
@@ -158,7 +198,7 @@ export const DiscoverView: React.FC = () => {
             <DiscoverCardSkeleton />
             <DiscoverCardSkeleton />
           </>
-        ) : filtered.length === 0 ? (
+        ) : !searching && roles.length === 0 ? (
           <div className="col-span-full lj-card p-10 text-center space-y-3">
             <div className="text-base font-semibold text-[#0B0B0C]">
               All caught up on new roles.
@@ -175,7 +215,7 @@ export const DiscoverView: React.FC = () => {
             </button>
           </div>
         ) : (
-          shown.map((r) => {
+          roles.map((r) => {
             const exitState = exiting[r.uid];
             const age = daysAgo(r.firstSeen);
             return (
@@ -259,14 +299,28 @@ export const DiscoverView: React.FC = () => {
             );
           })
         )}
-        {filtered.length > visibleCount && (
-          <button
-            type="button"
-            onClick={() => setVisibleCount((c) => c + 100)}
-            className="lj-card w-full py-3 text-xs font-semibold text-[#0B0B0C]"
-          >
-            Show more · {filtered.length - visibleCount} remaining
-          </button>
+        {totalPages > 1 && (
+          <div className="col-span-full flex items-center justify-center gap-4 pt-2">
+            <button
+              type="button"
+              disabled={page <= 1 || searching}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="press lj-card !rounded-full px-5 h-10 text-xs font-semibold text-[#0B0B0C] disabled:opacity-40"
+            >
+              &larr; Prev
+            </button>
+            <span className="mono text-xs text-[#6A6A74]">
+              Page {page} / {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={page >= totalPages || searching}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="press lj-card !rounded-full px-5 h-10 text-xs font-semibold text-[#0B0B0C] disabled:opacity-40"
+            >
+              Next &rarr;
+            </button>
+          </div>
         )}
       </div>
     </section>
