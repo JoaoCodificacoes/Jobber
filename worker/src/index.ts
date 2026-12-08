@@ -1121,6 +1121,7 @@ export default {
          LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = ?
          LEFT JOIN applications a ON a.job_uid = j.uid AND a.profile_id = ?
          WHERE j.first_seen > ? ${tier ? "AND j.tier = ?" : ""} ${level === "junior" ? "AND j.level != 'senior'" : ""}
+           AND j.categories LIKE '%\"Engineering\"%'
          ORDER BY s.fit DESC NULLS LAST, j.first_seen DESC
          LIMIT 300`
       ).bind(me.profileId, me.profileId, ...(tier ? [Math.floor(Date.now() / 1000) - 30 * 86400, tier] : [Math.floor(Date.now() / 1000) - 30 * 86400]))
