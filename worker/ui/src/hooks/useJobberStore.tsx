@@ -68,6 +68,7 @@ type Action =
       loadError: string | null;
     }
   | { type: "SET_APPLICATIONS"; applications: ApiApplication[] }
+  | { type: "SET_JOBS"; jobs: ApiJob[] }
   | { type: "SET_STAGES"; stages: PipelineStage[] }
   | { type: "SET_ROLE_META"; roleMeta: Record<string, RoleLocalMeta> }
   | { type: "SET_PASSED"; passedUids: string[] }
@@ -94,6 +95,8 @@ function reducer(state: StoreState, action: Action): StoreState {
       };
     case "SET_APPLICATIONS":
       return { ...state, applications: action.applications };
+    case "SET_JOBS":
+      return { ...state, jobs: action.jobs };
     case "SET_STAGES":
       return { ...state, stages: action.stages };
     case "SET_ROLE_META":
@@ -123,6 +126,13 @@ interface JobberStoreValue {
   allRolesByUid: Map<string, UnifiedRole>;
   setView: (view: AppView) => void;
   reloadAll: () => Promise<void>;
+  searchRoles: (params: {
+    q?: string;
+    city?: string;
+    category?: string;
+    page: number;
+    limit: number;
+  }) => Promise<{ uids: string[]; total: number }>;
   openDiscoverSheet: (uid: string) => void;
   openRoleSheet: (uid: string) => void;
   openAddRoleSheet: () => void;
@@ -394,6 +404,35 @@ export const JobberStoreProvider: React.FC<{
       allRolesByUid: byUid,
     };
   }, [state.jobs, state.applications, state.drafts, state.stages, state.roleMeta, state.passedUids, state.manualRoles]);
+
+  // Server-side Discover search/pagination: fetches one page of /jobs with
+  // filters applied in SQL, merges any not-yet-known jobs into state so the
+  // role cards and sheets can resolve them, and returns the page's uids.
+  const searchRoles = useCallback(
+    async (params: {
+      q?: string;
+      city?: string;
+      category?: string;
+      page: number;
+      limit: number;
+    }) => {
+      const sp = new URLSearchParams();
+      sp.set("level", "junior");
+      if (params.q?.trim()) sp.set("q", params.q.trim());
+      if (params.city && params.city !== "ALL") sp.set("city", params.city);
+      if (params.category && params.category !== "ALL") sp.set("category", params.category);
+      sp.set("page", String(params.page));
+      sp.set("limit", String(params.limit));
+      const res = await apiFetch(`/jobs?${sp.toString()}`, {}, onAuthLost);
+      const j = (await res.json()) as { jobs?: ApiJob[]; total?: number };
+      const jobs = j.jobs ?? [];
+      const known = new Set(stateRef.current.jobs.map((x) => x.uid));
+      const merged = [...stateRef.current.jobs, ...jobs.filter((x) => !known.has(x.uid))];
+      dispatch({ type: "SET_JOBS", jobs: merged });
+      return { uids: jobs.map((x) => x.uid), total: j.total ?? jobs.length };
+    },
+    [onAuthLost]
+  );
 
   const updateMeta = useCallback((uid: string, patch: Partial<RoleLocalMeta>) => {
     const next = {
@@ -874,6 +913,7 @@ export const JobberStoreProvider: React.FC<{
     allRolesByUid,
     setView: (view) => dispatch({ type: "SET_VIEW", view }),
     reloadAll,
+    searchRoles,
     openDiscoverSheet: (uid) => dispatch({ type: "SET_SHEET", sheet: { kind: "discover", uid } }),
     openRoleSheet: (uid) => dispatch({ type: "SET_SHEET", sheet: { kind: "role", uid } }),
     openAddRoleSheet: () => dispatch({ type: "SET_SHEET", sheet: { kind: "addRole" } }),
