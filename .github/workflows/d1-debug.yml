@@ -40,8 +40,7 @@ jobs:
           fi
           if [ "${{ github.event_name }}" = "push" ] && [ -f debug/query.sql ]; then
             echo "Running debug/query.sql against remote D1:"
-            cat debug/query.sql
-            npx wrangler@3 d1 execute jobber --remote --json --file debug/query.sql
+            node .github/scripts/d1-query.mjs
           else
             npx wrangler@3 d1 execute jobber --remote --json --command "$SQL"
           fi
