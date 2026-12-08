@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { companyInitial, totalComp } from "../lib/sanitize";
+import { PipelineCardSkeleton } from "./Skeleton";
 import type { UnifiedRole } from "../types";
 
 interface PipelineCardProps {
@@ -174,6 +175,8 @@ export const PipelineView: React.FC = () => {
     }
   };
 
+  const boardLoading = state.loading && pipelineRoles.length === 0;
+
   const mobileItems = rolesByStage.get(activeMobileStage) ?? [];
 
   return (
@@ -280,7 +283,13 @@ export const PipelineView: React.FC = () => {
       </div>
 
       <div className="md:hidden space-y-2.5">
-        {mobileItems.length > 0 ? (
+        {boardLoading ? (
+          <>
+            <PipelineCardSkeleton />
+            <PipelineCardSkeleton />
+            <PipelineCardSkeleton />
+          </>
+        ) : mobileItems.length > 0 ? (
           mobileItems.map((r) => (
             <PipelineCard
               key={r.uid}
@@ -368,7 +377,12 @@ export const PipelineView: React.FC = () => {
               </div>
 
               <div className="space-y-2.5 min-h-[150px]">
-                {items.length > 0 ? (
+                {boardLoading ? (
+                  <>
+                    <PipelineCardSkeleton isOffer={isOffer} />
+                    <PipelineCardSkeleton isOffer={isOffer} />
+                  </>
+                ) : items.length > 0 ? (
                   items.map((r) => (
                     <PipelineCard
                       key={r.uid}

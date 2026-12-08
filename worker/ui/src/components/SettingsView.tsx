@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { apiFetch } from "../lib/api";
+import { SettingsProfileSkeleton, SettingsProvidersSkeleton } from "./Skeleton";
 import type { AiProvidersResponse, ProfileResponse } from "../types";
 
 interface SettingsViewProps {
@@ -223,7 +224,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
         </div>
 
         {loading && !providersData ? (
-          <div className="text-xs text-[#8A8A8E]">Loading providers…</div>
+          <SettingsProvidersSkeleton />
         ) : providers.length === 0 ? (
           <div className="text-xs text-[#6A6A74]">
             Could not load providers — try signing in again.
@@ -332,7 +333,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
         </div>
 
         {loading && !profileData ? (
-          <div className="text-xs text-[#8A8A8E]">Loading search profile…</div>
+          <SettingsProfileSkeleton />
         ) : !profileData?.config ? (
           <div className="text-xs text-[#6A6A74]">
             Could not load the search profile — try signing in again.

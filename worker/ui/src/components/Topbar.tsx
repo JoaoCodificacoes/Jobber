@@ -1,6 +1,7 @@
 import React from "react";
 import type { AppView } from "../types";
 import { useJobberStore } from "../hooks/useJobberStore";
+import { SkeletonPill } from "./Skeleton";
 
 interface TopbarProps {
   onSignOut: () => void;
@@ -8,6 +9,12 @@ interface TopbarProps {
 
 export const Topbar: React.FC<TopbarProps> = ({ onSignOut }) => {
   const { state, discoverRoles, pipelineRoles, setView } = useJobberStore();
+
+  const initialLoading =
+    state.loading &&
+    state.jobs.length === 0 &&
+    state.applications.length === 0 &&
+    state.drafts.length === 0;
 
   const navItems: { id: AppView; label: string; count?: number; pulse?: boolean }[] = [
     { id: "jobs", label: "Discover", count: discoverRoles.length },
@@ -60,7 +67,11 @@ export const Topbar: React.FC<TopbarProps> = ({ onSignOut }) => {
                 ].join(" ")}
               >
                 {item.label}
-                {item.count !== undefined && (
+                {initialLoading && item.count !== undefined ? (
+                  <span className="ml-1 inline-flex align-middle">
+                    <SkeletonPill />
+                  </span>
+                ) : item.count !== undefined ? (
                   <span
                     className={[
                       "mono text-xs ml-1",
@@ -69,7 +80,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onSignOut }) => {
                   >
                     {item.count}
                   </span>
-                )}
+                ) : null}
               </button>
             );
           })}

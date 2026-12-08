@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { apiFetch } from "../lib/api";
 import { companyInitial, daysAgo, firstCity, safeUrl } from "../lib/sanitize";
+import { ChatThinkingSkeleton, Skeleton } from "./Skeleton";
 import type { BackendStatus, ChatApiResponse, ChatMessage } from "../types";
 
 /**
@@ -228,15 +229,32 @@ export const ChatView: React.FC = () => {
           className="space-y-3 min-h-[260px] max-h-[54vh] overflow-y-auto pr-1"
         >
           {/* Welcome message */}
-          <div className="bg-[#F4F4F6] rounded-2xl p-4 text-sm text-[#3A3A40] leading-relaxed">
-            <div className="text-xs font-semibold text-[#0B0B0C] mb-1">Jobber</div>
-            You have{" "}
-            <strong className="text-[#0B0B0C]">{discoverRoles.length} fresh SWE roles</strong>{" "}
-            in Discover and{" "}
-            <strong className="text-[#0B0B0C]">{pipelineRoles.length} active</strong> in your
-            Pipeline. Ask what&rsquo;s new, search roles, track applications, or draft a
-            tailored CV PDF.
-          </div>
+          {state.loading &&
+          discoverRoles.length === 0 &&
+          pipelineRoles.length === 0 ? (
+            <div
+              className="bg-[#F4F4F6] rounded-2xl p-4 space-y-2"
+              aria-hidden="true"
+            >
+              <Skeleton className="h-2.5 w-12" />
+              <Skeleton className="h-3 w-11/12" />
+              <Skeleton className="h-3 w-3/4" />
+            </div>
+          ) : (
+            <div className="bg-[#F4F4F6] rounded-2xl p-4 text-sm text-[#3A3A40] leading-relaxed">
+              <div className="text-xs font-semibold text-[#0B0B0C] mb-1">Jobber</div>
+              You have{" "}
+              <strong className="text-[#0B0B0C]">
+                {discoverRoles.length} fresh SWE roles
+              </strong>{" "}
+              in Discover and{" "}
+              <strong className="text-[#0B0B0C]">
+                {pipelineRoles.length} active
+              </strong>{" "}
+              in your Pipeline. Ask what&rsquo;s new, search roles, track applications,
+              or draft a tailored CV PDF.
+            </div>
+          )}
 
           {messages.map((m) => {
             if (m.role === "user") {
@@ -439,11 +457,7 @@ export const ChatView: React.FC = () => {
             );
           })}
 
-          {sending && (
-            <div className="bg-[#F4F4F6] rounded-2xl px-4 py-3 text-xs text-[#6A6A74] mr-12">
-              Thinking…
-            </div>
-          )}
+          {sending && <ChatThinkingSkeleton />}
         </div>
 
         {/* Quick Chips */}
