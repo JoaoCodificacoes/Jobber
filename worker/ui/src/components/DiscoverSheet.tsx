@@ -90,7 +90,7 @@ export const DiscoverSheet: React.FC<DiscoverSheetProps> = ({ role }) => {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B0B0C] hover:underline"
             >
-              Open original job posting &nearr;
+              Open original job posting ↗
             </a>
           </div>
         )}
