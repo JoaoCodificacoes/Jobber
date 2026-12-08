@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
+import { Select } from "./Select";
 
 export const AddRoleSheet: React.FC = () => {
   const { state, closeSheet, addManualRole } = useJobberStore();
@@ -87,17 +88,13 @@ export const AddRoleSheet: React.FC = () => {
               <label className="text-xs font-medium text-[#6A6A74] block mb-1">
                 Stage
               </label>
-              <select
+              <Select
+                ariaLabel="Stage"
                 value={stageId}
-                onChange={(e) => setStageId(e.target.value)}
-                className="w-full bg-[#F4F4F6] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-              >
-                {state.stages.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setStageId}
+                options={state.stages.map((s) => ({ value: s.id, label: s.name }))}
+                className="w-full bg-[#F4F4F6] rounded-xl px-3.5 py-2.5 text-sm"
+              />
             </div>
           </div>
 

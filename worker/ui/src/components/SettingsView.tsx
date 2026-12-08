@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { apiFetch } from "../lib/api";
+import { Select } from "./Select";
 import type { AiProvidersResponse, ProfileResponse } from "../types";
 
 interface SettingsViewProps {
@@ -278,18 +279,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
         {providers.length > 0 && (
           <form onSubmit={handleSaveKey} className="space-y-3 pt-2 border-t border-[#11111A]/[0.06]">
             <div className="flex flex-wrap gap-2.5">
-              <select
-                aria-label="AI provider"
+              <Select
+                ariaLabel="AI provider"
                 value={selectedProvider}
-                onChange={(e) => setSelectedProvider(e.target.value)}
-                className="bg-[#F4F4F6] rounded-xl px-3 py-2 text-xs sm:text-sm font-medium outline-none"
-              >
-                {providers.map((p) => (
-                  <option key={p.provider} value={p.provider}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedProvider}
+                options={providers.map((p) => ({ value: p.provider, label: p.label }))}
+                className="bg-[#F4F4F6] rounded-xl px-3 py-2 text-xs sm:text-sm font-medium"
+              />
               <input
                 type="text"
                 value={modelInput}

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { CompBreakdown, UnifiedRole } from "../types";
 import { useJobberStore } from "../hooks/useJobberStore";
+import { Select } from "./Select";
 import { companyInitial, safeUrl, totalComp } from "../lib/sanitize";
 
 interface RoleSheetProps {
@@ -225,19 +226,21 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div>
               <label className="text-xs text-[#8A8A8E] block mb-1">Curr</label>
-              <select
+              <Select
+                ariaLabel="Currency"
                 value={role.comp.currency}
-                onChange={(e) =>
+                onChange={(v) =>
                   handleCompChange({
-                    currency: e.target.value as CompBreakdown["currency"],
+                    currency: v as CompBreakdown["currency"],
                   })
                 }
-                className="w-full bg-[#F4F4F6] rounded-xl px-2 py-2 text-sm outline-none"
-              >
-                <option value="€">€</option>
-                <option value="£">£</option>
-                <option value="$">$</option>
-              </select>
+                options={[
+                  { value: "€", label: "€" },
+                  { value: "£", label: "£" },
+                  { value: "$", label: "$" },
+                ]}
+                className="w-full bg-[#F4F4F6] rounded-xl px-2 py-2 text-sm"
+              />
             </div>
             <div>
               <label className="text-xs text-[#8A8A8E] block mb-1">Base</label>

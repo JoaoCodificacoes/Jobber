@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { companyInitial, daysAgo } from "../lib/sanitize";
+import { Select } from "./Select";
 import type { UnifiedRole } from "../types";
 
 export const DiscoverView: React.FC = () => {
@@ -112,33 +113,27 @@ export const DiscoverView: React.FC = () => {
           />
         </div>
 
-        <select
-          aria-label="Filter by European hub"
+        <Select
+          ariaLabel="Filter by European hub"
           value={cityFilter}
-          onChange={(e) => setCityFilter(e.target.value)}
-          className="lj-card !rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#0B0B0C] outline-none cursor-pointer"
-        >
-          <option value="ALL">All EU Hubs</option>
-          {cities.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
+          onChange={setCityFilter}
+          options={[
+            { value: "ALL", label: "All EU Hubs" },
+            ...cities.map((c) => ({ value: c, label: c })),
+          ]}
+          className="lj-card !rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#0B0B0C]"
+        />
 
-        <select
-          aria-label="Filter by track"
+        <Select
+          ariaLabel="Filter by track"
           value={catFilter}
-          onChange={(e) => setCatFilter(e.target.value)}
-          className="lj-card !rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#0B0B0C] outline-none cursor-pointer"
-        >
-          <option value="ALL">All Tracks</option>
-          {categories.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
+          onChange={setCatFilter}
+          options={[
+            { value: "ALL", label: "All Tracks" },
+            ...categories.map((c) => ({ value: c, label: c })),
+          ]}
+          className="lj-card !rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#0B0B0C]"
+        />
       </div>
 
       {/* Discovery Card Grid */}
