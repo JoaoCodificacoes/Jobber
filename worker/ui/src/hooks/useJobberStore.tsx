@@ -591,14 +591,30 @@ export const JobberStoreProvider: React.FC<{
 
       const prevStage = role.stageId;
       const prevApps = stateRef.current.applications;
+      const prevPassed = stateRef.current.passedUids;
       const existing = prevApps.find((a) => a.job_uid === uid);
+      const wasClosed =
+        !prevStage &&
+        (role.backendStatus === "rejected" || role.backendStatus === "withdrawn");
+      const nextPassed =
+        wasClosed && !prevPassed.includes(uid) ? [...prevPassed, uid] : prevPassed;
 
       const nextApps = prevApps.filter((a) => a.job_uid !== uid);
       dispatch({ type: "SET_APPLICATIONS", applications: nextApps });
+      if (nextPassed !== prevPassed) {
+        savePassedSet(nextPassed);
+        dispatch({ type: "SET_PASSED", passedUids: nextPassed });
+      }
 
       showToast(`Removed ${role.company}`, () => {
         if (prevStage) {
           void moveRoleToStage(uid, prevStage);
+        } else {
+          dispatch({ type: "SET_APPLICATIONS", applications: prevApps });
+          if (nextPassed !== prevPassed) {
+            savePassedSet(prevPassed);
+            dispatch({ type: "SET_PASSED", passedUids: prevPassed });
+          }
         }
       });
 
@@ -613,6 +629,10 @@ export const JobberStoreProvider: React.FC<{
         void reloadAll();
       } catch {
         dispatch({ type: "SET_APPLICATIONS", applications: prevApps });
+        if (nextPassed !== prevPassed) {
+          savePassedSet(prevPassed);
+          dispatch({ type: "SET_PASSED", passedUids: prevPassed });
+        }
         showToast("Could not remove role — please retry.");
       }
     },
