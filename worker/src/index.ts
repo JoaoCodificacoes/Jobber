@@ -586,7 +586,16 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname.startsWith("/assets/")) {
-      return env.ASSETS.fetch(request);
+      const res = await env.ASSETS.fetch(request);
+      // index.html must never be served from the browser cache across deploys
+      // (hashed /assets/* names are immutable and may cache freely); otherwise
+      // the browser keeps the old HTML referencing deleted bundles -> 404s.
+      if (url.pathname !== "/assets/" && !url.pathname.startsWith("/assets/")) {
+        const headers = new Headers(res.headers);
+        headers.set("cache-control", "no-store");
+        return new Response(res.body, { status: res.status, headers });
+      }
+      return res;
     }
     if (url.pathname === "/config.js") {
       // Public Clerk config for the UI. FAPI host falls back to the one encoded in the publishable key.
