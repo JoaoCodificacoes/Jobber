@@ -1,0 +1,34 @@
+name: D1 debug query
+
+# Manual one-off SQL query against the production D1, for debugging the
+# live pipeline from the CLI (gh workflow run). Uses the same
+# CLOUDFLARE_API_TOKEN secret as the deploy workflow. Read-only by
+# convention: pass SELECT/PRAGMA queries; do not pass writes unless you
+# mean it — the token can do them (depends apply migrations with it).
+on:
+  workflow_dispatch:
+    inputs:
+      sql:
+        description: "SQL statement to run against the remote `jobber` D1"
+        required: true
+        default: "SELECT id, started_at, expected, done, failed, digest_built_at FROM scrape_rounds ORDER BY id DESC LIMIT 10"
+
+jobs:
+  query:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run query
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SQL: ${{ github.event.inputs.sql }}
+        run: |
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            # wrangler.toml pins the account id; keep it as the fallback.
+            export CLOUDFLARE_ACCOUNT_ID=fc5a8e8e2638cc3800104d7a41b0fb00
+          fi
+          npx wrangler@3 d1 execute jobber --remote --json --command "$SQL"
