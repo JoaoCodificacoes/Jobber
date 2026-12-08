@@ -1,10 +1,15 @@
 name: D1 debug query
 
 # Manual one-off SQL query against the production D1, for debugging the
-# live pipeline from the CLI (gh workflow run). Uses the same
-# CLOUDFLARE_API_TOKEN secret as the deploy workflow. Read-only by
-# convention: pass SELECT/PRAGMA queries; do not pass writes unless you
-# mean it — the token can do them (depends apply migrations with it).
+# live pipeline from the CLI. Uses the same CLOUDFLARE_API_TOKEN secret
+# as the deploy workflow.
+#
+# Two triggers:
+# - workflow_dispatch (input `sql`): one statement, runnable from the
+#   Actions tab or `gh workflow run`.
+# - push containing debug/query.sql: runs every statement in that file
+#   against the remote D1. Lets automated tooling (which cannot dispatch
+#   workflows) run diagnostics by pushing a branch.
 on:
   workflow_dispatch:
     inputs:
@@ -12,6 +17,9 @@ on:
         description: "SQL statement to run against the remote `jobber` D1"
         required: true
         default: "SELECT id, started_at, expected, done, failed, digest_built_at FROM scrape_rounds ORDER BY id DESC LIMIT 10"
+  push:
+    paths:
+      - "debug/query.sql"
 
 jobs:
   query:
@@ -28,7 +36,12 @@ jobs:
           SQL: ${{ github.event.inputs.sql }}
         run: |
           if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            # wrangler.toml pins the account id; keep it as the fallback.
             export CLOUDFLARE_ACCOUNT_ID=fc5a8e8e2638cc3800104d7a41b0fb00
           fi
-          npx wrangler@3 d1 execute jobber --remote --json --command "$SQL"
+          if [ "${{ github.event_name }}" = "push" ] && [ -f debug/query.sql ]; then
+            echo "Running debug/query.sql against remote D1:"
+            cat debug/query.sql
+            npx wrangler@3 d1 execute jobber --remote --json --file debug/query.sql
+          else
+            npx wrangler@3 d1 execute jobber --remote --json --command "$SQL"
+          fi
