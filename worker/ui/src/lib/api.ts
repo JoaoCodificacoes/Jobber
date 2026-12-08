@@ -67,13 +67,28 @@ export async function apiFetch(
  */
 export async function fetchDraftBlob(
   path: string,
-  options: { method?: "GET" | "POST"; downloadFilename?: string } = {},
+  options: {
+    method?: "GET" | "POST";
+    downloadFilename?: string;
+    popup?: Window | null;
+  } = {},
   onAuthLost?: () => void
 ): Promise<void> {
   const token = await authToken(onAuthLost);
   const shouldDownload = Boolean(options.downloadFilename);
-  const popup = shouldDownload ? null : window.open("", "_blank");
+  // The preview popup MUST be opened synchronously inside the click handler
+  // (window.open after an await is popup-blocked in every major browser), so
+  // callers pass it in via options.popup.
+  const popup = shouldDownload ? null : options.popup ?? window.open("", "_blank");
+  if (!shouldDownload && !popup) {
+    throw new Error("Preview window blocked \u2014 allow popups for this site and retry.");
+  }
   try {
+    if (popup) {
+      popup.document.open();
+      popup.document.write("<!DOCTYPE html><title>Building draft\u2026</title><p style=\"font-family: sans-serif; color: #555\">Building your CV draft\u2026 this can take a few seconds.</p>");
+      popup.document.close();
+    }
     const res = await fetch(path, {
       method: options.method ?? "GET",
       headers: { Authorization: "Bearer " + token },
@@ -94,8 +109,6 @@ export async function fetchDraftBlob(
       setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
     } else if (popup) {
       popup.location.href = blobUrl;
-    } else {
-      window.location.href = blobUrl;
     }
   } catch (err) {
     if (popup) popup.close();

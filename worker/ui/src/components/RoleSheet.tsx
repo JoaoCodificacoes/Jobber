@@ -201,7 +201,7 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
                 rel="noopener noreferrer"
                 className="text-xs font-semibold text-[#0B0B0C] hover:underline"
               >
-                Open listing &nearr;
+                Open listing ↗
               </a>
             )}
           </div>
@@ -393,7 +393,7 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
             onClick={handleApplyClick}
             className="cobalt-btn flex-1 h-10 rounded-full text-xs font-semibold flex items-center justify-center gap-1"
           >
-            Apply &nearr;
+            Apply ↗
           </a>
         ) : (
           <span className="flex-1 h-10 rounded-full bg-[#EAEAEF] text-[#8A8A8E] text-xs font-semibold flex items-center justify-center">

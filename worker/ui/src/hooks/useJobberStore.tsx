@@ -811,14 +811,18 @@ export const JobberStoreProvider: React.FC<{
 
   const openDraftHtml = useCallback(
     async (uid: string, regenerate = false) => {
+      // Open the preview window synchronously inside the caller's click
+      // gesture; window.open after an await gets popup-blocked.
+      const popup = window.open("", "_blank");
       try {
         await fetchDraftBlob(
           `/draft/${encodeURIComponent(uid)}`,
-          { method: regenerate ? "POST" : "GET" },
+          { method: regenerate ? "POST" : "GET", popup },
           onAuthLost
         );
         void reloadAll();
       } catch (err) {
+        if (popup) popup.close();
         showToast(draftErrorMessage(err, "build the draft"));
       }
     },
