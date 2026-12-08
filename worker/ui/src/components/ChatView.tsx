@@ -433,7 +433,7 @@ export const ChatView: React.FC = () => {
                                   onClick={() => void openDraftHtml(j.uid)}
                                   className="press px-3.5 py-1.5 rounded-full bg-[#F4F4F6] hover:bg-[#E7E7EC] text-xs font-semibold text-[#0B0B0C]"
                                 >
-                                  Open Draft HTML &nearr;
+                                  Open Draft HTML ↗
                                 </button>
                                 {href !== "#" && (
                                   <a
@@ -442,7 +442,7 @@ export const ChatView: React.FC = () => {
                                     rel="noopener noreferrer"
                                     className="press px-3.5 py-1.5 rounded-full bg-[#F4F4F6] hover:bg-[#E7E7EC] text-xs font-semibold text-[#0B0B0C]"
                                   >
-                                    Apply &nearr;
+                                    Apply ↗
                                   </a>
                                 )}
                               </div>

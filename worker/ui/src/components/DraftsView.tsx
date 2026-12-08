@@ -98,7 +98,7 @@ export const DraftsView: React.FC = () => {
                       rel="noopener noreferrer"
                       className="press px-3.5 py-2 rounded-full bg-[#F4F4F6] hover:bg-[#E7E7EC] text-xs font-semibold text-[#0B0B0C]"
                     >
-                      Apply &nearr;
+                      Apply ↗
                     </a>
                   )}
                   <button
