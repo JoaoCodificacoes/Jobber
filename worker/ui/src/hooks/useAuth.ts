@@ -1,0 +1,187 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { clerkUiReady, ensureClerkLoaded, freshToken, hasClerkUi } from "../lib/api";
+
+export interface AuthState {
+  isAuthenticated: boolean;
+  coverOut: boolean;
+  coverHidden: boolean;
+  coverReady: boolean;
+  signingIn: boolean;
+  error: string | null;
+  userLabel: string | null;
+  triggerSignIn: () => Promise<void>;
+  signOut: () => Promise<void>;
+  handleAuthLost: () => void;
+}
+
+export function useAuth(): AuthState {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [coverOut, setCoverOut] = useState(false);
+  const [coverHidden, setCoverHidden] = useState(false);
+  const [coverReady, setCoverReady] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [userLabel, setUserLabel] = useState<string | null>(null);
+
+  const authRef = useRef(false);
+  const hideTimerRef = useRef<number | null>(null);
+  const listeningRef = useRef(false);
+
+  const revealApp = useCallback(() => {
+    if (authRef.current) return;
+    authRef.current = true;
+    setError(null);
+    setSigningIn(false);
+    setIsAuthenticated(true);
+    setCoverOut(true);
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = window.setTimeout(() => {
+      setCoverHidden(true);
+    }, 750);
+  }, []);
+
+  const handleAuthLost = useCallback(() => {
+    if (!authRef.current) return;
+    authRef.current = false;
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    setIsAuthenticated(false);
+    setCoverHidden(false);
+    setCoverOut(false);
+    setCoverReady(true);
+  }, []);
+
+  const checkSession = useCallback(async (): Promise<boolean> => {
+    if (!window.Clerk?.load) return false;
+    try {
+      await ensureClerkLoaded();
+    } catch {
+      setError("The sign-in service could not start. Check your connection, then reload.");
+      setCoverReady(true);
+      return false;
+    }
+
+    if (!listeningRef.current && window.Clerk.addListener) {
+      listeningRef.current = true;
+      window.Clerk.addListener(({ session }) => {
+        if (session && !authRef.current) {
+          void checkSession().then((ok) => {
+            if (ok) revealApp();
+          });
+        } else if (session === null && authRef.current) {
+          handleAuthLost();
+        }
+      });
+    }
+
+    if (window.Clerk.session) {
+      const jwt = await freshToken();
+      if (jwt) {
+        const label =
+          window.Clerk.user?.username ??
+          window.Clerk.user?.firstName ??
+          window.Clerk.user?.primaryEmailAddress?.emailAddress ??
+          "Signed in";
+        setUserLabel(label);
+        return true;
+      }
+    }
+    return false;
+  }, [handleAuthLost, revealApp]);
+
+  useEffect(() => {
+    let waited = 0;
+    const timer = window.setInterval(async () => {
+      if (authRef.current) {
+        window.clearInterval(timer);
+        return;
+      }
+      if (
+        window.Clerk?.load &&
+        !window.__clerkFailed &&
+        (clerkUiReady() || window.__clerkUiFailed)
+      ) {
+        const ok = await checkSession();
+        if (ok) {
+          window.clearInterval(timer);
+          revealApp();
+          return;
+        }
+        setCoverReady(true);
+        if (listeningRef.current) {
+          window.clearInterval(timer);
+        }
+      } else {
+        if (waited >= 1500) setCoverReady(true);
+        if (window.__clerkFailed) {
+          setError(
+            "The sign-in service failed to load. Check your connection or allow this site in your content blocker, then reload."
+          );
+          setCoverReady(true);
+          window.clearInterval(timer);
+          return;
+        }
+      }
+      waited += 300;
+      if (waited > 120000) window.clearInterval(timer);
+    }, 300);
+
+    return () => {
+      window.clearInterval(timer);
+      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    };
+  }, [checkSession, revealApp]);
+
+  const triggerSignIn = useCallback(async () => {
+    setError(null);
+    setSigningIn(true);
+    try {
+      if (window.Clerk?.load) {
+        await ensureClerkLoaded();
+      }
+      if (await checkSession()) {
+        revealApp();
+        return;
+      }
+      if (!window.Clerk?.load) {
+        throw new Error("clerk-js not loaded");
+      }
+      if (hasClerkUi()) {
+        window.Clerk.openSignIn();
+        setSigningIn(false);
+      } else {
+        await window.Clerk.redirectToSignIn({
+          signInFallbackRedirectUrl: window.location.href,
+        });
+      }
+    } catch {
+      setSigningIn(false);
+      setError(
+        "Sign-in could not start. Check your connection or allow this site in your content blocker, then reload."
+      );
+    }
+  }, [checkSession, revealApp]);
+
+  const signOut = useCallback(async () => {
+    try {
+      if (window.Clerk?.session) {
+        await window.Clerk.signOut();
+      }
+    } catch {
+      // ignore
+    }
+    window.location.reload();
+  }, []);
+
+  return {
+    isAuthenticated,
+    coverOut,
+    coverHidden,
+    coverReady,
+    signingIn,
+    error,
+    userLabel,
+    triggerSignIn,
+    signOut,
+    handleAuthLost,
+  };
+}

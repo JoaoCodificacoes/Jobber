@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jobber</title>
+</head>
+<body class="min-h-screen flex flex-col">
+  <div id="root" class="min-h-screen flex flex-col"></div>
+  <script src="/config.js"></script>
+  <script>
+    // Dynamic Clerk loader using runtime config from /config.js (no hardcoded keys or hosts).
+    (function () {
+      var CLERK_JS_MAJOR = "6", CLERK_JS_FALLBACK_MAJOR = "5", CLERK_UI_MAJOR = "1";
+      var cfg = window.JOBBER_CONFIG || {};
+      var pk = cfg.clerkPublishableKey;
+      var host = cfg.clerkFapiHost;
+      if (!pk || !host) { window.__clerkFailed = true; return; }
+      var base = "https://" + host + "/npm/@clerk/";
+      function add(src, ok, fail) {
+        var s = document.createElement("script");
+        s.async = true;
+        if (pk) s.setAttribute("data-clerk-publishable-key", pk);
+        s.onload = ok;
+        s.onerror = fail;
+        s.src = src;
+        document.body.appendChild(s);
+      }
+      add(
+        base + "clerk-js@" + CLERK_JS_MAJOR + "/dist/clerk.browser.js",
+        function () { window.__clerkScriptOk = true; },
+        function () {
+          add(
+            base + "clerk-js@" + CLERK_JS_FALLBACK_MAJOR + "/dist/clerk.browser.js",
+            function () { window.__clerkScriptOk = true; window.__clerkV5 = true; },
+            function () { window.__clerkFailed = true; }
+          );
+        }
+      );
+      add(
+        base + "ui@" + CLERK_UI_MAJOR + "/dist/ui.browser.js",
+        null,
+        function () { window.__clerkUiFailed = true; }
+      );
+    })();
+  </script>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

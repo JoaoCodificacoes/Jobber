@@ -1,9 +1,20 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
 import { esc, safeUrl, renderCvHtml } from "../src/draft.js";
+import { esc as uiEsc, safeUrl as uiSafeUrl } from "../ui/src/lib/sanitize.js";
 
 const EVIL = `https://x/" onmouseover="alert(1)`;
+
+function walkFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...walkFiles(full));
+    else if (/\.(ts|tsx)$/.test(entry)) out.push(full);
+  }
+  return out;
+}
 
 describe("draft.ts escaping", () => {
   it("escapes quotes", () => {
@@ -26,42 +37,24 @@ describe("draft.ts escaping", () => {
   });
 });
 
-describe("index.html escaping (chromium)", () => {
-  it("malicious job fields do not create attributes", async () => {
-    let chromium: any;
-    try {
-      chromium = createRequire(import.meta.url)("playwright").chromium;
-    } catch {
-      return; // playwright not installed here; skip
-    }
-    const src = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
-    const grab = (name: string) => {
-      const m = src.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`));
-      if (!m) throw new Error("missing " + name);
-      return m[0];
-    };
-    const code = [grab("esc"), grab("safeUrl"), grab("mdToHtml")].join("\n");
-    const browser = await chromium.launch();
-    try {
-      const page = await browser.newPage();
-      const r = await page.evaluate(
-        ({ code, evil }: { code: string; evil: string }) => {
-          const f = new Function(code + "; return {esc, safeUrl, mdToHtml};")();
-          const root = document.createElement("div");
-          root.innerHTML =
-            `<article data-hash="${f.esc(evil)}"><a href="${f.esc(f.safeUrl(evil))}">x</a>` +
-            `<a href="${f.esc(f.safeUrl("javascript:alert(1)"))}">y</a></article>` +
-            f.mdToHtml(`[l](${evil}) [m](https://ok.example/p?a=1&b=2)`);
-          const attrs = [...root.querySelectorAll("*")].flatMap((e) => e.getAttributeNames());
-          return { attrs, hrefs: [...root.querySelectorAll("a")].map((a) => a.getAttribute("href")) };
-        },
-        { code, evil: EVIL }
-      );
-      expect(r.attrs.some((a: string) => a.startsWith("on"))).toBe(false);
-      expect(r.hrefs).toContain("#");
-      expect(r.hrefs.every((h: string | null) => !h!.startsWith("javascript"))).toBe(true);
-    } finally {
-      await browser.close();
+describe("React UI XSS & URL safety", () => {
+  it("ui sanitize helpers escape HTML and restrict URLs to http(s)", () => {
+    expect(uiEsc(`"'<>&`)).toBe("&quot;&#39;&lt;&gt;&amp;");
+    expect(uiSafeUrl("javascript:alert(1)")).toBe("#");
+    expect(uiSafeUrl("data:text/html,<script>alert(1)</script>")).toBe("#");
+    expect(uiSafeUrl("/relative")).toBe("#");
+    expect(uiSafeUrl("https://example.com/jobs/123")).toBe("https://example.com/jobs/123");
+    expect(uiSafeUrl(EVIL)).not.toContain('"');
+  });
+
+  it("UI source has no dangerouslySetInnerHTML or ?token= URLs", () => {
+    const uiSrcDir = path.resolve(new URL("../ui/src", import.meta.url).pathname);
+    const files = walkFiles(uiSrcDir);
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const content = readFileSync(file, "utf8");
+      expect(content, `${file} must not use dangerouslySetInnerHTML`).not.toContain("dangerouslySetInnerHTML");
+      expect(content, `${file} must not put tokens in URLs`).not.toMatch(/\?token=/);
     }
   });
 });

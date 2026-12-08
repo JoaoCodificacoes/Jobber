@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev --test-scheduled",
+    "dev:ui": "npm --prefix ui run dev",
+    "build:ui": "npm --prefix ui run build",
     "typecheck": "tsc --noEmit",
     "import:companies": "node ../tools/import-companies.mjs",
     "test": "vitest run",
