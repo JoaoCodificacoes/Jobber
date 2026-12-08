@@ -1112,22 +1112,56 @@ export default {
       if (limited) return limited;
       const tier = url.searchParams.get("tier");
       const level = url.searchParams.get("level");
-      const { results } = await env.DB.prepare(
-        `SELECT j.uid, j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen, j.published_at,
-                c.name AS company, s.fit, s.quality, s.quality_flags,
-                a.id AS application_id, a.status AS application_status
-         FROM jobs j
-         ${JOIN_COMPANY}
-         LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = ?
-         LEFT JOIN applications a ON a.job_uid = j.uid AND a.profile_id = ?
+      // Server-side search + pagination (Discover). Without `page`/`limit`
+      // the endpoint keeps its legacy behavior: one big window of 1000.
+      const like = (raw: string | null) => {
+        const t = (raw ?? "").trim();
+        if (!t) return null;
+        return "%" + t.replace(/[\\%_]/g, (m) => "\\" + m) + "%";
+      };
+      const q = like(url.searchParams.get("q"));
+      const city = like(url.searchParams.get("city"));
+      const rawCategory = url.searchParams.get("category")?.trim();
+      const category = rawCategory ? `%"${rawCategory}"%` : null;
+      const pageNum = Math.max(1, Number(url.searchParams.get("page")) || 1);
+      const pageSize = Math.min(200, Math.max(1, Number(url.searchParams.get("limit")) || 1000));
+      const offset = (pageNum - 1) * pageSize;
+      const where = `
          WHERE j.first_seen > ? ${tier ? "AND j.tier = ?" : ""} ${level === "junior" ? "AND j.level != 'senior'" : ""}
            AND j.categories LIKE '%\"Engineering\"%'
-         ORDER BY s.fit DESC NULLS LAST, j.first_seen DESC
-         LIMIT 1000`
-      ).bind(me.profileId, me.profileId, ...(tier ? [Math.floor(Date.now() / 1000) - 30 * 86400, tier] : [Math.floor(Date.now() / 1000) - 30 * 86400]))
-       .all<Record<string, unknown>>();
+           ${q ? "AND (j.title LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\' OR j.city LIKE ? ESCAPE '\\' OR j.country LIKE ? ESCAPE '\\')" : ""}
+           ${city ? "AND j.city LIKE ? ESCAPE '\\'" : ""}
+           ${category ? "AND j.categories LIKE ?" : ""}`;
+      const whereParams = [
+        Math.floor(Date.now() / 1000) - 30 * 86400,
+        ...(tier ? [tier] : []),
+        ...(q ? [q, q, q, q] : []),
+        ...(city ? [city] : []),
+        ...(category ? [category] : []),
+      ];
+      const [{ results }, countRow] = await Promise.all([
+        env.DB.prepare(
+          `SELECT j.uid, j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen, j.published_at,
+                  c.name AS company, s.fit, s.quality, s.quality_flags,
+                  a.id AS application_id, a.status AS application_status
+           FROM jobs j
+           ${JOIN_COMPANY}
+           LEFT JOIN scores s ON s.job_hash = j.repost_hash AND s.profile_id = ?
+           LEFT JOIN applications a ON a.job_uid = j.uid AND a.profile_id = ?
+           ${where}
+           ORDER BY s.fit DESC NULLS LAST, j.first_seen DESC
+           LIMIT ? OFFSET ?`
+        ).bind(me.profileId, me.profileId, ...whereParams, pageSize, offset)
+         .all<Record<string, unknown>>(),
+        env.DB.prepare(
+          `SELECT COUNT(*) AS n
+           FROM jobs j
+           ${JOIN_COMPANY}
+           ${where}`
+        ).bind(...whereParams).first<{ n: number }>(),
+      ]);
       const sweJobs = (results ?? []).filter((r) => isSoftwareEngineeringRole(String(r.title ?? "")));
-      return new Response(JSON.stringify({ jobs: sweJobs }), {
+      return new Response(JSON.stringify({ jobs: sweJobs, total: countRow?.n ?? sweJobs.length }), {
         headers: { "content-type": "application/json" },
       });
     }
