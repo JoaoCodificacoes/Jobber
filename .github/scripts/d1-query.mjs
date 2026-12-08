@@ -2,7 +2,7 @@
 // HTTP API and prints each result set (wrangler --file prints no rows).
 import { readFileSync } from "node:fs";
 
-const ACCOUNT = process.env.CF_ACCOUNT_ID;
+const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || "fc5a8e8e2638cc3800104d7a41b0fb00";
 const DB = "1d2ff688-1d6f-4d89-ab07-0dc96a3257f6";
 const TOKEN = process.env.CLOUDFLARE_API_TOKEN;
 const sql = readFileSync("debug/query.sql", "utf8");
