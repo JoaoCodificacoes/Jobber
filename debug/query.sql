@@ -1,15 +1,15 @@
-SELECT 'rounds' AS q;
-SELECT id, started_at, expected, done, failed, digest_enqueued_at, digest_built_at FROM scrape_rounds ORDER BY id DESC LIMIT 10;
+-- run 3
+SELECT 'elevenlabs_engineer_jobs' AS q;
+SELECT title, city, country, level, first_seen FROM jobs WHERE board = 'ashby:elevenlabs' AND (title LIKE '%ngineer%' OR title LIKE '%developer%');
 
-SELECT 'elevenlabs_jobs' AS q;
-SELECT c.name, j.title, j.city, j.country, j.level, j.first_seen, j.uid FROM jobs j JOIN companies c ON CAST(c.board_type || ':' || c.slug AS TEXT) = j.board WHERE c.name = 'ElevenLabs' ORDER BY j.first_seen DESC LIMIT 30;
+SELECT 'jobs_by_level' AS q;
+SELECT level, COUNT(*) AS n FROM jobs GROUP BY level ORDER BY n DESC;
 
-SELECT 'jobs_per_company_top' AS q;
-SELECT c.name, COUNT(*) AS n FROM jobs j JOIN companies c ON CAST(c.board_type || ':' || c.slug AS TEXT) = j.board GROUP BY c.name ORDER BY n DESC LIMIT 20;
+SELECT 'scores_per_profile' AS q;
+SELECT profile_id, COUNT(*) AS n FROM scores GROUP BY profile_id;
 
-SELECT 'jobs_total_last30d' AS q;
-SELECT COUNT(*) AS total, SUM(CASE WHEN first_seen > strftime('%s','now') - 30*86400 THEN 1 ELSE 0 END) AS last30d FROM jobs;
+SELECT 'users_profiles' AS q;
+SELECT u.id AS user_id, u.is_admin, p.id AS profile_id FROM users u LEFT JOIN profiles p ON p.user_id = u.id;
 
-SELECT 'recent_runs' AS q;
-SELECT id, kind, notes FROM runs ORDER BY id DESC LIMIT 40;
--- run 2
+SELECT 'round5_items_failures' AS q;
+SELECT company_id, outcome, at FROM scrape_round_items WHERE round_id = 5 AND outcome = 'failed';
