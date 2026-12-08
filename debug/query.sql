@@ -12,3 +12,4 @@ SELECT COUNT(*) AS total, SUM(CASE WHEN first_seen > strftime('%s','now') - 30*8
 
 SELECT 'recent_runs' AS q;
 SELECT id, kind, notes FROM runs ORDER BY id DESC LIMIT 40;
+-- run 2
