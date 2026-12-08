@@ -21,6 +21,7 @@ export interface ApiJob {
   country: string | null;
   url: string;
   first_seen: number | null;
+  published_at: number | null;
   fit: number | null;
   quality: number | null;
   quality_flags: string | null;
@@ -139,6 +140,7 @@ export interface UnifiedRole {
   categories: string[];
   url: string;
   firstSeen: number | null;
+  postedAt: number | null;
   updatedAt: number | null;
   fit: number | null;
   quality: number | null;

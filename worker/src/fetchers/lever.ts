@@ -12,6 +12,7 @@ export interface FetchOptions {
 export interface LeverPosting {
   id: string;
   text: string;
+  createdAt?: number; // epoch milliseconds
   categories?: { location?: string };
   hostedUrl: string;
   descriptionPlain?: string;
@@ -43,6 +44,7 @@ export function leverPostingToRawJob(p: LeverPosting): RawJob {
     locationText: p.categories?.location ?? "",
     url: p.hostedUrl,
     ...(description ? { description } : {}),
+    publishedAt: p.createdAt ? Math.floor(p.createdAt / 1000) : null,
   };
 }
 

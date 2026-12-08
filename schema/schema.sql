@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   categories   TEXT NOT NULL DEFAULT '[]', -- JSON array of labels: ["Engineering","AI","Big Tech",...] (existing D1: ALTER TABLE jobs ADD COLUMN categories TEXT NOT NULL DEFAULT '[]')
   categories_version INTEGER NOT NULL DEFAULT 0, -- CATEGORIES_VERSION (src/categories.ts) the row was last classified with; backfill re-scans rows below current. '[]' = classified, no match
   title       TEXT NOT NULL,
+  published_at INTEGER,                     -- board-provided posting date (epoch sec); NULL when the board does not expose one
   raw_ref     TEXT,                      -- R2 key of archived raw payload
   -- Stable, unique job key. repost_hash is NOT stable (it changes when the
   -- title/location/level changes) and NOT unique (identical postings on one

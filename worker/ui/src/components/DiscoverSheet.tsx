@@ -10,7 +10,7 @@ interface DiscoverSheetProps {
 export const DiscoverSheet: React.FC<DiscoverSheetProps> = ({ role }) => {
   const { closeSheet, markInterested, passRole } = useJobberStore();
   const href = safeUrl(role.url);
-  const age = daysAgo(role.firstSeen);
+  const age = daysAgo(role.postedAt ?? role.firstSeen);
   const flags = formatQualityFlags(role.qualityFlags);
 
   return (

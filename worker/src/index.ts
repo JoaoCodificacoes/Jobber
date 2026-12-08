@@ -1141,7 +1141,7 @@ export default {
       ];
       const [{ results }, countRow] = await Promise.all([
         env.DB.prepare(
-          `SELECT j.uid, j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen,
+          `SELECT j.uid, j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen, j.published_at,
                   c.name AS company, s.fit, s.quality, s.quality_flags,
                   a.id AS application_id, a.status AS application_status
            FROM jobs j
@@ -1221,7 +1221,7 @@ export default {
         binds.push(`%${t}%`, `%${t}%`, `%${t}%`);
       }
       const { results } = await env.DB.prepare(
-        `SELECT j.uid, j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen,
+        `SELECT j.uid, j.repost_hash, j.title, j.tier, j.level, j.categories, j.city, j.country, j.url, j.first_seen, j.published_at,
                 c.name AS company, s.fit, s.quality, s.quality_flags,
                 a.id AS application_id, a.status AS application_status
          FROM jobs j
