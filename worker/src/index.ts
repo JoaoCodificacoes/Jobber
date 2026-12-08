@@ -1123,7 +1123,7 @@ export default {
          WHERE j.first_seen > ? ${tier ? "AND j.tier = ?" : ""} ${level === "junior" ? "AND j.level != 'senior'" : ""}
            AND j.categories LIKE '%\"Engineering\"%'
          ORDER BY s.fit DESC NULLS LAST, j.first_seen DESC
-         LIMIT 300`
+         LIMIT 1000`
       ).bind(me.profileId, me.profileId, ...(tier ? [Math.floor(Date.now() / 1000) - 30 * 86400, tier] : [Math.floor(Date.now() / 1000) - 30 * 86400]))
        .all<Record<string, unknown>>();
       const sweJobs = (results ?? []).filter((r) => isSoftwareEngineeringRole(String(r.title ?? "")));

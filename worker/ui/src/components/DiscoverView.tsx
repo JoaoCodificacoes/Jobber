@@ -51,6 +51,9 @@ export const DiscoverView: React.FC = () => {
     });
   }, [discoverRoles, query, cityFilter, catFilter]);
 
+  const [visibleCount, setVisibleCount] = useState(60);
+  const shown = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
+
   const handleInterest = (e: React.MouseEvent, role: UnifiedRole) => {
     e.stopPropagation();
     setExiting((prev) => ({ ...prev, [role.uid]: "interest" }));
@@ -172,7 +175,7 @@ export const DiscoverView: React.FC = () => {
             </button>
           </div>
         ) : (
-          filtered.map((r) => {
+          shown.map((r) => {
             const exitState = exiting[r.uid];
             const age = daysAgo(r.firstSeen);
             return (
@@ -255,6 +258,15 @@ export const DiscoverView: React.FC = () => {
               </article>
             );
           })
+        )}
+        {filtered.length > visibleCount && (
+          <button
+            type="button"
+            onClick={() => setVisibleCount((c) => c + 100)}
+            className="lj-card w-full py-3 text-xs font-semibold text-[#0B0B0C]"
+          >
+            Show more · {filtered.length - visibleCount} remaining
+          </button>
         )}
       </div>
     </section>
