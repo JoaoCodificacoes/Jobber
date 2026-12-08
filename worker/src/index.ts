@@ -9,7 +9,7 @@ import { fetchNetflix } from "./fetchers/netflix.js";
 import { fetchSmartrecruiters } from "./fetchers/smartrecruiters.js";
 import { fetchWorkday } from "./fetchers/workday.js";
 import { FETCHABLE_BOARD_TYPES } from "./boards.js";
-import { classifyCategories, CATEGORIES_VERSION } from "./categories.js";
+import { classifyCategories, CATEGORIES_VERSION, isSoftwareEngineeringRole } from "./categories.js";
 import { persistJob, persistJobs, resolveJobKey } from "./jobs.js";
 import { getOrFetchDescription, loadDescription, saveDescriptions } from "./descriptions.js";
 import { JOIN_COMPANY } from "./sql.js";
@@ -568,7 +568,7 @@ export default {
 
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === "/" || url.pathname === "/index.html") {
+    if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname.startsWith("/assets/")) {
       return env.ASSETS.fetch(request);
     }
     if (url.pathname === "/config.js") {
@@ -1009,7 +1009,8 @@ export default {
          LIMIT 300`
       ).bind(me.profileId, me.profileId, ...(tier ? [Math.floor(Date.now() / 1000) - 30 * 86400, tier] : [Math.floor(Date.now() / 1000) - 30 * 86400]))
        .all<Record<string, unknown>>();
-      return new Response(JSON.stringify({ jobs: results ?? [] }), {
+      const sweJobs = (results ?? []).filter((r) => isSoftwareEngineeringRole(String(r.title ?? "")));
+      return new Response(JSON.stringify({ jobs: sweJobs }), {
         headers: { "content-type": "application/json" },
       });
     }
@@ -1080,7 +1081,8 @@ export default {
          ORDER BY s.fit DESC NULLS LAST, j.first_seen DESC
          LIMIT ${parsed.intent === "search" ? 20 : 5}`
       ).bind(me.profileId, me.profileId, ...binds).all<Record<string, unknown>>();
-      return json({ reply: parsed.reply, intent: parsed.intent, parsed, jobs: results ?? [] });
+      const sweJobs = (results ?? []).filter((r) => isSoftwareEngineeringRole(String(r.title ?? "")));
+      return json({ reply: parsed.reply, intent: parsed.intent, parsed, jobs: sweJobs });
     }
 
     // ---- Drafts list (generated CVs, regenerated on demand) ----

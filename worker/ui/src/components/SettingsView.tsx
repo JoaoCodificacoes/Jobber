@@ -1,0 +1,429 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { useJobberStore } from "../hooks/useJobberStore";
+import { apiFetch } from "../lib/api";
+import type { AiProvidersResponse, ProfileResponse } from "../types";
+
+interface SettingsViewProps {
+  userLabel: string | null;
+  onSignOut: () => void;
+}
+
+const PROFILE_FIELDS: { key: "roles" | "levels" | "exclude_levels" | "dealbreakers"; label: string }[] = [
+  { key: "roles", label: "Roles / domains" },
+  { key: "levels", label: "Target levels" },
+  { key: "exclude_levels", label: "Excluded levels (not scored)" },
+  { key: "dealbreakers", label: "Dealbreakers" },
+];
+
+export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut }) => {
+  const { onAuthLost, showToast } = useJobberStore();
+
+  const [providersData, setProvidersData] = useState<AiProvidersResponse | null>(null);
+  const [profileData, setProfileData] = useState<ProfileResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  // BYOK form state
+  const [selectedProvider, setSelectedProvider] = useState("");
+  const [modelInput, setModelInput] = useState("");
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [aiStatus, setAiStatus] = useState("");
+  const [aiSaving, setAiSaving] = useState(false);
+
+  // Search profile form state
+  const [spQuery, setSpQuery] = useState("");
+  const [spLists, setSpLists] = useState<Record<string, string>>({
+    roles: "",
+    levels: "",
+    exclude_levels: "",
+    dealbreakers: "",
+  });
+  const [spTiers, setSpTiers] = useState<string[]>([]);
+  const [spStatus, setSpStatus] = useState("");
+  const [spSaving, setSpSaving] = useState(false);
+
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
+    const [prov, prof] = await Promise.all([
+      apiFetch("/ai/providers", {}, onAuthLost)
+        .then((r) => r.json() as Promise<AiProvidersResponse>)
+        .catch(() => null),
+      apiFetch("/profile", {}, onAuthLost)
+        .then((r) => r.json() as Promise<ProfileResponse>)
+        .catch(() => null),
+    ]);
+
+    setProvidersData(prov);
+    if (prov?.providers?.length) {
+      setSelectedProvider((prev) => prev || prov.providers[0].provider);
+    }
+
+    setProfileData(prof);
+    if (prof?.config) {
+      setSpQuery(prof.config.query ?? "");
+      setSpLists({
+        roles: (prof.config.roles ?? []).join(", "),
+        levels: (prof.config.levels ?? []).join(", "),
+        exclude_levels: (prof.config.exclude_levels ?? []).join(", "),
+        dealbreakers: (prof.config.dealbreakers ?? []).join(", "),
+      });
+      setSpTiers(prof.config.tiers ?? []);
+    }
+    setLoading(false);
+  }, [onAuthLost]);
+
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
+
+  const handleSaveKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const key = apiKeyInput.trim();
+    if (!key) {
+      setAiStatus("Paste an API key first.");
+      return;
+    }
+    setAiSaving(true);
+    setAiStatus("Saving…");
+    try {
+      const providers = providersData?.providers ?? [];
+      await apiFetch(
+        "/ai/providers",
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            provider: selectedProvider,
+            apiKey: key,
+            model: modelInput.trim() || null,
+            makeDefault: !providers.some((p) => p.isDefault),
+          }),
+        },
+        onAuthLost
+      );
+      setApiKeyInput("");
+      setModelInput("");
+      setAiStatus("Saved ✓");
+      showToast("AI provider key saved");
+      await loadSettings();
+    } catch {
+      setAiStatus("Save failed — check the key and that BYOK_MASTER_KEY is set.");
+    } finally {
+      setAiSaving(false);
+    }
+  };
+
+  const handleMakeDefault = async (provider: string) => {
+    try {
+      await apiFetch(`/ai/providers/${encodeURIComponent(provider)}/default`, { method: "POST" }, onAuthLost);
+      showToast("Default draft provider updated");
+      await loadSettings();
+    } catch {
+      showToast("Could not update default provider.");
+    }
+  };
+
+  const handleRemoveProvider = async (provider: string) => {
+    if (!window.confirm("Remove this API key?")) return;
+    try {
+      await apiFetch(`/ai/providers/${encodeURIComponent(provider)}`, { method: "DELETE" }, onAuthLost);
+      showToast("API key removed");
+      await loadSettings();
+    } catch {
+      showToast("Could not remove API key.");
+    }
+  };
+
+  const toggleTier = (tier: string) => {
+    setSpTiers((prev) =>
+      prev.includes(tier) ? prev.filter((t) => t !== tier) : [...prev, tier]
+    );
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const split = (v: string) =>
+      v
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+    const body = {
+      query: spQuery.trim(),
+      roles: split(spLists.roles),
+      levels: split(spLists.levels),
+      exclude_levels: split(spLists.exclude_levels),
+      dealbreakers: split(spLists.dealbreakers),
+      tiers: spTiers,
+    };
+
+    if (!body.query) {
+      setSpStatus("Search query is required.");
+      return;
+    }
+    if (!body.tiers.length) {
+      setSpStatus("Pick at least one tier.");
+      return;
+    }
+
+    setSpSaving(true);
+    setSpStatus("Saving…");
+    try {
+      await apiFetch(
+        "/profile",
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+        onAuthLost
+      );
+      setSpStatus("Saved ✓ (applies to jobs scored from now on)");
+      showToast("Search profile saved");
+    } catch (err) {
+      let msg = "Save failed";
+      if (err instanceof Response) {
+        try {
+          const j = (await err.json()) as { details?: string[]; error?: string };
+          msg += ": " + (j.details ? j.details.join("; ") : j.error ?? err.status);
+        } catch {
+          // ignore
+        }
+      }
+      setSpStatus(msg);
+    } finally {
+      setSpSaving(false);
+    }
+  };
+
+  const providers = providersData?.providers ?? [];
+
+  return (
+    <section className="view-in flex-1 max-w-4xl w-full mx-auto px-4 sm:px-7 py-7 space-y-6">
+      <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.035em]">
+        <span className="text-[#8A8A8E]">Settings</span>{" "}
+        <span className="text-[#0B0B0C]">AI keys &amp; search profile.</span>
+      </h1>
+
+      {/* BYOK AI Providers Card */}
+      <div className="lj-card p-5 sm:p-6 space-y-5">
+        <div>
+          <h2 className="text-base font-semibold tracking-[-0.015em] text-[#0B0B0C]">
+            BYOK AI Providers
+          </h2>
+          <p className="text-xs text-[#6A6A74] mt-1 leading-relaxed">
+            Paste your own API key once; CV drafts use it (billed to your provider account).
+            Keys are stored encrypted. Without a key, drafts use the free built-in model.
+            Scoring always stays on the free default.
+          </p>
+          {providersData && !providersData.masterKeyConfigured && (
+            <p className="mt-2 text-xs font-semibold text-[#DC2626]">
+              Worker secret BYOK_MASTER_KEY is not set — saving keys will fail until it is configured.
+            </p>
+          )}
+        </div>
+
+        {loading && !providersData ? (
+          <div className="text-xs text-[#8A8A8E]">Loading providers…</div>
+        ) : providers.length === 0 ? (
+          <div className="text-xs text-[#6A6A74]">
+            Could not load providers — try signing in again.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {providers.map((p) => (
+              <div
+                key={p.provider}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#F4F4F6] px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[#0B0B0C]">{p.label}</div>
+                  <div className="text-xs text-[#6A6A74]">
+                    {p.configured ? (
+                      <>
+                        Key saved ✓{" "}
+                        {p.isDefault && (
+                          <strong className="text-[#0B0B0C]">default</strong>
+                        )}{" "}
+                        &middot; model <span className="mono">{p.model || p.defaultModel}</span>
+                      </>
+                    ) : (
+                      "No key saved"
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {p.configured && !p.isDefault && (
+                    <button
+                      type="button"
+                      onClick={() => void handleMakeDefault(p.provider)}
+                      className="press px-3 py-1.5 rounded-full bg-white text-xs font-semibold text-[#0B0B0C]"
+                    >
+                      Make default
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!p.configured}
+                    onClick={() => void handleRemoveProvider(p.provider)}
+                    className="press px-3 py-1.5 rounded-full bg-white text-xs font-medium text-[#DC2626] disabled:opacity-40"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {providers.length > 0 && (
+          <form onSubmit={handleSaveKey} className="space-y-3 pt-2 border-t border-[#11111A]/[0.06]">
+            <div className="flex flex-wrap gap-2.5">
+              <select
+                aria-label="AI provider"
+                value={selectedProvider}
+                onChange={(e) => setSelectedProvider(e.target.value)}
+                className="bg-[#F4F4F6] rounded-xl px-3 py-2 text-xs sm:text-sm font-medium outline-none"
+              >
+                {providers.map((p) => (
+                  <option key={p.provider} value={p.provider}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={modelInput}
+                onChange={(e) => setModelInput(e.target.value)}
+                placeholder="Model (optional)"
+                autoComplete="off"
+                className="bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-xl px-3 py-2 text-xs sm:text-sm outline-none min-w-[150px]"
+              />
+              <input
+                type="password"
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder="Paste API key"
+                autoComplete="off"
+                className="flex-1 min-w-[200px] bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-xl px-3 py-2 text-xs sm:text-sm outline-none"
+              />
+              <button
+                type="submit"
+                disabled={aiSaving}
+                className="cobalt-btn px-4 py-2 rounded-xl text-xs font-semibold"
+              >
+                {aiSaving ? "Saving…" : "Save key"}
+              </button>
+            </div>
+            {aiStatus && <div className="text-xs text-[#6A6A74]">{aiStatus}</div>}
+          </form>
+        )}
+      </div>
+
+      {/* Search Profile Card */}
+      <div className="lj-card p-5 sm:p-6 space-y-5">
+        <div>
+          <h2 className="text-base font-semibold tracking-[-0.015em] text-[#0B0B0C]">
+            Search Profile
+          </h2>
+          <p className="text-xs text-[#6A6A74] mt-1 leading-relaxed">
+            Used by AI scoring for new SWE jobs and the nightly catch-up. Comma-separated lists.
+            {profileData && !profileData.stored && " Showing built-in defaults (no saved profile yet)."}
+          </p>
+        </div>
+
+        {loading && !profileData ? (
+          <div className="text-xs text-[#8A8A8E]">Loading search profile…</div>
+        ) : !profileData?.config ? (
+          <div className="text-xs text-[#6A6A74]">
+            Could not load the search profile — try signing in again.
+          </div>
+        ) : (
+          <form onSubmit={handleSaveProfile} className="space-y-4">
+            <div>
+              <label className="text-xs font-medium text-[#6A6A74] block mb-1">
+                Search query
+              </label>
+              <textarea
+                rows={3}
+                maxLength={500}
+                value={spQuery}
+                onChange={(e) => setSpQuery(e.target.value)}
+                className="w-full bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-2xl p-3 text-sm outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {PROFILE_FIELDS.map(({ key, label }) => (
+                <div key={key}>
+                  <label className="text-xs font-medium text-[#6A6A74] block mb-1">
+                    {label}
+                  </label>
+                  <input
+                    type="text"
+                    value={spLists[key] ?? ""}
+                    onChange={(e) =>
+                      setSpLists((prev) => ({ ...prev, [key]: e.target.value }))
+                    }
+                    className="w-full bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-xl px-3.5 py-2 text-sm outline-none"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <span className="text-xs font-medium text-[#6A6A74] block mb-2">
+                Tiers to score
+              </span>
+              <div className="flex items-center gap-3">
+                {["A", "B", "C"].map((tier) => (
+                  <label
+                    key={tier}
+                    className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#F4F4F6] text-xs font-semibold text-[#0B0B0C] cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={spTiers.includes(tier)}
+                      onChange={() => toggleTier(tier)}
+                      className="accent-[#0B0B0C]"
+                    />
+                    Tier {tier}
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 pt-1">
+              <button
+                type="submit"
+                disabled={spSaving}
+                className="cobalt-btn px-5 py-2.5 rounded-full text-xs font-semibold"
+              >
+                {spSaving ? "Saving…" : "Save profile"}
+              </button>
+              {spStatus && <span className="text-xs text-[#6A6A74]">{spStatus}</span>}
+            </div>
+          </form>
+        )}
+      </div>
+
+      {/* Session Card */}
+      <div className="lj-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-base font-semibold tracking-[-0.015em] text-[#0B0B0C]">
+            Session
+          </h2>
+          <p className="text-xs text-[#6A6A74] mt-0.5">
+            {userLabel ? `Signed in as ${userLabel}` : "Authenticated with Clerk"}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="press px-4 py-2 rounded-full bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626] text-xs font-semibold"
+        >
+          Sign out
+        </button>
+      </div>
+    </section>
+  );
+};

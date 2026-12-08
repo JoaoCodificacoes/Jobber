@@ -20,9 +20,45 @@ export const CATEGORIES = [
 
 // Bump whenever CATEGORIES/RULES/BIG_TECH change: the backfill re-classifies
 // rows whose categories_version is lower. '[]' means "classified, no match".
-export const CATEGORIES_VERSION = 1;
+export const CATEGORIES_VERSION = 2;
 
 export type Category = (typeof CATEGORIES)[number];
+
+// Non-software engineering / customer-facing / physical engineering / non-SWE titles
+// that must be excluded even when they contain "engineer" or "developer".
+const NON_SWE_EXCLUSIONS: RegExp[] = [
+  // Sales, pre-sales, solutions, customer, support, field, implementation, GTM
+  /\b(sales|pre[- ]?sales|solutions?|customer(\s+success)?|support|field(\s+service|\s+applications?)?|implementation|onboarding|partner|channel|demo|gtm|revenue)\s+(engineer|engineering|developer|architect)\b/i,
+  /\b(technical|application|it|desktop|production|customer)\s+support\b/i,
+  // Physical / traditional / non-software hardware engineering disciplines
+  /\b(mechanical|civil|chemical|electrical|electro[- ]?mechanical|industrial|manufacturing|structural|biomedical|environmental|geotechnical|mining|petroleum|nuclear|marine|naval|hvac|piping|mechatronics|commissioning)\b/i,
+  /\b(process|packaging|facilities|maintenance|construction|acoustics?|thermal|materials?|pcb|analog|rf|hardware\s+validation|hardware\s+test|validation|field\s+service)\s+engineer\b/i,
+];
+
+// Positive software-engineering role patterns.
+const SWE_PATTERNS: RegExp[] = [
+  // Explicit software / SWE / SDE / SRE / DevOps / developer roles
+  /\b(software\s+(engineer|developer|architect|dev)|swe\b|sde\b|sdet\b|sre\b|devops\b|devsecops\b|mlops\b|systems?\s+programmer|application\s+developer|web\s+developer|mobile\s+developer|game\s+developer|full[- ]?stack\s+developer|back[- ]?end\s+developer|front[- ]?end\s+developer|ios\s+developer|android\s+developer|embedded\s+developer|quant(itative)?\s+developer|software\s+engineering\s+(intern|graduate|manager|lead|director)|engineering\s+manager|tech(nical)?\s+lead)\b/i,
+  // Software engineering discipline + engineer/developer
+  /\b(back[- ]?end|front[- ]?end|full[- ]?stack|systems?|distributed\s+systems?|platform|infrastructure|infra|cloud|site\s+reliability|security|appsec|infosec|product\s+security|application\s+security|cybersecurity|detection|ml|ai|applied\s+ai|machine\s+learning|deep\s+learning|nlp|computer\s+vision|llm|inference|research|data|analytics|mobile|ios|android|embedded|firmware|kernel|compiler|graphics|game|gameplay|storage|database|search|product|founding|core|web|api|sdk|tooling|build|release|developer\s+experience|developer\s+productivity|qa\s+automation|test\s+automation|software\s+test|robotics\s+software|autonomy\s+software|perception\s+software|simulation\s+software|observability|reliability|runtime|networking\s+software)\s+(software\s+)?(engineer|developer)\b/i,
+  // Programming language / stack + engineer/developer
+  /\b(python|go|golang|rust|java|kotlin|swift|typescript|javascript|react|node\.?js|c\+\+|c#|dotnet|\.net|ruby|scala|elixir|php|sql|postgres|kubernetes|k8s|terraform|linux|cuda|pytorch)\s+(software\s+)?(engineer|developer)\b/i,
+  // Seniority-scoped software engineer (physical/sales/support already excluded above)
+  /\b(staff|principal|distinguished|founding|lead|senior|junior|graduate|new\s+grad|entry[- ]level|associate)\s+(software\s+)?engineer\b/i,
+];
+
+/**
+ * Returns true if the job title represents a genuine software engineering role
+ * (SWE, backend, frontend, full-stack, systems, infra/cloud/DevOps/SRE, ML/AI,
+ * data, security, mobile, embedded/firmware, SWE manager/tech lead), and false
+ * for sales/solutions/support/mechanical/electrical/recruiting/PM/design/etc.
+ */
+export function isSoftwareEngineeringRole(title: string): boolean {
+  const t = title.trim();
+  if (!t) return false;
+  if (NON_SWE_EXCLUSIONS.some((re) => re.test(t))) return false;
+  return SWE_PATTERNS.some((re) => re.test(t));
+}
 
 interface Rule {
   category: Category;
@@ -32,7 +68,6 @@ interface Rule {
 
 const RULES: Rule[] = [
   // ---- function (title) ----
-  { category: "Engineering", source: "title", pattern: /\b(engineer|engineering|developer|software|backend|frontend|full[- ]?stack|sre|devops|platform|mobile|ios|android|embedded|firmware)\b/i },
   { category: "Product", source: "title", pattern: /\b(product|program manager|project manager|pm\b|ux|design(er)?|research)\b/i },
   { category: "Data", source: "title", pattern: /\b(data|analytics|analyst|bi\b|sql|warehouse|insights)\b/i },
   { category: "New grad", source: "title", pattern: /\b(new grad|graduate|grad\b|entry[- ]level|early career|intern(ship)?|apprentice|trainee|working student)\b/i },
@@ -58,6 +93,7 @@ const BIG_TECH = /\b(google|alphabet|microsoft|apple|amazon|meta|netflix|adobe|s
 
 export function classifyCategories(title: string, company: string): Category[] {
   const found = new Set<Category>();
+  if (isSoftwareEngineeringRole(title)) found.add("Engineering");
   for (const rule of RULES) {
     const text = rule.source === "title" ? title : company;
     if (rule.pattern.test(text)) found.add(rule.category);

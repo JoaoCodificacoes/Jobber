@@ -1,5 +1,5 @@
 import { resolveLocation, tierFor } from "./countries.js";
-import { classifyCategories } from "./categories.js";
+import { classifyCategories, isSoftwareEngineeringRole } from "./categories.js";
 import { classifyLevel } from "./levels.js";
 import type { NormalizedJob, RawJob } from "./types.js";
 
@@ -33,6 +33,7 @@ export async function normalizeRaw(
   company: string,
   raw: RawJob
 ): Promise<NormalizedJob | null> {
+  if (!isSoftwareEngineeringRole(raw.title)) return null; // non-SWE -> drop at ingestion
   const geo = resolveLocation(raw.locationText);
   const tier = tierFor(geo.country);
   if (tier === null) return null; // outside Europe -> drop (runs.notes tracks drops)
