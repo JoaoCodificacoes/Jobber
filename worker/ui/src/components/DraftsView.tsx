@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { companyInitial, daysAgo, safeUrl } from "../lib/sanitize";
+import { DraftRowSkeleton, SkeletonPill } from "./Skeleton";
 
 export const DraftsView: React.FC = () => {
   const {
@@ -29,12 +30,22 @@ export const DraftsView: React.FC = () => {
           <span className="text-[#8A8A8E]">Tailored CVs,</span>{" "}
           <span className="text-[#0B0B0C]">ready to send.</span>
         </h1>
-        <span className="mono text-xs text-[#6A6A74]">
-          {state.drafts.length} draft{state.drafts.length === 1 ? "" : "s"}
-        </span>
+        {state.loading && state.drafts.length === 0 ? (
+          <SkeletonPill />
+        ) : (
+          <span className="mono text-xs text-[#6A6A74]">
+            {state.drafts.length} draft{state.drafts.length === 1 ? "" : "s"}
+          </span>
+        )}
       </div>
 
-      {state.drafts.length === 0 ? (
+      {state.loading && state.drafts.length === 0 ? (
+        <div className="space-y-3.5">
+          <DraftRowSkeleton />
+          <DraftRowSkeleton />
+          <DraftRowSkeleton />
+        </div>
+      ) : state.drafts.length === 0 ? (
         <div className="lj-card p-10 text-center space-y-3">
           <div className="text-base font-semibold text-[#0B0B0C]">
             No CV drafts built yet.

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { companyInitial, daysAgo } from "../lib/sanitize";
+import { DiscoverCardSkeleton, SkeletonPill } from "./Skeleton";
 import type { UnifiedRole } from "../types";
 
 export const DiscoverView: React.FC = () => {
@@ -83,11 +84,13 @@ export const DiscoverView: React.FC = () => {
           <span className="text-[#8A8A8E]">Software engineering</span>{" "}
           <span className="text-[#0B0B0C]">across Europe.</span>
         </h1>
-        <span className="mono text-xs text-[#6A6A74]">
-          {state.loading && discoverRoles.length === 0
-            ? "Loading roles…"
-            : `${filtered.length} new role${filtered.length === 1 ? "" : "s"} to review`}
-        </span>
+        {state.loading && discoverRoles.length === 0 ? (
+          <SkeletonPill />
+        ) : (
+          <span className="mono text-xs text-[#6A6A74]">
+            {`${filtered.length} new role${filtered.length === 1 ? "" : "s"} to review`}
+          </span>
+        )}
       </div>
 
       {/* Search + Filters */}
@@ -143,27 +146,30 @@ export const DiscoverView: React.FC = () => {
 
       {/* Discovery Card Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filtered.length === 0 ? (
+        {state.loading && discoverRoles.length === 0 ? (
+          <>
+            <DiscoverCardSkeleton />
+            <DiscoverCardSkeleton />
+            <DiscoverCardSkeleton />
+            <DiscoverCardSkeleton />
+            <DiscoverCardSkeleton />
+            <DiscoverCardSkeleton />
+          </>
+        ) : filtered.length === 0 ? (
           <div className="col-span-full lj-card p-10 text-center space-y-3">
             <div className="text-base font-semibold text-[#0B0B0C]">
-              {state.loading
-                ? "Fetching fresh SWE roles…"
-                : "All caught up on new roles."}
+              All caught up on new roles.
             </div>
             <p className="text-sm text-[#6A6A74]">
-              {state.loading
-                ? "Checking your scored matches from the last 30 days."
-                : "Every match has been triaged into your Pipeline or passed."}
+              Every match has been triaged into your Pipeline or passed.
             </p>
-            {!state.loading && (
-              <button
-                type="button"
-                onClick={() => setView("pipeline")}
-                className="cobalt-btn mt-2 px-5 py-2.5 rounded-full text-xs font-semibold"
-              >
-                Open Pipeline &rarr;
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setView("pipeline")}
+              className="cobalt-btn mt-2 px-5 py-2.5 rounded-full text-xs font-semibold"
+            >
+              Open Pipeline &rarr;
+            </button>
           </div>
         ) : (
           filtered.map((r) => {

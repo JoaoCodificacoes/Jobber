@@ -184,6 +184,22 @@ select option {
   box-shadow: 0 0 0 5px rgba(11, 11, 12, 0.10);
 }
 
+/* Shimmering skeleton loading placeholders */
+@keyframes skeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.skeleton {
+  background: linear-gradient(
+    100deg,
+    #ECECEF 30%,
+    #F7F7F9 50%,
+    #ECECEF 70%
+  );
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.4s ease-in-out infinite;
+}
+
 .press { transition: transform 0.12s ease, background-color 0.14s ease, color 0.14s ease; }
 .press:active { transform: scale(0.97); }
 
