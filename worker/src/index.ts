@@ -34,7 +34,7 @@ import { loadProfileConfig, mergeIntoStoredJson, resolveProfile, skipLevels, val
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
 import { parseChatIntent, STATUSES } from "./chat.js";
-import { extractCvFacts, factKeywords, loadFacts, saveFacts } from "./facts.js";
+import { extractCvFacts, extractPdfCvText, factKeywords, loadFacts, saveFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import {
   PROVIDERS,
@@ -728,7 +728,21 @@ export default {
         return json({ facts, keywords: facts ? factKeywords(facts) : [] });
       }
       if (request.method === "PUT" || request.method === "POST") {
-        const body = (await request.json().catch(() => null)) as { text?: unknown; facts?: unknown } | null;
+        const contentType = request.headers.get("content-type") || "";
+        let cvText = "";
+        if (contentType.includes("application/pdf")) {
+          try {
+            cvText = (await extractPdfCvText(await request.arrayBuffer())).trim();
+          } catch (err) {
+            return json({ error: `could not read the PDF — ${err instanceof Error ? err.message : String(err)} — paste the plain text instead` }, 422);
+          }
+          if (cvText.length < 40) {
+            return json({ error: "the PDF has no selectable text (it may be a scan) — paste the plain text of your CV instead" }, 422);
+          }
+        }
+        const body = cvText
+          ? ({ text: cvText } as { text?: unknown; facts?: unknown })
+          : ((await request.json().catch(() => null)) as { text?: unknown; facts?: unknown } | null);
         let facts: Record<string, unknown> | null = null;
         if (body?.facts && typeof body.facts === "object" && !Array.isArray(body.facts)) {
           facts = body.facts as Record<string, unknown>;

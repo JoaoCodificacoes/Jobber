@@ -22,6 +22,7 @@
     "wrangler": "^4.86.0"
   },
   "dependencies": {
-    "@cloudflare/puppeteer": "^2.0.1"
+    "@cloudflare/puppeteer": "^2.0.1",
+    "unpdf": "^3.0.0"
   }
 }
