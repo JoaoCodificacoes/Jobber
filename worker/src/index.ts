@@ -259,9 +259,14 @@ async function processCompany(
   }
   const nowSec = Math.floor(Date.now() / 1000);
   let droppedNonEu = 0;
+  let droppedNonSwe = 0;
   const normalized: { job: NormalizedJob; raw: RawJob }[] = [];
 
   for (const raw of rawJobs) {
+    if (!isSoftwareEngineeringRole(raw.title)) {
+      droppedNonSwe += 1;
+      continue;
+    }
     const job = await normalizeRaw(company.board_type, company.slug, company.name, raw);
     if (!job) {
       droppedNonEu += 1;
@@ -325,7 +330,7 @@ async function processCompany(
   }
   const errNote = errors.length > 0 ? `; ${errors.length} score errors: ${errors.slice(0, 2).join(" | ").slice(0, 120)}` : "";
 
-  return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped, ${scored} scored for ${profiles.length} profiles${errNote}`;
+  return `${company.name} (${company.board_type}:${company.slug}): ${rawJobs.length} jobs, ${counts.newCount} new, ${counts.updated} changed, ${droppedNonEu} non-EU dropped, ${droppedNonSwe} non-SWE dropped, ${scored} scored for ${profiles.length} profiles${errNote}`;
 }
 
 async function scoreCatchup(env: Env, profileId: number, profile: ProfileConfig): Promise<number> {

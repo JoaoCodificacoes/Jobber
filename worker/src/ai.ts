@@ -84,16 +84,29 @@ Job:
 ${job.description ? `- description:\n${job.description}` : "- description: (not available; judge from title and location only)"}`;
 
   try {
-    const res = await ai.run(MODEL, {
-      messages: [
-        { role: "system", content: SYSTEM },
-        { role: "user", content: user },
-      ],
-    });
+    // max_tokens is set explicitly: the default cap truncates long score
+    // records mid-JSON (observed: output cut inside pay_hint), and the
+    // first{...last} extractor then fails to parse.
+    const run = (system: string) =>
+      ai.run(MODEL, {
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        max_tokens: 2000,
+      });
     // Binding returns OpenAI-style chat.completion; REST returns {response}.
-    const text = res.response ?? res.choices?.[0]?.message?.content ?? "";
+    const res = await run(SYSTEM);
+    let text = res.response ?? res.choices?.[0]?.message?.content ?? "";
 
-    const parsed = extractJson(text);
+    let parsed = extractJson(text);
+    if (!parsed) {
+      // One retry: some turns come back wrapped in ```json fences or cut at
+      // the token cap; the strict no-prose system line is usually enough.
+      const retry = await run(`${SYSTEM}\nOutput raw JSON only - no markdown fences, no prose.`);
+      text = retry.response ?? retry.choices?.[0]?.message?.content ?? "";
+      parsed = extractJson(text);
+    }
     if (!parsed) return { ok: false, error: `unparseable: ${text.slice(0, 80)}` };
     return { ok: true, record: {
       fit: Math.max(0, Math.min(100, Math.round(parsed.fit ?? 0))),
