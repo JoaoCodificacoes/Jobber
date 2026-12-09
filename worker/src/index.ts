@@ -33,7 +33,7 @@ import { MAX_SCORES_PER_BATCH, MODEL, scoreJob, type ProfileConfig } from "./ai.
 import { loadProfileConfig, mergeIntoStoredJson, resolveProfile, skipLevels, validateProfileInput, type ResolvedProfile } from "./profile.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
-import { detectCompanyFromUrl, parseChatIntent, STATUSES } from "./chat.js";
+import { detectCompanyDeep, parseChatIntent, STATUSES } from "./chat.js";
 import { extractCvFacts, extractPdfCvText, factKeywords, loadFacts, saveFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import {
@@ -1187,9 +1187,9 @@ export default {
       const body = (await request.json().catch(() => ({}))) as { url?: unknown; name?: unknown };
       const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
       if (!/^https?:\/\//i.test(rawUrl)) return json({ error: "valid company/board URL required" }, 400);
-      const detected = detectCompanyFromUrl(rawUrl);
+      const detected = await detectCompanyDeep(rawUrl).catch(() => null);
       if (!detected) {
-        return json({ error: "unsupported board — I can auto-add Greenhouse, Ashby, Lever, SmartRecruiters and Workday URLs" }, 422);
+        return json({ error: "no scrapeable board found — paste a careers/board URL (Greenhouse, Ashby, Lever, SmartRecruiters, Workable, Workday)" }, 422);
       }
       const name = (typeof body.name === "string" && body.name.trim() ? body.name.trim() : detected.name).slice(0, 80);
       const existing = await env.DB.prepare(
@@ -1241,10 +1241,10 @@ export default {
             parsed,
           });
         }
-        const detected = detectCompanyFromUrl(parsed.companyUrl);
+        const detected = await detectCompanyDeep(parsed.companyUrl);
         if (!detected) {
           return json({
-            reply: "I can auto-add Greenhouse, Ashby, Lever, SmartRecruiters and Workday board URLs — paste one of those and I'll add the company and scrape it once.",
+            reply: "I couldn't find a scrapeable board on that page — paste the careers/board URL (I detect Greenhouse, Ashby, Lever, SmartRecruiters, Workable and Workday underneath) and I'll add it and scrape it once.",
             intent: parsed.intent,
             parsed,
             company: null,
@@ -1252,7 +1252,9 @@ export default {
         }
         const name = parsed.companyName || detected.name;
         return json({
-          reply: parsed.reply || `Found ${detected.boardType} board for ${name}.`,
+          reply: parsed.reply || (detected.via === "careers-page"
+            ? `Found the ${detected.boardType} board behind that careers page.`
+            : `Found ${detected.boardType} board for ${name}.`),
           intent: parsed.intent,
           parsed,
           company: { name, url: parsed.companyUrl, boardType: detected.boardType, slug: detected.slug, supported: detected.supported },

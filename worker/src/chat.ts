@@ -25,6 +25,7 @@ export interface DetectedCompany {
   config: Record<string, string>;
   name: string;
   supported: boolean;
+  via: "direct" | "careers-page";
 }
 
 interface AiLike {
@@ -103,7 +104,7 @@ export function detectCompanyFromUrl(rawUrl: string): DetectedCompany | null {
         if (!next) return null;
         slug = next[1];
       }
-      return { boardType, slug, config: {}, name: titleCaseSlug(slug), supported: true };
+      return { boardType, slug, config: {}, name: titleCaseSlug(slug), supported: true, via: "direct" };
     }
   }
   const wd = rawUrl.match(/^https?:\/\/([^\/?#\s]*myworkday[^\/?#\s]*)/i);
@@ -125,9 +126,59 @@ export function detectCompanyFromUrl(rawUrl: string): DetectedCompany | null {
       config: { host: wd[1], site },
       name: titleCaseSlug(site),
       supported: true,
+      via: "direct",
     };
   }
   return null;
+}
+
+// A generic careers URL (e.g. palantir.com/careers) usually embeds or links to
+// the real hosted board somewhere in its HTML. Sniff those board URLs out of
+// the page and classify the hit with the direct URL patterns.
+const BOARD_HINT_RE =
+  /https?:\/\/(?:boards\.greenhouse\.io\/(?:embed\/)?[a-z0-9_.-]+|boards\.ashbyhq\.com\/[a-z0-9_.-]+|jobs\.lever\.co\/[a-z0-9_.-]+|jobs\.smartrecruiters\.com\/[a-z0-9_.-]+|apply\.workable\.com\/[a-z0-9_.-]+|[a-z0-9.-]*myworkday(?:jobs)?\.[a-z.]*\/[a-z0-9_\/-]+)/i;
+
+export function boardHintFromHtml(html: string): string | null {
+  const m = html.match(BOARD_HINT_RE);
+  return m ? m[0] : null;
+}
+
+function nameFromUrlHost(rawUrl: string): string | null {
+  try {
+    const labels = new URL(rawUrl).hostname.toLowerCase().split(".");
+    const meaningful = labels.filter((l) => !["www", "jobs", "careers", "apply"].includes(l));
+    const label = meaningful[0];
+    return label && label.length > 1 ? titleCaseSlug(label) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Direct board URLs classify instantly; anything else is fetched once and
+// scanned for an underlying board link. A careers-page hit names the company
+// from the site host (palantir.com -> Palantir), not the board slug.
+export async function detectCompanyDeep(
+  rawUrl: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<DetectedCompany | null> {
+  const direct = detectCompanyFromUrl(rawUrl);
+  if (direct) return direct;
+  let html = "";
+  try {
+    const res = await fetchImpl(rawUrl, {
+      headers: { "user-agent": "jobber/0.2 (+https://github.com/JoaoCodificacoes/Jobber)", accept: "text/html" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) html = (await res.text()).slice(0, 500000);
+  } catch {
+    return null;
+  }
+  const hint = boardHintFromHtml(html);
+  if (!hint) return null;
+  const fromHint = detectCompanyFromUrl(hint);
+  if (!fromHint) return null;
+  return { ...fromHint, via: "careers-page", name: nameFromUrlHost(rawUrl) ?? fromHint.name };
 }
 
 // "Add company <name> <url>" — the name (when given) is the capitalized run of
