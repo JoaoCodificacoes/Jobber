@@ -126,6 +126,7 @@ interface JobberStoreValue {
   allRolesByUid: Map<string, UnifiedRole>;
   setView: (view: AppView) => void;
   reloadAll: () => Promise<void>;
+  reloadPipelineData: () => Promise<void>;
   searchRoles: (params: {
     q?: string;
     city?: string;
@@ -269,6 +270,41 @@ export const JobberStoreProvider: React.FC<{
     const drafts = results[2].status === "fulfilled" ? results[2].value.drafts ?? [] : stateRef.current.drafts;
 
     dispatch({ type: "SET_DATA", jobs, applications: apps, drafts, loadError });
+  }, [onAuthLost]);
+
+  // Refresh applications/drafts only, keeping the current jobs window intact so
+  // an in-progress Discover search (filters/pagination) is not clobbered.
+  const reloadPipelineData = useCallback(async () => {
+    const results = await Promise.allSettled([
+      apiFetch("/applications", {}, onAuthLost).then((r) => r.json() as Promise<{ applications?: ApiApplication[] }>),
+      apiFetch("/drafts", {}, onAuthLost).then((r) => r.json() as Promise<{ drafts?: ApiDraft[] }>),
+    ]);
+
+    for (const r of results) {
+      if (r.status !== "rejected") continue;
+      const res = r.reason;
+      if (res instanceof Response && (res.status === 401 || res.status === 404) && !window.Clerk?.session) {
+        onAuthLost();
+        return;
+      }
+    }
+
+    const apps =
+      results[0].status === "fulfilled"
+        ? results[0].value.applications ?? []
+        : stateRef.current.applications;
+    const drafts =
+      results[1].status === "fulfilled"
+        ? results[1].value.drafts ?? []
+        : stateRef.current.drafts;
+
+    dispatch({
+      type: "SET_DATA",
+      jobs: stateRef.current.jobs,
+      applications: apps,
+      drafts,
+      loadError: null,
+    });
   }, [onAuthLost]);
 
   useEffect(() => {
@@ -495,7 +531,7 @@ export const JobberStoreProvider: React.FC<{
             `/applications/${appIdRef.id}`,
             { method: "DELETE" },
             onAuthLost
-          ).then(() => reloadAll()).catch(() => {});
+          ).then(() => reloadPipelineData()).catch(() => {});
         }
       });
 
@@ -514,13 +550,13 @@ export const JobberStoreProvider: React.FC<{
         );
         const created = (await res.json().catch(() => null)) as { id?: number } | null;
         if (created?.id) appIdRef.id = created.id;
-        void reloadAll();
+        void reloadPipelineData();
       } catch {
         dispatch({ type: "SET_APPLICATIONS", applications: prevApps });
         showToast(`Could not save ${role.company} — please retry.`);
       }
     },
-    [onAuthLost, reloadAll, showToast, triggerPipelinePulse, updateMeta]
+    [onAuthLost, reloadPipelineData, showToast, triggerPipelinePulse, updateMeta]
   );
 
   const passRole = useCallback(
@@ -916,6 +952,7 @@ export const JobberStoreProvider: React.FC<{
     allRolesByUid,
     setView: (view) => dispatch({ type: "SET_VIEW", view }),
     reloadAll,
+    reloadPipelineData,
     searchRoles,
     openDiscoverSheet: (uid) => dispatch({ type: "SET_SHEET", sheet: { kind: "discover", uid } }),
     openRoleSheet: (uid) => dispatch({ type: "SET_SHEET", sheet: { kind: "role", uid } }),
