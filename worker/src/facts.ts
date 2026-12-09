@@ -51,7 +51,7 @@ Rules:
 - Use ONLY information present in the CV text. Never invent employers, dates, tools or metrics.
 - Omit empty fields as empty strings/arrays; keep the keys.
 - skills: group the CV's keywords/technologies into the four groups (rename groups only if clearly better).
-- bullets: short lines copied or lightly condensed from the CV, 1-2 per role, only if present.`;
+- bullets: copy EVERY bullet/initiative line the CV has for each role and project (typically 3-12 per role); keep numbers, metrics and named systems intact. Do not merge, drop, or summarize bullets — they are the substance later drafts are written from.`;
 
 const PDF_MAX_BYTES = 4_000_000;
 

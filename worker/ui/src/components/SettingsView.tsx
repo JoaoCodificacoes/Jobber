@@ -47,6 +47,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
   const [cvStatus, setCvStatus] = useState("");
   const [cvSaving, setCvSaving] = useState(false);
   const [cvKeywords, setCvKeywords] = useState<string[] | null>(null);
+  const [cvFacts, setCvFacts] = useState<Record<string, unknown> | null>(null);
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
@@ -62,6 +63,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
         .catch(() => null),
     ]);
     setCvKeywords(facts?.keywords ?? []);
+    setCvFacts(facts?.facts ?? null);
 
     setProvidersData(prov);
     if (prov?.providers?.length) {
@@ -227,6 +229,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
       );
       const j = (await res.json()) as FactsResponse;
       setCvKeywords(j.keywords ?? []);
+      setCvFacts(j.facts ?? null);
       setCvText("");
       setCvStatus("Saved ✓ CV drafts will now use this.");
       showToast("CV saved — drafting is ready");
@@ -266,6 +269,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
         );
         const j = (await res.json()) as FactsResponse;
         setCvKeywords(j.keywords ?? []);
+        setCvFacts(j.facts ?? null);
         setCvStatus("Saved ✓ CV drafts will now use this.");
         showToast("CV saved — drafting is ready");
       } catch (err) {
@@ -484,6 +488,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
           </div>
         )}
 
+        {cvFacts && <CvFactsPreview facts={cvFacts} />}
+
         <form onSubmit={handleSaveCv} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="press px-4 py-2 rounded-xl bg-[#F4F4F6] hover:bg-[#E7E7EC] text-xs font-semibold text-[#0B0B0C] cursor-pointer">
@@ -634,3 +640,83 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
     </section>
   );
 };
+
+type FactEntry = {
+  role?: string;
+  title?: string;
+  name?: string;
+  degree?: string;
+  company?: string;
+  school?: string;
+  dates?: string;
+  bullets?: unknown[];
+};
+
+function factEntries(v: unknown): { title: string; sub: string; bullets: number }[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .map((e) => {
+      const o = (e ?? {}) as FactEntry;
+      const title =
+        [o.role, o.title, o.degree, o.name].find((x) => typeof x === "string" && x.trim()) ?? "";
+      const sub =
+        [o.company, o.school].find((x) => typeof x === "string" && x.trim()) ?? "";
+      return {
+        title,
+        sub,
+        bullets: Array.isArray(o.bullets) ? o.bullets.length : 0,
+      };
+    })
+    .filter((e) => e.title || e.sub);
+}
+
+function CvFactsPreview({ facts }: { facts: Record<string, unknown> }) {
+  const name = typeof facts.name === "string" && facts.name ? facts.name : null;
+  const experience = factEntries(facts.experience);
+  const projects = factEntries(facts.projects);
+  const education = factEntries(facts.education);
+  const totalBullets =
+    experience.reduce((n, e) => n + e.bullets, 0) + projects.reduce((n, e) => n + e.bullets, 0);
+  if (!name && !experience.length && !projects.length && !education.length) return null;
+  const rows = [
+    { heading: "Experience", entries: experience },
+    { heading: "Projects", entries: projects },
+    { heading: "Education", entries: education },
+  ].filter((s) => s.entries.length > 0);
+  return (
+    <div className="rounded-2xl bg-[#F4F4F6] px-4 py-3 mt-2">
+      <div className="text-xs font-semibold text-[#0B0B0C]">
+        Captured facts{name ? ` — ${name}` : ""}
+        {totalBullets > 0 && (
+          <span className="font-normal text-[#6A6A74]">
+            {" "}
+            · {totalBullets} bullet{totalBullets === 1 ? "" : "s"} kept verbatim
+          </span>
+        )}
+      </div>
+      <div className="mt-1.5 space-y-1.5">
+        {rows.map((s) => (
+          <div key={s.heading}>
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-[#5C5C66]">
+              {s.heading}
+            </div>
+            {s.entries.slice(0, 6).map((e, i) => (
+              <div key={i} className="text-[11px] text-[#5C5C66] leading-snug">
+                {e.title}
+                {e.sub && <span className="text-[#8A8A94]"> @ {e.sub}</span>}
+                <span className="text-[#8A8A94]">
+                  {" "}
+                  · {e.bullets} bullet{e.bullets === 1 ? "" : "s"}
+                </span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <p className="text-[10px] text-[#8A8A94] mt-1.5">
+        Experience bullets, metrics and projects are stored as-is; skills are flattened to keywords
+        only for matching.
+      </p>
+    </div>
+  );
+}
