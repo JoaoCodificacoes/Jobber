@@ -82,6 +82,7 @@ const BOARD_URL_PATTERNS: [RegExp, string][] = [
   [/boards-api\.greenhouse\.io\/v[01]\/boards\/([a-z0-9_.-]+)/i, "greenhouse"],
   [/api\.ashbyhq\.com\/posting-api\/job-board\/([a-z0-9_.-]+)/i, "ashby"],
   [/boards\.ashbyhq\.com\/([a-z0-9_.-]+)/i, "ashby"],
+  [/jobs\.ashbyhq\.com\/([a-z0-9_.-]+)/i, "ashby"],
   [/jobs\.lever\.co\/([a-z0-9_.-]+)/i, "lever"],
   [/api\.lever\.co\/v0\/postings\/([a-z0-9_.-]+)/i, "lever"],
   [/jobs\.smartrecruiters\.com\/([a-z0-9_.-]+)/i, "smartrecruiters"],
@@ -145,7 +146,7 @@ export function detectCompanyFromUrl(rawUrl: string): DetectedCompany | null {
 // the real hosted board somewhere in its HTML. Sniff those board URLs out of
 // the page and classify the hit with the direct URL patterns.
 const BOARD_HINT_RE =
-  /https?:\/\/(?:boards\.greenhouse\.io\/(?:embed\/)?[a-z0-9_.-]+(?:\?for=[a-z0-9_.-]+)?|boards-api\.greenhouse\.io\/v[01]\/boards\/[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)*|api\.ashbyhq\.com\/posting-api\/job-board\/[a-z0-9_.-]+|boards\.ashbyhq\.com\/[a-z0-9_.-]+|jobs\.lever\.co\/[a-z0-9_.-]+|api\.lever\.co\/v0\/postings\/[a-z0-9_.-]+|jobs\.smartrecruiters\.com\/[a-z0-9_.-]+|[a-z0-9.-]*myworkday(?:jobs)?\.[a-z.]*\/[a-z0-9_\/-]+)/i;
+  /https?:\/\/(?:boards\.greenhouse\.io\/(?:embed\/)?[a-z0-9_.-]+(?:\?for=[a-z0-9_.-]+)?|boards-api\.greenhouse\.io\/v[01]\/boards\/[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)*|api\.ashbyhq\.com\/posting-api\/job-board\/[a-z0-9_.-]+|boards\.ashbyhq\.com\/[a-z0-9_.-]+|jobs\.ashbyhq\.com\/[a-z0-9_.-]+(?:\/[a-z0-9-]+)?|jobs\.lever\.co\/[a-z0-9_.-]+|api\.lever\.co\/v0\/postings\/[a-z0-9_.-]+|jobs\.smartrecruiters\.com\/[a-z0-9_.-]+|[a-z0-9.-]*myworkday(?:jobs)?\.[a-z.]*\/[a-z0-9_\/-]+)/i;
 
 export function boardHintFromHtml(html: string): string | null {
   const m = html.match(BOARD_HINT_RE);

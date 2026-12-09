@@ -157,3 +157,23 @@ describe("JS-rendered careers pages (API-URL hints)", () => {
     });
   });
 });
+
+describe("ashby jobs-domain links", () => {
+  it("extracts the org from jobs.ashbyhq.com/<org>/<uuid> links", () => {
+    expect(detectCompanyFromUrl("https://jobs.ashbyhq.com/notion/05e14247-17c4-4e98-9a13-53828a4e2f13")).toMatchObject({
+      boardType: "ashby",
+      slug: "notion",
+    });
+  });
+
+  it("resolves notion.com/careers to ashby:notion via embedded job links", async () => {
+    const html = `<a href="https://jobs.ashbyhq.com/notion/05e14247-17c4-4e98-9a13-53828a4e2f13">Software Engineer</a>`;
+    const fake = (async () => new Response(html, { status: 200 })) as unknown as typeof fetch;
+    expect(await detectCompanyDeep("https://www.notion.com/careers", fake)).toMatchObject({
+      boardType: "ashby",
+      slug: "notion",
+      name: "Notion",
+      via: "careers-page",
+    });
+  });
+});
