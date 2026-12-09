@@ -45,12 +45,13 @@ export async function persistJob(
     await db
       .prepare(
         `INSERT INTO jobs (board, job_id, first_seen, last_seen, repost_hash, url,
-         country, city, tier, level, categories, categories_version, title)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         country, city, tier, level, categories, categories_version, title, published_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         job.board, job.jobId, nowSec, nowSec, job.repostHash, job.url,
-        job.country, job.city, job.tier, job.level, JSON.stringify(job.categories), CATEGORIES_VERSION, job.title
+        job.country, job.city, job.tier, job.level, JSON.stringify(job.categories), CATEGORIES_VERSION, job.title,
+        job.publishedAt ?? null
       )
       .run();
     result.seen += 1;
@@ -125,14 +126,15 @@ function rowFromJob(job: NormalizedJob): ExistingRow {
 }
 
 const UPSERT_SQL = `INSERT INTO jobs (board, job_id, first_seen, last_seen, repost_hash, url,
-   country, city, tier, level, categories, categories_version, title)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   country, city, tier, level, categories, categories_version, title, published_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
    ON CONFLICT(board, job_id) DO UPDATE SET
      last_seen = excluded.last_seen, url = excluded.url, title = excluded.title,
      country = excluded.country, city = excluded.city, tier = excluded.tier,
      level = excluded.level, categories = excluded.categories,
      categories_version = excluded.categories_version,
-     repost_hash = excluded.repost_hash`;
+     repost_hash = excluded.repost_hash,
+     published_at = COALESCE(jobs.published_at, excluded.published_at)`;
 
 // Upsert by (board, job_id). Two-key scheme (DESIGN.md §4): the list-level
 // hash is stored now; a changed hash bumps url; descriptions re-hash in Step 3.
@@ -198,7 +200,8 @@ export async function persistJobs(
       upserts.push(
         db.prepare(UPSERT_SQL).bind(
           job.board, job.jobId, nowSec, nowSec, job.repostHash, job.url,
-          job.country, job.city, job.tier, job.level, categoriesValue(job), CATEGORIES_VERSION, job.title
+          job.country, job.city, job.tier, job.level, categoriesValue(job), CATEGORIES_VERSION, job.title,
+          job.publishedAt ?? null
         )
       );
     }

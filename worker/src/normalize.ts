@@ -52,5 +52,6 @@ export async function normalizeRaw(
     categories: classifyCategories(raw.title, company),
     url: raw.url,
     repostHash: hash,
+    publishedAt: raw.publishedAt ?? null,
   };
 }
