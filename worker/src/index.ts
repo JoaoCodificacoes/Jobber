@@ -778,8 +778,9 @@ export default {
           const rawOut: { raw?: string } = {};
           facts = await extractCvFacts(env.AI as unknown as Parameters<typeof extractCvFacts>[0], body.text, rawOut);
           if (!facts) {
+            const raw = rawOut.raw ?? "";
             await recordRun(env.DB, "cv-upload-failed", {
-              notes: `unparseable model output for profile ${me.profileId}: ${JSON.stringify((rawOut.raw ?? "").slice(0, 500))}`,
+              notes: `unparseable model output for profile ${me.profileId} (${raw.length} chars, head: ${JSON.stringify(raw.slice(0, 200))}, tail: ${JSON.stringify(raw.slice(-120))})`,
             });
             return json({ error: "could not parse the CV text — paste the plain text of your CV and retry" }, 422);
           }

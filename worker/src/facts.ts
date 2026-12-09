@@ -125,6 +125,9 @@ export async function extractCvFacts(
       { role: "system", content: EXTRACT_SYSTEM },
       { role: "user", content: cvText.slice(0, 20000) },
     ],
+    // Workers AI's default max_tokens is far too small for a full CV JSON:
+    // the reply gets cut mid-object and nothing parses.
+    max_tokens: 8192,
   });
   const text = res.response ?? res.choices?.[0]?.message?.content ?? "";
   if (rawOut) rawOut.raw = text;
