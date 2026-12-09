@@ -63,7 +63,63 @@ export async function extractPdfCvText(data: ArrayBuffer): Promise<string> {
   return String(text ?? "");
 }
 
-export async function extractCvFacts(ai: AiLike, cvText: string): Promise<Record<string, unknown> | null> {
+/**
+ * Candidates for the JSON object in a model reply: every balanced {...} span
+ * (string/escape aware), in document order. Tolerates markdown fences,
+ * prose before/after the JSON, and several objects in one reply.
+ */
+export function jsonCandidates(text: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "{") continue;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let j = i; j < text.length; j++) {
+      const c = text[j];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (c === "\\") escaped = true;
+        else if (c === '"') inString = false;
+        continue;
+      }
+      if (c === '"') inString = true;
+      else if (c === "{") depth++;
+      else if (c === "}") {
+        depth--;
+        if (depth === 0) {
+          out.push(text.slice(i, j + 1));
+          i = j;
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function parseFactsObject(raw: string): Record<string, unknown> | null {
+  for (const candidate of jsonCandidates(raw)) {
+    // Models occasionally emit trailing commas inside objects/arrays.
+    for (const attempt of [candidate, candidate.replace(/,\s*([}\]])/g, "$1")]) {
+      try {
+        const parsed = JSON.parse(attempt) as Record<string, unknown>;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+        if (typeof parsed.name !== "string") continue;
+        return parsed;
+      } catch {
+        /* try the next variant/candidate */
+      }
+    }
+  }
+  return null;
+}
+
+export async function extractCvFacts(
+  ai: AiLike,
+  cvText: string,
+  rawOut?: { raw?: string }
+): Promise<Record<string, unknown> | null> {
   const res = await ai.run(EXTRACT_MODEL, {
     messages: [
       { role: "system", content: EXTRACT_SYSTEM },
@@ -71,17 +127,8 @@ export async function extractCvFacts(ai: AiLike, cvText: string): Promise<Record
     ],
   });
   const text = res.response ?? res.choices?.[0]?.message?.content ?? "";
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end <= start) return null;
-  try {
-    const parsed = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    if (typeof parsed.name !== "string") return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+  if (rawOut) rawOut.raw = text;
+  return parseFactsObject(text);
 }
 
 /** Flattened skill keywords for the UI preview (parse/dedupe). */

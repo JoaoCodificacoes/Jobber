@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeD1 } from "./fake-d1";
-import { extractCvFacts, factKeywords, loadFacts, saveFacts } from "../src/facts";
+import { extractCvFacts, factKeywords, jsonCandidates, loadFacts, saveFacts } from "../src/facts";
 
 function fakeAi(content: string) {
   return {
@@ -34,6 +34,62 @@ describe("extractCvFacts", () => {
   it("returns null for non-object JSON", async () => {
     const ai = fakeAi('["name"]');
     expect(await extractCvFacts(ai, "some text")).toBeNull();
+  });
+
+  it("parses JSON wrapped in markdown fences with prose around it", async () => {
+    const ai = fakeAi(
+      'Here is the CV as JSON:\n```json\n{"name":"Ada Lovelace","summary_signal":"first program"}\n```\nLet me know if you need anything else.'
+    );
+    const facts = await extractCvFacts(ai, "some text");
+    expect(facts).not.toBeNull();
+    expect(facts!.name).toBe("Ada Lovelace");
+  });
+
+  it("parses JSON with trailing commas (repair pass)", async () => {
+    const ai = fakeAi('{"name":"Ada", "skills":{"Languages":["TypeScript","Python",],},}');
+    const facts = await extractCvFacts(ai, "some text");
+    expect(facts).not.toBeNull();
+    expect((facts!.skills as Record<string, string[]>).Languages).toEqual(["TypeScript", "Python"]);
+  });
+
+  it("parses JSON followed by prose containing braces, and skips prose objects without a name", async () => {
+    const ai = fakeAi(
+      '{"name":"Ada","skills":{"Languages":["C"]}}\nNote: see {"footnote": 1} for details.'
+    );
+    const facts = await extractCvFacts(ai, "some text");
+    expect(facts).not.toBeNull();
+    expect(facts!.name).toBe("Ada");
+    expect((facts!.skills as Record<string, string[]>).Languages).toEqual(["C"]);
+  });
+
+  it("ignores braces inside JSON string values", async () => {
+    const ai = fakeAi('{"name":"Ada","summary_signal":"wrote {braces} in notes"}');
+    const facts = await extractCvFacts(ai, "some text");
+    expect(facts).not.toBeNull();
+    expect(facts!.name).toBe("Ada");
+    expect(facts!.summary_signal).toBe("wrote {braces} in notes");
+  });
+
+  it("exposes the raw model output on failure", async () => {
+    const ai = fakeAi("no json at all");
+    const rawOut: { raw?: string } = {};
+    expect(await extractCvFacts(ai, "some text", rawOut)).toBeNull();
+    expect(rawOut.raw).toBe("no json at all");
+  });
+});
+
+describe("jsonCandidates", () => {
+  it("returns balanced spans in document order", () => {
+    expect(jsonCandidates('a {"x":1} b {"y":2}')).toEqual(['{"x":1}', '{"y":2}']);
+  });
+
+  it("skips unclosed spans and handles nesting", () => {
+    expect(jsonCandidates('oops {"x":1')).toEqual([]);
+    expect(jsonCandidates('{"a":{"b":2}}')).toEqual(['{"a":{"b":2}}']);
+  });
+
+  it("treats braces inside strings as literal", () => {
+    expect(jsonCandidates('{"a":"}{"}')).toEqual(['{"a":"}{"}']);
   });
 });
 
