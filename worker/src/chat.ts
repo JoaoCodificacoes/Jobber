@@ -77,16 +77,6 @@ function detectStatus(text: string): TrackStatus | null {
 // Known hosted-board URL shapes: the slug is read straight off the path so a
 // pasted board URL becomes a fetchable company with no probing. Workday needs
 // host+site config instead of a path slug.
-const BOARD_URL_PATTERNS: [RegExp, string][] = [
-  [/boards\.greenhouse\.io\/([a-z0-9_.-]+)/i, "greenhouse"],
-  [/boards-api\.greenhouse\.io\/v[01]\/boards\/([a-z0-9_.-]+)/i, "greenhouse"],
-  [/api\.ashbyhq\.com\/posting-api\/job-board\/([a-z0-9_.-]+)/i, "ashby"],
-  [/boards\.ashbyhq\.com\/([a-z0-9_.-]+)/i, "ashby"],
-  [/jobs\.ashbyhq\.com\/([a-z0-9_.-]+)/i, "ashby"],
-  [/jobs\.lever\.co\/([a-z0-9_.-]+)/i, "lever"],
-  [/api\.lever\.co\/v0\/postings\/([a-z0-9_.-]+)/i, "lever"],
-  [/jobs\.smartrecruiters\.com\/([a-z0-9_.-]+)/i, "smartrecruiters"],
-];
 
 function titleCaseSlug(slug: string): string {
   return slug
@@ -97,7 +87,37 @@ function titleCaseSlug(slug: string): string {
     .join(" ");
 }
 
+const BOARD_URL_PATTERNS: [RegExp, string][] = [
+  [/boards\.greenhouse\.io\/([a-z0-9_.-]+)/i, "greenhouse"],
+  [/boards-api\.greenhouse\.io\/v[01]\/boards\/([a-z0-9_.-]+)/i, "greenhouse"],
+  [/api\.ashbyhq\.com\/posting-api\/job-board\/([a-z0-9_.-]+)/i, "ashby"],
+  [/boards\.ashbyhq\.com\/([a-z0-9_.-]+)/i, "ashby"],
+  [/jobs\.ashbyhq\.com\/([a-z0-9_.-]+)/i, "ashby"],
+  [/jobs\.lever\.co\/([a-z0-9_.-]+)/i, "lever"],
+  [/api\.lever\.co\/v0\/postings\/([a-z0-9_.-]+)/i, "lever"],
+  [/jobs\.smartrecruiters\.com\/([a-z0-9_.-]+)/i, "smartrecruiters"],
+  [/api\.smartrecruiters\.com\/v1\/companies\/([a-z0-9_.-]+)\/postings/i, "smartrecruiters"],
+];
+
+// Fixed-endpoint boards: the fetcher hardcodes the endpoint (Amazon/Microsoft/
+// Netflix/Google JSON APIs, Apple/Meta/JetBrains browser scrapes), so any URL
+// on these domains maps to the board; the slug is just an identity key.
+const FIXED_BOARD_DOMAINS: [RegExp, string, string][] = [
+  [/^https?:\/\/(?:www\.)?amazon\.jobs\//i, "amazon", "amazon"],
+  [/^https?:\/\/(?:www\.)?careers\.microsoft\.com\//i, "microsoft", "microsoft"],
+  [/^https?:\/\/(?:www\.)?explore\.jobs\.netflix\.net\//i, "netflix", "netflix"],
+  [/^https?:\/\/(?:www\.)?google\.com\/about\/careers\//i, "google", "google"],
+  [/^https?:\/\/(?:www\.)?(?:jobs|careers)\.apple\.com\//i, "apple-web", "apple"],
+  [/^https?:\/\/(?:www\.)?metacareers\.com\//i, "meta-web", "meta"],
+  [/^https?:\/\/(?:www\.)?jetbrains\.com\/careers\//i, "jetbrains-web", "jetbrains"],
+];
+
 export function detectCompanyFromUrl(rawUrl: string): DetectedCompany | null {
+  for (const [re, boardType, slug] of FIXED_BOARD_DOMAINS) {
+    if (re.test(rawUrl)) {
+      return { boardType, slug, config: {}, name: titleCaseSlug(slug), supported: true, via: "direct" };
+    }
+  }
   for (const [re, boardType] of BOARD_URL_PATTERNS) {
     const m = rawUrl.match(re);
     if (m) {
@@ -146,7 +166,7 @@ export function detectCompanyFromUrl(rawUrl: string): DetectedCompany | null {
 // the real hosted board somewhere in its HTML. Sniff those board URLs out of
 // the page and classify the hit with the direct URL patterns.
 const BOARD_HINT_RE =
-  /https?:\/\/(?:boards\.greenhouse\.io\/(?:embed\/)?[a-z0-9_.-]+(?:\?for=[a-z0-9_.-]+)?|boards-api\.greenhouse\.io\/v[01]\/boards\/[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)*|api\.ashbyhq\.com\/posting-api\/job-board\/[a-z0-9_.-]+|boards\.ashbyhq\.com\/[a-z0-9_.-]+|jobs\.ashbyhq\.com\/[a-z0-9_.-]+(?:\/[a-z0-9-]+)?|jobs\.lever\.co\/[a-z0-9_.-]+|api\.lever\.co\/v0\/postings\/[a-z0-9_.-]+|jobs\.smartrecruiters\.com\/[a-z0-9_.-]+|[a-z0-9.-]*myworkday(?:jobs)?\.[a-z.]*\/[a-z0-9_\/-]+)/i;
+  /https?:\/\/(?:boards\.greenhouse\.io\/(?:embed\/)?[a-z0-9_.-]+(?:\?for=[a-z0-9_.-]+)?|boards-api\.greenhouse\.io\/v[01]\/boards\/[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)*|api\.ashbyhq\.com\/posting-api\/job-board\/[a-z0-9_.-]+|boards\.ashbyhq\.com\/[a-z0-9_.-]+|jobs\.ashbyhq\.com\/[a-z0-9_.-]+(?:\/[a-z0-9-]+)?|jobs\.lever\.co\/[a-z0-9_.-]+|api\.lever\.co\/v0\/postings\/[a-z0-9_.-]+|jobs\.smartrecruiters\.com\/[a-z0-9_.-]+|api\.smartrecruiters\.com\/v1\/companies\/[a-z0-9_.-]+\/postings|[a-z0-9.-]*myworkday(?:jobs)?\.[a-z.]*\/[a-z0-9_\/-]+)/i;
 
 export function boardHintFromHtml(html: string): string | null {
   const m = html.match(BOARD_HINT_RE);

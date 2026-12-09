@@ -177,3 +177,18 @@ describe("ashby jobs-domain links", () => {
     });
   });
 });
+
+describe("fixed-endpoint and smartrecruiters API patterns", () => {
+  it.each([
+    ["https://www.amazon.jobs/en/search", "amazon", "amazon"],
+    ["https://careers.microsoft.com/vacancies", "microsoft", "microsoft"],
+    ["https://explore.jobs.netflix.net/jobs", "netflix", "netflix"],
+    ["https://www.google.com/about/careers/applications/", "google", "google"],
+    ["https://jobs.apple.com/en-us/search", "apple-web", "apple"],
+    ["https://www.metacareers.com/jobs/", "meta-web", "meta"],
+    ["https://www.jetbrains.com/careers/jobs/", "jetbrains-web", "jetbrains"],
+    ["https://api.smartrecruiters.com/v1/companies/uber/postings?limit=10", "smartrecruiters", "uber"],
+  ])("%s -> %s:%s", (url, boardType, slug) => {
+    expect(detectCompanyFromUrl(url)).toMatchObject({ boardType, slug });
+  });
+});
