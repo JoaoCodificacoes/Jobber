@@ -33,7 +33,7 @@ import { MAX_SCORES_PER_BATCH, MODEL, scoreJob, type ProfileConfig } from "./ai.
 import { loadProfileConfig, mergeIntoStoredJson, resolveProfile, skipLevels, validateProfileInput, type ResolvedProfile } from "./profile.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
-import { parseChatIntent, STATUSES } from "./chat.js";
+import { detectCompanyFromUrl, parseChatIntent, STATUSES } from "./chat.js";
 import { extractCvFacts, extractPdfCvText, factKeywords, loadFacts, saveFacts } from "./facts.js";
 import { renderCvHtml, tailorSummary } from "./draft.js";
 import {
@@ -1174,6 +1174,50 @@ export default {
       });
     }
 
+    // ---- Chat-proposed company add (confirm-before-act): the URL is
+    // re-classified server-side, the row is upserted, and a one-off scrape
+    // runs immediately in this fetch context (browser boards OK).
+    if (url.pathname === "/companies/add" && request.method === "POST") {
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
+      const limited = await enforceRateLimit(env.RL_STRICT, request, me);
+      if (limited) return limited;
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      const body = (await request.json().catch(() => ({}))) as { url?: unknown; name?: unknown };
+      const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
+      if (!/^https?:\/\//i.test(rawUrl)) return json({ error: "valid company/board URL required" }, 400);
+      const detected = detectCompanyFromUrl(rawUrl);
+      if (!detected) {
+        return json({ error: "unsupported board — I can auto-add Greenhouse, Ashby, Lever, SmartRecruiters and Workday URLs" }, 422);
+      }
+      const name = (typeof body.name === "string" && body.name.trim() ? body.name.trim() : detected.name).slice(0, 80);
+      const existing = await env.DB.prepare(
+        "SELECT id FROM companies WHERE board_type = ? AND slug = ?"
+      ).bind(detected.boardType, detected.slug).first<{ id: number }>();
+      let companyId: number;
+      let existed = false;
+      if (existing) {
+        companyId = existing.id;
+        existed = true;
+        await env.DB.prepare("UPDATE companies SET active = 1 WHERE id = ?").bind(companyId).run();
+      } else {
+        const ins = await env.DB.prepare(
+          "INSERT INTO companies (name, board_type, slug, config_json, active) VALUES (?, ?, ?, ?, 1)"
+        ).bind(name, detected.boardType, detected.slug, JSON.stringify(detected.config)).run();
+        companyId = Number(ins.meta.last_row_id);
+      }
+      let note = "";
+      try {
+        note = await processCompany(env, companyId, true);
+      } catch (err) {
+        await recordRun(env.DB, "chat-add-company", { companies: 1, notes: `${name}: scrape failed: ${String(err).slice(0, 200)}` });
+        return json({ ok: false, companyId, existed, error: String(err).slice(0, 300) }, 500);
+      }
+      await recordRun(env.DB, "chat-add-company", { companies: 1, notes: `${name}: ${note}` });
+      return json({ ok: true, companyId, existed, company: { name, boardType: detected.boardType, slug: detected.slug }, note });
+    }
+
     // ---- Chat endpoint (DESIGN.md §4): parse intent, answer with data,
     // but never write — track/draft come back as candidates the UI confirms.
     if (url.pathname === "/chat" && request.method === "POST") {
@@ -1188,6 +1232,32 @@ export default {
       if (!message.trim()) return json({ error: "message required" }, 400);
 
       const parsed = await parseChatIntent(env.AI as unknown as Parameters<typeof scoreJob>[0], message);
+
+      if (parsed.intent === "add_company") {
+        if (!parsed.companyUrl) {
+          return json({
+            reply: "Which company? Paste its careers/board URL and I'll add it.",
+            intent: parsed.intent,
+            parsed,
+          });
+        }
+        const detected = detectCompanyFromUrl(parsed.companyUrl);
+        if (!detected) {
+          return json({
+            reply: "I can auto-add Greenhouse, Ashby, Lever, SmartRecruiters and Workday board URLs — paste one of those and I'll add the company and scrape it once.",
+            intent: parsed.intent,
+            parsed,
+            company: null,
+          });
+        }
+        const name = parsed.companyName || detected.name;
+        return json({
+          reply: parsed.reply || `Found ${detected.boardType} board for ${name}.`,
+          intent: parsed.intent,
+          parsed,
+          company: { name, url: parsed.companyUrl, boardType: detected.boardType, slug: detected.slug, supported: detected.supported },
+        });
+      }
 
       const like = (terms: string[]) =>
         terms

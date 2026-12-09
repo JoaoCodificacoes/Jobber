@@ -165,7 +165,17 @@ export interface ParsedChatIntent {
   tier?: string | null;
   level?: string | null;
   status?: BackendStatus | null;
+  companyUrl?: string | null;
+  companyName?: string | null;
   reply?: string;
+}
+
+export interface ChatCompanyCandidate {
+  name: string;
+  url: string;
+  boardType: string;
+  slug: string;
+  supported?: boolean;
 }
 
 export interface ChatApiResponse {
@@ -175,6 +185,7 @@ export interface ChatApiResponse {
   digest?: string;
   applications?: ApiApplication[];
   jobs?: ApiJob[];
+  company?: ChatCompanyCandidate | null;
 }
 
 export interface ChatMessage {

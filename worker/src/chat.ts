@@ -8,13 +8,23 @@ export const STATUSES = ["interested", "drafted", "applied", "interviewing", "of
 export type TrackStatus = (typeof STATUSES)[number];
 
 export interface ChatIntent {
-  intent: "digest" | "search" | "track" | "draft" | "pipeline" | "unknown";
+  intent: "digest" | "search" | "track" | "draft" | "pipeline" | "add_company" | "unknown";
   terms: string[];
   tier: "A" | "B" | "C" | null;
   level: "junior" | "senior" | null;
   status: TrackStatus | null;
+  companyUrl: string | null;
+  companyName: string | null;
   reply: string;
   source: "rules" | "model";
+}
+
+export interface DetectedCompany {
+  boardType: string;
+  slug: string;
+  config: Record<string, string>;
+  name: string;
+  supported: boolean;
 }
 
 interface AiLike {
@@ -63,6 +73,72 @@ function detectStatus(text: string): TrackStatus | null {
   return null;
 }
 
+// Known hosted-board URL shapes: the slug is read straight off the path so a
+// pasted board URL becomes a fetchable company with no probing. Workday needs
+// host+site config instead of a path slug.
+const BOARD_URL_PATTERNS: [RegExp, string][] = [
+  [/boards\.greenhouse\.io\/([a-z0-9_.-]+)/i, "greenhouse"],
+  [/boards\.ashbyhq\.com\/([a-z0-9_.-]+)/i, "ashby"],
+  [/jobs\.lever\.co\/([a-z0-9_.-]+)/i, "lever"],
+  [/jobs\.smartrecruiters\.com\/([a-z0-9_.-]+)/i, "smartrecruiters"],
+];
+
+function titleCaseSlug(slug: string): string {
+  return slug
+    .replace(/[^a-z0-9]+/gi, " ")
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+export function detectCompanyFromUrl(rawUrl: string): DetectedCompany | null {
+  for (const [re, boardType] of BOARD_URL_PATTERNS) {
+    const m = rawUrl.match(re);
+    if (m) {
+      // boards.greenhouse.io/embed/<slug>/job/... — the slug sits after /embed.
+      let slug = m[1].toLowerCase();
+      if (slug === "embed") {
+        const next = rawUrl.toLowerCase().match(/\/embed\/([a-z0-9_.-]+)/);
+        if (!next) return null;
+        slug = next[1];
+      }
+      return { boardType, slug, config: {}, name: titleCaseSlug(slug), supported: true };
+    }
+  }
+  const wd = rawUrl.match(/^https?:\/\/([^\/?#\s]*myworkday[^\/?#\s]*)/i);
+  if (wd) {
+    let site = "";
+    try {
+      const segs = new URL(rawUrl).pathname.split("/").filter(Boolean);
+      for (const s of segs) {
+        if (/^en-[a-z]{2}$/i.test(s) || /^(wday|cxs|jobs|external)$/i.test(s)) continue;
+        if (!site) site = s;
+      }
+    } catch {
+      return null;
+    }
+    if (!site) return null;
+    return {
+      boardType: "workday",
+      slug: wd[1].toLowerCase(),
+      config: { host: wd[1], site },
+      name: titleCaseSlug(site),
+      supported: true,
+    };
+  }
+  return null;
+}
+
+// "Add company <name> <url>" — the name (when given) is the capitalized run of
+// words before the URL; otherwise it is derived from the board slug.
+function companyNameFromMessage(message: string, url: string): string | null {
+  const withoutUrl = message.replace(url, " ");
+  const m = withoutUrl.match(/\b(?:company|add)\s+(?:[Cc]ompan(?:y|ies)\s+)?([A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*)*)/);
+  if (m) return m[1].slice(0, 80);
+  return null;
+}
+
 // Explicit track constructions only: "track/mark ...", "i applied", "applied to/for/at",
 // or move/set/update/change followed by "to/as/status <status>". Bare "move"/"set" are not enough.
 function isTrackRequest(text: string): boolean {
@@ -87,6 +163,23 @@ export function parseIntentRules(message: string): ChatIntent | null {
       level: null,
       status: status ?? "applied",
       reply: "Which role is this? Confirm below and I'll track it.",
+      companyUrl: null,
+      companyName: null,
+      source: "rules",
+    };
+  }
+
+  const addUrl = message.match(/https?:\/\/\S+/i)?.[0] ?? null;
+  if (addUrl && /\b(add|scrape|follow)\b/.test(text) && /\b(compan(?:y|ies)|board|careers?|jobs? page)\b/.test(text)) {
+    return {
+      intent: "add_company",
+      terms: [],
+      tier: null,
+      level: null,
+      status: null,
+      companyUrl: addUrl,
+      companyName: companyNameFromMessage(message, addUrl),
+      reply: "Confirm below and I'll add the company and run a one-off scrape.",
       source: "rules",
     };
   }
@@ -98,6 +191,8 @@ export function parseIntentRules(message: string): ChatIntent | null {
       tier: null,
       level: null,
       status: null,
+      companyUrl: null,
+      companyName: null,
       reply: "Here are matching roles — draft straight from the card.",
       source: "rules",
     };
@@ -119,11 +214,11 @@ export function parseIntentRules(message: string): ChatIntent | null {
 
   // Digest only wins when nothing meaningful is left to search for.
   if (/\b(digest|what'?s new|whats new|briefing|yesterday|new roles|new jobs|latest)\b/.test(text) && terms.length === 0 && !tier && !level) {
-    return { intent: "digest", terms: [], tier: null, level: null, status: null, reply: "Here's your latest digest.", source: "rules" };
+    return { intent: "digest", terms: [], tier: null, level: null, status: null, companyUrl: null, companyName: null, reply: "Here's your latest digest.", source: "rules" };
   }
 
   if (/\b(pipeline|statuses|status of|applications|tracker|where do i stand|my applications)\b/.test(text)) {
-    return { intent: "pipeline", terms: [], tier: null, level: null, status: null, reply: "Here's where your applications stand.", source: "rules" };
+    return { intent: "pipeline", terms: [], tier: null, level: null, status: null, companyUrl: null, companyName: null, reply: "Here's where your applications stand.", source: "rules" };
   }
 
   if (terms.length > 0 || tier || level) {
@@ -133,6 +228,8 @@ export function parseIntentRules(message: string): ChatIntent | null {
       tier,
       level,
       status: null,
+      companyUrl: null,
+      companyName: null,
       reply: "Matching roles:",
       source: "rules",
     };
@@ -142,7 +239,7 @@ export function parseIntentRules(message: string): ChatIntent | null {
 }
 
 function clampIntent(raw: Record<string, unknown>, source: "model"): ChatIntent {
-  const intent = ["digest", "search", "track", "draft", "pipeline", "unknown"].includes(String(raw.intent))
+  const intent = ["digest", "search", "track", "draft", "pipeline", "add_company", "unknown"].includes(String(raw.intent))
     ? (String(raw.intent) as ChatIntent["intent"])
     : "unknown";
   const terms = Array.isArray(raw.terms) ? raw.terms.map(String).filter((t) => t.length > 1).slice(0, 6) : [];
@@ -150,12 +247,17 @@ function clampIntent(raw: Record<string, unknown>, source: "model"): ChatIntent 
   const level = raw.level === "junior" || raw.level === "senior" ? raw.level : null;
   const status = STATUSES.includes(raw.status as TrackStatus) ? (raw.status as TrackStatus) : null;
   const reply = typeof raw.reply === "string" ? raw.reply.slice(0, 300) : "";
-  return { intent: intent === "unknown" ? "search" : intent, terms, tier, level, status, reply, source };
+  const companyUrl = typeof raw.companyUrl === "string" && /^https?:\/\//i.test(raw.companyUrl) ? raw.companyUrl.slice(0, 300) : null;
+  const companyName = typeof raw.companyName === "string" && raw.companyName.trim() ? raw.companyName.trim().slice(0, 80) : null;
+  const clamped = intent === "unknown" ? ("search" as ChatIntent["intent"]) : intent;
+  return { intent: clamped, terms, tier, level, status, companyUrl, companyName, reply, source };
 }
 
 const SYSTEM = `You translate a job-seeker's message into STRICT JSON only, no prose:
-{"intent":"digest|search|track|draft|pipeline","terms":[],"tier":null,"level":null,"status":null,"reply":"one short sentence"}
-- intent digest: wants the daily briefing / what's new. search: looking for roles. track: wants to record an application status. draft: wants a tailored CV. pipeline: wants their application statuses.
+{"intent":"digest|search|track|draft|pipeline|add_company","terms":[],"tier":null,"level":null,"status":null,"companyUrl":null,"companyName":null,"reply":"one short sentence"}
+- intent digest: wants the daily briefing / what's new. search: looking for roles. track: wants to record an application status. draft: wants a tailored CV. pipeline: wants their application statuses. add_company: wants to add a new company to track/scrape (message contains its careers/board URL).
+- companyUrl: the careers/board URL from the message when intent is add_company, else null
+- companyName: the company name from the message when intent is add_company, else null
 - terms: lowercase search keywords for title/company/city (empty array if none)
 - tier: "A" (Portugal/remote-EU), "B" (Dublin/London/Amsterdam), "C" (rest of Europe), else null
 - level: "junior" or "senior" if mentioned, else null
@@ -188,6 +290,8 @@ export async function parseChatIntent(ai: AiLike, message: string): Promise<Chat
     tier: null,
     level: null,
     status: null,
+    companyUrl: null,
+    companyName: null,
     reply: "Matching roles:",
     source: "rules",
   };

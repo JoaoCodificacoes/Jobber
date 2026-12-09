@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseIntentRules } from "../src/chat.js";
+import { detectCompanyFromUrl, parseIntentRules } from "../src/chat.js";
 
 type Row = [string, string, string[] | null, "A" | "B" | "C" | null, string | null];
 
@@ -52,5 +52,43 @@ describe("parseIntentRules", () => {
 
   it("does not leak status words into terms", () => {
     expect(parseIntentRules("track Stripe applied")!.terms).toEqual(["stripe"]);
+  });
+});
+
+describe("add_company intent", () => {
+  it("detects add-company phrasing with a board URL", () => {
+    const r = parseIntentRules("Add company https://boards.greenhouse.io/embed/acme")!;
+    expect(r.intent).toBe("add_company");
+    expect(r.companyUrl).toBe("https://boards.greenhouse.io/embed/acme");
+  });
+
+  it("captures an explicitly named company", () => {
+    const r = parseIntentRules("can you add Company Northwind https://jobs.lever.co/northwind please")!;
+    expect(r.intent).toBe("add_company");
+    expect(r.companyName).toBe("Northwind");
+  });
+
+  it("ignores URLs without add/company wording", () => {
+    expect(parseIntentRules("show me https://boards.greenhouse.io/embed/stripe jobs")).not.toBeNull();
+  });
+});
+
+describe("detectCompanyFromUrl", () => {
+  it("classifies hosted board URLs", () => {
+    expect(detectCompanyFromUrl("https://boards.greenhouse.io/embed/acme")).toMatchObject({ boardType: "greenhouse", slug: "acme" });
+    expect(detectCompanyFromUrl("https://boards.ashbyhq.com/acme-co")).toMatchObject({ boardType: "ashby", slug: "acme-co" });
+    expect(detectCompanyFromUrl("https://jobs.lever.co/acme")).toMatchObject({ boardType: "lever", slug: "acme" });
+    expect(detectCompanyFromUrl("https://jobs.smartrecruiters.com/AcmeCo")).toMatchObject({ boardType: "smartrecruiters", slug: "acmeco" });
+  });
+
+  it("extracts host+site config from a Workday URL", () => {
+    expect(detectCompanyFromUrl("https://acme.wd5.myworkdayjobs.com/en-US/acmecareers")).toMatchObject({
+      boardType: "workday",
+      config: { host: "acme.wd5.myworkdayjobs.com", site: "acmecareers" },
+    });
+  });
+
+  it("returns null for unsupported URLs", () => {
+    expect(detectCompanyFromUrl("https://acme.com/careers")).toBeNull();
   });
 });

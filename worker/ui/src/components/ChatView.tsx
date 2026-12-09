@@ -3,7 +3,7 @@ import { useJobberStore } from "../hooks/useJobberStore";
 import { apiFetch } from "../lib/api";
 import { companyInitial, daysAgo, firstCity, safeUrl } from "../lib/sanitize";
 import { ChatThinkingSkeleton, Skeleton } from "./Skeleton";
-import type { BackendStatus, ChatApiResponse, ChatMessage } from "../types";
+import type { BackendStatus, ChatApiResponse, ChatCompanyCandidate, ChatMessage } from "../types";
 
 /**
  * Safely renders minimal digest markdown (headers, bold, links, bullet lines)
@@ -120,6 +120,9 @@ export const ChatView: React.FC = () => {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [trackedMap, setTrackedMap] = useState<Record<string, string>>({});
+  const [addCompanyMap, setAddCompanyMap] = useState<
+    Record<string, { state: "adding" | "done" | "error"; note?: string }>
+  >({});
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
@@ -204,6 +207,32 @@ export const ChatView: React.FC = () => {
         return next;
       });
       showToast("Could not track role — please retry.");
+    }
+  };
+
+  const handleConfirmAddCompany = async (msgId: string, c: ChatCompanyCandidate) => {
+    setAddCompanyMap((prev) => ({ ...prev, [msgId]: { state: "adding" } }));
+    try {
+      const res = await apiFetch(
+        "/companies/add",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url: c.url, name: c.name }),
+        },
+        onAuthLost
+      );
+      const data = (await res.json()) as { ok?: boolean; note?: string; error?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      setAddCompanyMap((prev) => ({ ...prev, [msgId]: { state: "done", note: data.note } }));
+      showToast(`Added ${c.name} — scraped`);
+      void reloadAll();
+    } catch (err) {
+      setAddCompanyMap((prev) => ({
+        ...prev,
+        [msgId]: { state: "error", note: err instanceof Error ? err.message : "failed" },
+      }));
+      showToast("Could not add company — please retry.");
     }
   };
 
@@ -308,6 +337,53 @@ export const ChatView: React.FC = () => {
 
                 {data.reply && <div>{data.reply}</div>}
 
+                {/* Add-company intent: confirm card, one-off scrape on accept */}
+                {data.intent === "add_company" &&
+                  data.company &&
+                  (() => {
+                    const c = data.company!;
+                    const st = addCompanyMap[m.id];
+                    return (
+                      <div
+                        className="bg-white rounded-2xl p-3.5 space-y-2.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="squircle w-8 h-8 shrink-0 flex items-center justify-center text-xs font-semibold">
+                            {companyInitial(c.name)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold text-[#0B0B0C] truncate">
+                              {c.name}
+                            </div>
+                            <div className="text-xs text-[#6A6A74] truncate">
+                              {c.boardType}:{c.slug}
+                            </div>
+                          </div>
+                        </div>
+                        {!st ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleConfirmAddCompany(m.id, c)}
+                            className="cobalt-btn px-3.5 py-1.5 rounded-full text-xs font-semibold"
+                          >
+                            Add &amp; scrape now
+                          </button>
+                        ) : st.state === "adding" ? (
+                          <div className="text-xs text-[#6A6A74]">Scraping…</div>
+                        ) : st.state === "done" ? (
+                          <div className="text-xs font-semibold text-[#059669]">
+                            Added ✓ — {st.note}
+                          </div>
+                        ) : (
+                          <div className="text-xs text-[#B91C1C]">
+                            Failed — {st.note}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                 {/* Digest intent */}
                 {data.intent === "digest" &&
                   (data.digest ? (
@@ -351,7 +427,9 @@ export const ChatView: React.FC = () => {
                 )}
 
                 {/* Search / Track / Draft intents */}
-                {data.intent !== "digest" && data.intent !== "pipeline" && (
+                {data.intent !== "digest" &&
+                  data.intent !== "pipeline" &&
+                  data.intent !== "add_company" && (
                   <div className="space-y-2">
                     {(data.jobs ?? []).length === 0 ? (
                       <div className="text-xs text-[#6A6A74]">
