@@ -775,8 +775,12 @@ export default {
         if (body?.facts && typeof body.facts === "object" && !Array.isArray(body.facts)) {
           facts = body.facts as Record<string, unknown>;
         } else if (typeof body?.text === "string" && body.text.trim().length >= 40) {
-          facts = await extractCvFacts(env.AI as unknown as Parameters<typeof extractCvFacts>[0], body.text);
+          const rawOut: { raw?: string } = {};
+          facts = await extractCvFacts(env.AI as unknown as Parameters<typeof extractCvFacts>[0], body.text, rawOut);
           if (!facts) {
+            await recordRun(env.DB, "cv-upload-failed", {
+              notes: `unparseable model output for profile ${me.profileId}: ${JSON.stringify((rawOut.raw ?? "").slice(0, 500))}`,
+            });
             return json({ error: "could not parse the CV text — paste the plain text of your CV and retry" }, 422);
           }
         } else {
