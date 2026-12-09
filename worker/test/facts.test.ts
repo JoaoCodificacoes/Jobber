@@ -82,6 +82,20 @@ describe("extractCvFacts", () => {
     expect((inputs as { max_tokens?: number } | null)?.max_tokens).toBeGreaterThanOrEqual(4096);
   });
 
+  it("instructs the model to keep every bullet, not a 1-2 line summary", async () => {
+    let system = "";
+    const ai = {
+      async run(_model: string, req: Record<string, unknown>) {
+        const msgs = req.messages as { role: string; content: string }[];
+        system = msgs.find((m) => m.role === "system")?.content ?? "";
+        return { response: '{"name":"Ada"}' };
+      },
+    };
+    await extractCvFacts(ai, "some text");
+    expect(system).toMatch(/EVERY bullet/i);
+    expect(system).not.toMatch(/1-2 per role/);
+  });
+
   it("exposes the raw model output on failure", async () => {
     const ai = fakeAi("no json at all");
     const rawOut: { raw?: string } = {};
