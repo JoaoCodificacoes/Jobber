@@ -20,7 +20,9 @@ export const CATEGORIES = [
 
 // Bump whenever CATEGORIES/RULES/BIG_TECH change: the backfill re-classifies
 // rows whose categories_version is lower. '[]' means "classified, no match".
-export const CATEGORIES_VERSION = 2;
+// v3: rows classified as no-match ([]) get the Engineering tag when the title
+// is SWE, so no job is ever label-less; nightly backfill re-scans older rows.
+export const CATEGORIES_VERSION = 3;
 
 export type Category = (typeof CATEGORIES)[number];
 

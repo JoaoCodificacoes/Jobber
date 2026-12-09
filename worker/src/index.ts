@@ -366,7 +366,7 @@ async function scoreCatchup(env: Env, profileId: number, profile: ProfileConfig)
   return scored;
 }
 
-async function backfillCategories(env: Env, limit = 40): Promise<{ scanned: number; updated: number }> {
+async function backfillCategories(env: Env, limit = 250): Promise<{ scanned: number; updated: number }> {
   const { results } = await env.DB.prepare(
     `SELECT j.board, j.job_id, j.title, c.name AS company
      FROM jobs j
@@ -378,7 +378,10 @@ async function backfillCategories(env: Env, limit = 40): Promise<{ scanned: numb
     .all<{ board: string; job_id: string; title: string; company: string }>();
   let updated = 0;
   for (const r of results ?? []) {
-    const cats = classifyCategories(r.title, r.company);
+    let cats = classifyCategories(r.title, r.company);
+    // Every job carries at least one label: an SWE title that matches no
+    // domain rule still gets the Engineering tag instead of an empty set.
+    if (cats.length === 0 && isSoftwareEngineeringRole(r.title)) cats = ["Engineering"];
     await env.DB.prepare(
       "UPDATE jobs SET categories = ?, categories_version = ? WHERE board = ? AND job_id = ?"
     )

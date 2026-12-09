@@ -1,0 +1,24 @@
+name: One-off backfill
+
+# Runs tools/backfill-published-at.mjs against the production D1 whenever the
+# script changes (push trigger lets automated tooling run it by pushing a
+# branch; the script is idempotent — it only fills NULL published_at).
+on:
+  push:
+    paths:
+      - "tools/backfill-published-at.mjs"
+  workflow_dispatch:
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Backfill published_at
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node tools/backfill-published-at.mjs

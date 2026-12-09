@@ -1,9 +1,6 @@
--- run 5
-SELECT 'elevenlabs_firstseen' AS q;
-SELECT MIN(first_seen) AS oldest, MAX(first_seen) AS newest, COUNT(*) AS n FROM jobs WHERE board = 'ashby:elevenlabs' AND categories LIKE '%"Engineering"%' AND level != 'senior';
+-- run 7
+SELECT 'published_at_coverage' AS q;
+SELECT COUNT(*) AS total, SUM(CASE WHEN published_at IS NOT NULL THEN 1 ELSE 0 END) AS with_date FROM jobs;
 
-SELECT 'newest_jobs_cutoff' AS q;
-SELECT COUNT(*) AS n FROM jobs WHERE categories LIKE '%"Engineering"%' AND level != 'senior' AND first_seen > strftime('%s','now') - 30*86400;
-
-SELECT 'first_seen_hist' AS q;
-SELECT date(first_seen, 'unixepoch') AS day, COUNT(*) AS n FROM jobs WHERE categories LIKE '%"Engineering"%' AND level != 'senior' AND first_seen > strftime('%s','now') - 30*86400 GROUP BY day ORDER BY day;
+SELECT 'sample' AS q;
+SELECT c.name, j.title, j.published_at, j.first_seen FROM jobs j JOIN companies c ON CAST(c.board_type || ':' || c.slug AS TEXT) = j.board WHERE c.name = 'ElevenLabs' AND j.published_at IS NOT NULL LIMIT 5;

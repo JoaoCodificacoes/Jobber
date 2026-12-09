@@ -15,7 +15,7 @@ interface EmbeddedJob {
   title: string;
   location?: string;
   absolute_url: string;
-  updated_at?: number; // epoch seconds (board update/repost time)
+  updated_at?: number | string; // ISO timestamp or epoch seconds (board update/repost time)
   offices?: { name?: string }[];
 }
 
@@ -110,7 +110,13 @@ export async function fetchGreenhouse(opts: FetchOptions): Promise<RawJob[]> {
         title: j.title,
         locationText: location,
         url: j.absolute_url,
-        publishedAt: j.updated_at ?? null,
+        publishedAt: j.updated_at
+          ? Math.floor(
+              typeof j.updated_at === "string"
+                ? new Date(j.updated_at).getTime()
+                : j.updated_at * 1000
+            )
+          : null,
       });
     }
   }
