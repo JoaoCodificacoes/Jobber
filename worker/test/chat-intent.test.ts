@@ -125,3 +125,35 @@ describe("careers-page sniffing", () => {
     expect(await detectCompanyDeep("https://boards.ashbyhq.com/acme", fail)).toMatchObject({ boardType: "ashby", via: "direct" });
   });
 });
+
+describe("JS-rendered careers pages (API-URL hints)", () => {
+  it("sniffs a greenhouse boards-api preload out of the page", () => {
+    const html = `<link as="fetch" crossorigin href="https://boards-api.greenhouse.io/v1/boards/duolingo/departments" rel="preload"/>`;
+    expect(boardHintFromHtml(html)).toBe("https://boards-api.greenhouse.io/v1/boards/duolingo/departments");
+  });
+
+  it("resolves careers.duolingo.com to greenhouse:duolingo", async () => {
+    const html = `<title>Careers at Duolingo</title><link as="fetch" crossorigin href="https://boards-api.greenhouse.io/v1/boards/duolingo/departments" rel="preload"/>`;
+    const fake = (async () => new Response(html, { status: 200 })) as unknown as typeof fetch;
+    expect(await detectCompanyDeep("https://careers.duolingo.com/#careers", fake)).toMatchObject({
+      boardType: "greenhouse",
+      slug: "duolingo",
+      name: "Duolingo",
+      via: "careers-page",
+    });
+  });
+
+  it("extracts the slug from the greenhouse embed widget (?for=)", () => {
+    expect(detectCompanyFromUrl("https://boards.greenhouse.io/embed/job_board?for=duolingo")).toMatchObject({
+      boardType: "greenhouse",
+      slug: "duolingo",
+    });
+  });
+
+  it("sniffs ashby posting-api references", () => {
+    expect(detectCompanyFromUrl("https://api.ashbyhq.com/posting-api/job-board/notion")).toMatchObject({
+      boardType: "ashby",
+      slug: "notion",
+    });
+  });
+});
