@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseIntentRules } from "../src/chat.js";
+import { boardHintFromHtml, detectCompanyDeep, detectCompanyFromUrl, parseIntentRules } from "../src/chat.js";
 
 type Row = [string, string, string[] | null, "A" | "B" | "C" | null, string | null];
 
@@ -52,5 +52,76 @@ describe("parseIntentRules", () => {
 
   it("does not leak status words into terms", () => {
     expect(parseIntentRules("track Stripe applied")!.terms).toEqual(["stripe"]);
+  });
+});
+
+describe("add_company intent", () => {
+  it("detects add-company phrasing with a board URL", () => {
+    const r = parseIntentRules("Add company https://boards.greenhouse.io/embed/acme")!;
+    expect(r.intent).toBe("add_company");
+    expect(r.companyUrl).toBe("https://boards.greenhouse.io/embed/acme");
+  });
+
+  it("captures an explicitly named company", () => {
+    const r = parseIntentRules("can you add Company Northwind https://jobs.lever.co/northwind please")!;
+    expect(r.intent).toBe("add_company");
+    expect(r.companyName).toBe("Northwind");
+  });
+
+  it("ignores URLs without add/company wording", () => {
+    expect(parseIntentRules("show me https://boards.greenhouse.io/embed/stripe jobs")).not.toBeNull();
+  });
+});
+
+describe("detectCompanyFromUrl", () => {
+  it("classifies hosted board URLs", () => {
+    expect(detectCompanyFromUrl("https://boards.greenhouse.io/embed/acme")).toMatchObject({ boardType: "greenhouse", slug: "acme" });
+    expect(detectCompanyFromUrl("https://boards.ashbyhq.com/acme-co")).toMatchObject({ boardType: "ashby", slug: "acme-co" });
+    expect(detectCompanyFromUrl("https://jobs.lever.co/acme")).toMatchObject({ boardType: "lever", slug: "acme" });
+    expect(detectCompanyFromUrl("https://jobs.smartrecruiters.com/AcmeCo")).toMatchObject({ boardType: "smartrecruiters", slug: "acmeco" });
+  });
+
+  it("extracts host+site config from a Workday URL", () => {
+    expect(detectCompanyFromUrl("https://acme.wd5.myworkdayjobs.com/en-US/acmecareers")).toMatchObject({
+      boardType: "workday",
+      config: { host: "acme.wd5.myworkdayjobs.com", site: "acmecareers" },
+    });
+  });
+
+  it("returns null for unsupported URLs", () => {
+    expect(detectCompanyFromUrl("https://acme.com/careers")).toBeNull();
+  });
+});
+
+describe("careers-page sniffing", () => {
+  it("finds the underlying board link in a careers page", () => {
+    const html = `<html><a href="https://jobs.lever.co/palantir">Open roles</a></html>`;
+    expect(boardHintFromHtml(html)).toBe("https://jobs.lever.co/palantir");
+  });
+
+  it("finds embedded greenhouse boards", () => {
+    const html = `<iframe src="https://boards.greenhouse.io/embed/acme"></iframe>`;
+    expect(boardHintFromHtml(html)).toBe("https://boards.greenhouse.io/embed/acme");
+  });
+
+  it("returns null for pages with no board hint", () => {
+    expect(boardHintFromHtml("<html>just some careers text</html>")).toBeNull();
+  });
+
+  it("classifies a careers URL by fetching the page once", async () => {
+    const fake = (async (_url: unknown) =>
+      new Response('<script>window.location="https://jobs.lever.co/palantir"</script>', { status: 200 })) as unknown as typeof fetch;
+    const d = await detectCompanyDeep("https://www.palantir.com/careers/", fake);
+    expect(d).toMatchObject({ boardType: "lever", slug: "palantir", name: "Palantir", via: "careers-page" });
+  });
+
+  it("returns null when the careers page exposes no board", async () => {
+    const fake = (async () => new Response("<html>no jobs here</html>", { status: 200 })) as unknown as typeof fetch;
+    expect(await detectCompanyDeep("https://acme.com/careers", fake)).toBeNull();
+  });
+
+  it("classifies direct board URLs without fetching", async () => {
+    const fail = (async () => { throw new Error("should not fetch"); }) as unknown as typeof fetch;
+    expect(await detectCompanyDeep("https://boards.ashbyhq.com/acme", fail)).toMatchObject({ boardType: "ashby", via: "direct" });
   });
 });
