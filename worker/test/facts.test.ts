@@ -70,6 +70,18 @@ describe("extractCvFacts", () => {
     expect(facts!.summary_signal).toBe("wrote {braces} in notes");
   });
 
+  it("requests a max_tokens ceiling large enough for a full CV JSON", async () => {
+    let inputs: Record<string, unknown> | null = null;
+    const ai = {
+      async run(_model: string, req: Record<string, unknown>) {
+        inputs = req;
+        return { response: '{"name":"Ada"}' };
+      },
+    };
+    await extractCvFacts(ai, "some text");
+    expect((inputs as { max_tokens?: number } | null)?.max_tokens).toBeGreaterThanOrEqual(4096);
+  });
+
   it("exposes the raw model output on failure", async () => {
     const ai = fakeAi("no json at all");
     const rawOut: { raw?: string } = {};
