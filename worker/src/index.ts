@@ -1189,7 +1189,7 @@ export default {
       if (!/^https?:\/\//i.test(rawUrl)) return json({ error: "valid company/board URL required" }, 400);
       const detected = await detectCompanyDeep(rawUrl).catch(() => null);
       if (!detected) {
-        return json({ error: "no scrapeable board found — paste a careers/board URL (Greenhouse, Ashby, Lever, SmartRecruiters, Workable, Workday)" }, 422);
+        return json({ error: "no scrapeable board found — paste a careers/board URL (Greenhouse, Ashby, Lever, SmartRecruiters, Workday)" }, 422);
       }
       const name = (typeof body.name === "string" && body.name.trim() ? body.name.trim() : detected.name).slice(0, 80);
       const existing = await env.DB.prepare(
@@ -1244,7 +1244,7 @@ export default {
         const detected = await detectCompanyDeep(parsed.companyUrl);
         if (!detected) {
           return json({
-            reply: "I couldn't find a scrapeable board on that page — paste the careers/board URL (I detect Greenhouse, Ashby, Lever, SmartRecruiters, Workable and Workday underneath) and I'll add it and scrape it once.",
+            reply: "I couldn't find a scrapeable board on that page — paste the careers/board URL (I detect Greenhouse, Ashby, Lever, SmartRecruiters and Workday underneath) and I'll add it and scrape it once.",
             intent: parsed.intent,
             parsed,
             company: null,
