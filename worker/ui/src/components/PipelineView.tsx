@@ -139,17 +139,25 @@ export const PipelineView: React.FC = () => {
   const [dragUid, setDragUid] = useState<string | null>(null);
   const [overStageId, setOverStageId] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(false);
+  const [boardScrollX, setBoardScrollX] = useState(0);
 
-  const dragScroll = useRef<{ el: HTMLElement | null; dir: number }>({
-    el: null,
-    dir: 0,
-  });
+  const dragPos = useRef<{ x: number; y: number } | null>(null);
+  const boardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let raf = 0;
     const tick = () => {
-      const { el, dir } = dragScroll.current;
-      if (el && dir !== 0) el.scrollTop += dir * 14;
+      const pos = dragPos.current;
+      const board = boardRef.current;
+      if (pos && board) {
+        const rect = board.getBoundingClientRect();
+        const edge = 90;
+        const speed = 16;
+        if (pos.x < rect.left + edge) board.scrollLeft -= speed;
+        else if (pos.x > rect.right - edge) board.scrollLeft += speed;
+        if (pos.y < edge) window.scrollBy(0, -speed);
+        else if (pos.y > window.innerHeight - edge) window.scrollBy(0, speed);
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -157,19 +165,7 @@ export const PipelineView: React.FC = () => {
   }, []);
 
   const stopDragScroll = () => {
-    dragScroll.current = { el: null, dir: 0 };
-  };
-
-  const updateDragScroll = (e: React.DragEvent, el: HTMLElement | null) => {
-    if (!el) {
-      stopDragScroll();
-      return;
-    }
-    const rect = el.getBoundingClientRect();
-    const edge = 56;
-    if (e.clientY - rect.top < edge) dragScroll.current = { el, dir: -1 };
-    else if (rect.bottom - e.clientY < edge) dragScroll.current = { el, dir: 1 };
-    else stopDragScroll();
+    dragPos.current = null;
   };
 
   const activeMobileStage = state.stages.some((s) => s.id === mobileStage)
@@ -335,6 +331,7 @@ export const PipelineView: React.FC = () => {
               onDragEnd={() => {
                 setDragUid(null);
                 setOverStageId(null);
+                stopDragScroll();
               }}
             />
           ))
@@ -346,7 +343,72 @@ export const PipelineView: React.FC = () => {
       </div>
 
       {/* Desktop Full-Screen Board (>= md) */}
-      <div className="hidden md:flex items-start gap-4 overflow-x-auto pb-6">
+      <div className="hidden md:block">
+        <div className="sticky top-16 z-10 pb-2 -mb-2 pointer-events-none">
+          <div
+            className="flex gap-4"
+            style={{ transform: `translateX(${-boardScrollX}px)` }}
+          >
+            {state.stages.map((st) => {
+              const items = rolesByStage.get(st.id) ?? [];
+              const isOffer = st.id === "offer";
+              return (
+                <div
+                  key={st.id}
+                  className="flex-1 min-w-[240px] max-w-[340px]"
+                >
+                  <div className="pointer-events-auto flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#F4F4F6]/85 backdrop-blur-xl shadow-[0_1px_2px_rgba(17,17,26,0.06)] ring-1 ring-[#11111A]/[0.06]">
+                    <input
+                      aria-label={`Rename stage ${st.name}`}
+                      defaultValue={st.name}
+                      key={`${st.id}-${st.name}`}
+                      onBlur={(e) => {
+                        if (e.target.value.trim() && e.target.value.trim() !== st.name) {
+                          renameStage(st.id, e.target.value);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                      }}
+                      title="Click to rename stage"
+                      className="bg-transparent font-semibold text-sm tracking-[-0.01em] text-[#0B0B0C] focus:bg-white focus:px-2 py-0.5 rounded-lg outline-none w-full min-w-0"
+                    />
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span
+                        className={[
+                          "mono text-xs px-2 py-0.5 rounded-full",
+                          isOffer
+                            ? "bg-[#EEF3FF] text-[#1747D6] font-semibold"
+                            : "bg-white text-[#5C5C66]",
+                        ].join(" ")}
+                      >
+                        {items.length}
+                      </span>
+                      {items.length === 0 && state.stages.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => deleteStage(st.id)}
+                          title="Remove empty stage"
+                          className="text-xs text-[#8A8A8E] hover:text-[#DC2626] px-1"
+                        >
+                          &times;
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div
+          ref={boardRef}
+          onScroll={(e) => setBoardScrollX((e.target as HTMLDivElement).scrollLeft)}
+          onDragOver={(e) => {
+            dragPos.current = { x: e.clientX, y: e.clientY };
+          }}
+          className="flex items-start gap-4 overflow-x-auto pb-6"
+        >
         {state.stages.map((st) => {
           const items = rolesByStage.get(st.id) ?? [];
           const isOffer = st.id === "offer";
@@ -357,63 +419,19 @@ export const PipelineView: React.FC = () => {
               onDragOver={(e) => {
                 e.preventDefault();
                 if (overStageId !== st.id) setOverStageId(st.id);
-                updateDragScroll(e, e.currentTarget as HTMLElement);
               }}
               onDragLeave={() => {
-                if (overStageId === st.id) {
-                  setOverStageId(null);
-                  stopDragScroll();
-                }
+                if (overStageId === st.id) setOverStageId(null);
               }}
               onDrop={(e) => {
                 e.preventDefault();
                 handleDrop(st.id);
               }}
               className={[
-                "lj-well flex-1 min-w-[240px] max-w-[340px] rounded-3xl p-3 space-y-2.5 overflow-y-auto overscroll-contain max-h-[calc(100vh-170px)]",
+                "lj-well flex-1 min-w-[240px] max-w-[340px] rounded-3xl p-3 space-y-2.5",
                 isOver ? "over" : "",
               ].join(" ")}
             >
-              <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-1.5 py-1 bg-inherit rounded-xl">
-                <input
-                  aria-label={`Rename stage ${st.name}`}
-                  defaultValue={st.name}
-                  key={`${st.id}-${st.name}`}
-                  onBlur={(e) => {
-                    if (e.target.value.trim() && e.target.value.trim() !== st.name) {
-                      renameStage(st.id, e.target.value);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                  }}
-                  title="Click to rename stage"
-                  className="bg-transparent font-semibold text-sm tracking-[-0.01em] text-[#0B0B0C] focus:bg-white focus:px-2 py-0.5 rounded-lg outline-none w-full min-w-0"
-                />
-                <div className="flex items-center gap-1 shrink-0">
-                  <span
-                    className={[
-                      "mono text-xs px-2 py-0.5 rounded-full",
-                      isOffer
-                        ? "bg-[#EEF3FF] text-[#1747D6] font-semibold"
-                        : "bg-white text-[#5C5C66]",
-                    ].join(" ")}
-                  >
-                    {items.length}
-                  </span>
-                  {items.length === 0 && state.stages.length > 2 && (
-                    <button
-                      type="button"
-                      onClick={() => deleteStage(st.id)}
-                      title="Remove empty stage"
-                      className="text-xs text-[#8A8A8E] hover:text-[#DC2626] px-1"
-                    >
-                      &times;
-                    </button>
-                  )}
-                </div>
-              </div>
-
               <div className="space-y-2.5 min-h-[150px]">
                 {boardLoading ? (
                   <>
@@ -432,6 +450,7 @@ export const PipelineView: React.FC = () => {
                       onDragEnd={() => {
                         setDragUid(null);
                         setOverStageId(null);
+                        stopDragScroll();
                       }}
                     />
                   ))
@@ -444,6 +463,7 @@ export const PipelineView: React.FC = () => {
             </section>
           );
         })}
+        </div>
       </div>
 
       {/* Closed / Archived applications (rejected / withdrawn) */}
