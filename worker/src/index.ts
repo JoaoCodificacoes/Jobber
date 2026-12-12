@@ -35,7 +35,10 @@ import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
 import { detectCompanyDeep, parseChatIntent, STATUSES } from "./chat.js";
 import { extractCvFacts, extractPdfCvText, factKeywords, loadFacts, saveFacts } from "./facts.js";
-import { renderCvHtml, tailorSummary } from "./draft.js";
+import { renderCvHtml, tailorSummary, type TailorPatch } from "./draft.js";
+import { applyOps, EDIT_SYSTEM_PROMPT, parseEditOpsResponse, validateOp, type EditOp } from "./edit.js";
+import { bm25Grounding, factsDigest, simulateAts, stripHtml, tokenize } from "./match.js";
+import { buildBullets, bulletRelevance, selectBullets } from "./tailor.js";
 import {
   PROVIDERS,
   decryptStoredKey,
@@ -47,6 +50,7 @@ import {
   sanitizeModel,
   setDefaultProvider,
   saveProvider,
+  editByok,
   tailorSummaryByok,
 } from "./byok.js";
 import { enforceRateLimit } from "./ratelimit.js";
@@ -92,6 +96,7 @@ async function scoreNewJobs(
   let scored = 0;
   const scoreErrors: string[] = [];
   const skip = new Set(skipLevels(profile));
+  const facts = await loadFacts(env.DB, profileId);
   for (const { job, raw, company } of newJobs) {
     if (scored >= MAX_SCORES_PER_BATCH) break;
     if (job.level && skip.has(job.level)) continue; // profile exclude_levels; digest keeps them unfiltered
@@ -104,15 +109,15 @@ async function scoreNewJobs(
       location: job.locationText,
       description: raw.description,
       company,
-    });
+    }, facts);
     if (!res.ok) {
       scoreErrors.push(`${job.title.slice(0, 40)}: ${res.error}`);
       continue;
     }
     const rec = res.record;
     await env.DB.prepare(
-      `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, match_json, fit_breakdown, model, scored_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         job.repostHash,
@@ -121,6 +126,8 @@ async function scoreNewJobs(
         rec.quality,
         JSON.stringify(rec.quality_flags),
         JSON.stringify(rec),
+        JSON.stringify(rec.requirements),
+        rec.fit_breakdown ? JSON.stringify(rec.fit_breakdown) : null,
         MODEL,
         Math.floor(Date.now() / 1000)
       )
@@ -350,6 +357,7 @@ async function scoreCatchup(env: Env, profileId: number, profile: ProfileConfig)
   ).bind(profileId, ...skip, ...tiers).all<{ repost_hash: string; title: string; city: string; country: string; board: string; job_id: string; company: string | null }>();
   if (!results?.length) return 0;
   let scored = 0;
+  const facts = await loadFacts(env.DB, profileId);
   for (const row of results) {
     const slug = row.board.includes(":") ? row.board.split(":")[1] : row.board;
     const res = await scoreJob(env.AI, profile, {
@@ -357,14 +365,14 @@ async function scoreCatchup(env: Env, profileId: number, profile: ProfileConfig)
       location: [row.city, row.country].filter(Boolean).join(", "),
       description: (await loadDescription(env.DB, row.board, row.job_id)) ?? "",
       company: row.company ?? slug,
-    });
+    }, facts);
     if (!res.ok) continue;
     const rec = res.record;
     await env.DB.prepare(
-      `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, model, scored_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO scores (job_hash, profile_id, fit, quality, quality_flags, extracted_json, match_json, fit_breakdown, model, scored_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-      .bind(row.repost_hash, profileId, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), MODEL, Math.floor(Date.now() / 1000))
+      .bind(row.repost_hash, profileId, rec.fit, rec.quality, JSON.stringify(rec.quality_flags), JSON.stringify(rec), JSON.stringify(rec.requirements), rec.fit_breakdown ? JSON.stringify(rec.fit_breakdown) : null, MODEL, Math.floor(Date.now() / 1000))
       .run();
     scored++;
   }
@@ -533,6 +541,241 @@ async function startScrapeRound(
   return { roundId, expected: messages.length };
 }
 
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+interface StoredTailoring {
+  summary?: string;
+  unsupported?: boolean;
+  skills_order?: string[];
+  skills_promotions?: string[];
+  selected_bullets?: string[] | null;
+  coverage?: { score: number; covered: string[]; missing: string[] };
+}
+
+function parseTailoring(raw: string | null | undefined): StoredTailoring {
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as StoredTailoring;
+  } catch {
+    return {};
+  }
+}
+
+// Context needed to re-render a stored draft after an accepted edit.
+async function loadDraftContext(
+  env: Env,
+  profileId: number,
+  jobKey: { uid: string; repost_hash: string }
+): Promise<{ draftRow: { id: number; html: string; tailoring_json: string | null; facts_root: string | null; base_html: string | null } | null; facts: Record<string, unknown> | null; draftCtx: { company: string; title: string; location: string; description?: string } | null; requirements: string[] }> {
+  const draftRow = await env.DB.prepare(
+    "SELECT id, html, tailoring_json, facts_root, base_html FROM drafts WHERE profile_id = ? AND job_uid = ? ORDER BY id DESC LIMIT 1"
+  ).bind(profileId, jobKey.uid).first<{ id: number; html: string; tailoring_json: string | null; facts_root: string | null; base_html: string | null }>();
+  const facts = await loadFacts(env.DB, profileId);
+  const job = await env.DB.prepare(
+    `SELECT j.board, j.job_id, j.title, j.city, j.country, c.name AS company
+     FROM jobs j ${JOIN_COMPANY} WHERE j.uid = ?`
+  ).bind(jobKey.uid).first<{ board: string; job_id: string; title: string; city: string | null; country: string | null; company: string }>();
+  if (!draftRow || !facts || !job) return { draftRow, facts, draftCtx: null, requirements: [] };
+  const location = `${job.city ?? ""} ${job.country ?? ""}`.trim() || "Europe";
+  const description = await getOrFetchDescription(env.DB, job.board, job.job_id, fetchGreenhouseJobDescription);
+  const scoreRow = await env.DB.prepare(
+    "SELECT match_json FROM scores WHERE job_hash = ? AND profile_id = ?"
+  ).bind(jobKey.repost_hash, profileId).first<{ match_json: string | null }>();
+  let requirements: string[] = [];
+  try {
+    const parsed = scoreRow?.match_json ? JSON.parse(scoreRow.match_json) : null;
+    if (Array.isArray(parsed)) requirements = parsed.map((r) => String(r?.req ?? "")).filter(Boolean);
+  } catch { /* legacy row */ }
+  return {
+    draftRow,
+    facts,
+    draftCtx: { company: job.company, title: job.title, location, description },
+    requirements,
+  };
+}
+
+function sseEvent(event: string, data: unknown): Uint8Array {
+  return new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+// ---- Phase 3: live edit of ONE block (Summary or Skills), SSE ops ----
+async function handleDraftEdit(
+  request: Request,
+  env: Env,
+  me: ResolvedProfile,
+  jobUid: string
+): Promise<Response> {
+  if (request.method !== "POST") {
+    return new Response("method not allowed", { status: 405, headers: { allow: "POST" } });
+  }
+  const jobKey = await resolveJobKey(env.DB, jobUid);
+  if (!jobKey) return new Response("job not found", { status: 404 });
+  let body: { block?: string; instruction?: string };
+  try {
+    body = (await request.json()) as { block?: string; instruction?: string };
+  } catch {
+    return new Response("invalid JSON body", { status: 400 });
+  }
+  const block = body.block === "skills" ? "skills" : body.block === "summary" ? "summary" : null;
+  const instruction = typeof body.instruction === "string" ? body.instruction.slice(0, 500) : "";
+  if (!block || !instruction.trim()) return new Response("block (summary|skills) and instruction required", { status: 400 });
+
+  const { draftRow, facts, draftCtx, requirements } = await loadDraftContext(env, me.profileId, jobKey);
+  if (!draftRow) return new Response("no draft yet — build the draft first", { status: 404 });
+  if (!facts || !draftCtx) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
+  const tailoring = parseTailoring(draftRow.tailoring_json);
+  const summaryText = tailoring.summary ?? stripHtml((draftRow.html.match(/<h2>Summary<\/h2><p>([\s\S]*?)<\/p>/) ?? [])[1] ?? "");
+
+  // One AI call (BYOK-first like /draft), streaming validated ops as SSE.
+  const user = `Block: ${block}
+Current block text:
+${block === "summary" ? summaryText : JSON.stringify((facts as Record<string, unknown>).skills ?? {})}
+
+Instruction: ${instruction}
+
+Facts digest (use ONLY these facts):
+${factsDigest(facts)}
+
+Job: ${draftCtx.title} at ${draftCtx.company} (${draftCtx.location})${draftCtx.description ? `\nJob description: ${draftCtx.description.slice(0, 2500)}` : ""}`;
+  let aiText = "";
+  try {
+    const byokRow = env.BYOK_MASTER_KEY
+      ? pickProvider(await loadProviders(env.DB, me.profileId), null)
+      : undefined;
+    if (byokRow) {
+      const apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY!, me.profileId, byokRow);
+      aiText = await editByok(byokRow.provider, apiKey, EDIT_SYSTEM_PROMPT, user, byokRow.model);
+    }
+  } catch {
+    /* fall back to the free default below */
+  }
+  if (!aiText) {
+    const ai = env.AI as unknown as Parameters<typeof tailorSummary>[0];
+    const res = await ai.run(MODEL, {
+      messages: [
+        { role: "system", content: EDIT_SYSTEM_PROMPT },
+        { role: "user", content: user },
+      ],
+      max_tokens: 1500,
+    });
+    aiText = res.response ?? res.choices?.[0]?.message?.content ?? "";
+  }
+
+  const { ops, rejected } = parseEditOpsResponse(aiText, block, block === "summary" ? summaryText : JSON.stringify((facts as Record<string, unknown>).skills ?? {}), facts);
+  const reorderOp = ops.find((o) => o.kind === "skills-reorder");
+  const flatSkillsOrder = reorderOp && reorderOp.kind === "skills-reorder"
+    ? Object.values(reorderOp.order).flat()
+    : tailoring.skills_order ?? [];
+  const summary2 = block === "summary" ? applyOps(summaryText, ops) : summaryText;
+  const coverage = simulateAts(
+    stripHtml(renderCvHtml(facts, draftCtx, summary2, { skillsOrder: flatSkillsOrder })),
+    `${draftCtx.title} ${draftCtx.description ?? ""}`,
+    requirements
+  );
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const op of ops) controller.enqueue(sseEvent("op", op));
+      for (const r of rejected) controller.enqueue(sseEvent("rejected", r));
+      controller.enqueue(sseEvent("done", { coverage, facts_root: draftRow.facts_root, ops }));
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+// ---- Phase 3: explicit accept — the only path that persists an edit ----
+async function handleDraftAccept(
+  request: Request,
+  env: Env,
+  me: ResolvedProfile,
+  jobUid: string
+): Promise<Response> {
+  if (request.method !== "POST") {
+    return new Response("method not allowed", { status: 405, headers: { allow: "POST" } });
+  }
+  const jobKey = await resolveJobKey(env.DB, jobUid);
+  if (!jobKey) return new Response("job not found", { status: 404 });
+  let body: { ops?: EditOp[] };
+  try {
+    body = (await request.json()) as { ops?: EditOp[] };
+  } catch {
+    return new Response("invalid JSON body", { status: 400 });
+  }
+  const ops = Array.isArray(body.ops) ? body.ops : [];
+  const { draftRow, facts, draftCtx, requirements } = await loadDraftContext(env, me.profileId, jobKey);
+  if (!draftRow) return new Response("no draft yet — build the draft first", { status: 404 });
+  if (!facts || !draftCtx) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
+  const tailoring = parseTailoring(draftRow.tailoring_json);
+  const summaryText = tailoring.summary ?? stripHtml((draftRow.html.match(/<h2>Summary<\/h2><p>([\s\S]*?)<\/p>/) ?? [])[1] ?? "");
+
+  // Re-validate every op server-side; un-accepted edits never persist.
+  const accepted: EditOp[] = [];
+  const rejectedReasons: string[] = [];
+  let working = summaryText;
+  for (const op of ops) {
+    const block = op.kind === "skills-reorder" ? "skills" : op.blockId === "summary" ? "summary" : "body";
+    const v = validateOp(op, block, working, facts);
+    if (v.ok) {
+      accepted.push(op);
+      if (op.kind !== "skills-reorder") working = applyOps(working, [op]);
+    } else {
+      rejectedReasons.push(v.reason ?? "invalid op");
+    }
+  }
+  const reorder = accepted.find((o) => o.kind === "skills-reorder");
+  const flatSkillsOrder = reorder && reorder.kind === "skills-reorder"
+    ? Object.values(reorder.order).flat()
+    : tailoring.skills_order ?? [];
+  const coverage = simulateAts(
+    stripHtml(renderCvHtml(facts, draftCtx, working, { skillsOrder: flatSkillsOrder })),
+    `${draftCtx.title} ${draftCtx.description ?? ""}`,
+    requirements
+  );
+  const coverageNote = requirements.length
+    ? `${coverage.covered.length}/${coverage.covered.length + coverage.missing.length} JD keywords covered${coverage.missing.length ? `; missing: ${coverage.missing.slice(0, 4).join(", ")}` : ""}`
+    : "";
+  const html2 = renderCvHtml(facts, draftCtx, working, {
+    skillsOrder: flatSkillsOrder,
+    selectedBullets: tailoring.selected_bullets ? new Set(tailoring.selected_bullets) : undefined,
+    coverageNote,
+  });
+  const factsRoot = await sha256Hex(JSON.stringify(facts));
+  const tailoringJson = JSON.stringify({
+    ...tailoring,
+    summary: working,
+    skills_order: flatSkillsOrder,
+    coverage,
+  });
+  await env.DB.prepare(
+    `UPDATE drafts SET html = ?, tailoring_json = ?, edit_ops = ?, base_html = COALESCE(base_html, ?), facts_root = ? WHERE id = ?`
+  )
+    .bind(
+      html2,
+      tailoringJson,
+      JSON.stringify(accepted),
+      draftRow.base_html ?? draftRow.html,
+      factsRoot,
+      draftRow.id
+    )
+    .run();
+  await recordRun(env.DB, "draft-accept", {
+    notes: `accepted ${accepted.length} edit ops (${rejectedReasons.length} rejected) for ${draftCtx.company}: ${draftCtx.title}${coverageNote ? `; ${coverageNote}` : ""}`,
+  });
+  return new Response(JSON.stringify({ ok: true, coverage, rejected: rejectedReasons, facts_root: factsRoot }), {
+    headers: { "content-type": "application/json" },
+  });
+}
+
+
 export default {
   async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
     await startScrapeRound(env, "cron");
@@ -610,6 +853,7 @@ export default {
     }
   },
 
+
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname.startsWith("/assets/")) {
@@ -629,6 +873,12 @@ export default {
       const limited = await enforceRateLimit(env.RL_STRICT, request, me);
       if (limited) return limited;
       const raw = decodeURIComponent(url.pathname.slice("/draft/".length));
+      if (raw.endsWith("/edit")) {
+        return await handleDraftEdit(request, env, me, raw.slice(0, -"/edit".length));
+      }
+      if (raw.endsWith("/accept")) {
+        return await handleDraftAccept(request, env, me, raw.slice(0, -"/accept".length));
+      }
       const wantPdf = raw.endsWith(".pdf");
       // Key is the stable jobs.uid; a repost_hash is still accepted (old links).
       const jobKey = await resolveJobKey(env.DB, wantPdf ? raw.slice(0, -4) : raw);
@@ -660,8 +910,7 @@ export default {
       const draftCtx = { company: job.company, title: job.title, location, description };
       // BYOK first (DESIGN.md §5): the user's own provider key, then fall back
       // to the free Workers AI default on any failure.
-      let summary = "";
-      let unsupported = false;
+      let patch: TailorPatch = { summary: "", unsupported: false, skills_order: [], skills_promotions: [] };
       let providerUsed = "workers-ai (free default)";
       let byokError: string | null = null;
       // ?provider=<id> picks a configured provider, "free" skips BYOK;
@@ -679,20 +928,72 @@ export default {
       if (byokRow) {
         try {
           const apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY!, me.profileId, byokRow);
-          ({ summary, unsupported } = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx, byokRow.model));
+          patch = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx, byokRow.model);
           providerUsed = `${PROVIDERS[byokRow.provider].label} (${byokRow.model || PROVIDERS[byokRow.provider].model})`;
         } catch (err) {
           byokError = String(err instanceof Error ? err.message : err).slice(0, 120);
         }
       }
-      if (!summary) {
-        ({ summary, unsupported } = await tailorSummary(ai, facts, draftCtx));
+      if (!patch.summary) {
+        patch = await tailorSummary(ai, facts, draftCtx);
       }
-      html = renderCvHtml(facts, draftCtx, summary, { provider: providerUsed });
+      // Facts-constrained skills patch: the model may only permute items
+      // present in facts; code drops anything else.
+      const knownSkills = new Set(factKeywords(facts).map((k) => k.toLowerCase()));
+      const skillsOrder = patch.skills_order.filter((s) => knownSkills.has(s.toLowerCase()));
+      // Phase 2: coverage optimizer. Requirements come from the Phase 1
+      // score (match_json) — no new AI call. Simulate the ATS against the
+      // base render; below 85% pick a budgeted maximum-coverage bullet set.
+      const jd = `${job.title} ${description ?? ""}`;
+      const scoreRow = await env.DB.prepare(
+        "SELECT match_json FROM scores WHERE job_hash = ? AND profile_id = ?"
+      ).bind(jobKey.repost_hash, me.profileId).first<{ match_json: string | null }>();
+      let requirements: string[] = [];
+      try {
+        const parsed = scoreRow?.match_json ? JSON.parse(scoreRow.match_json) : null;
+        if (Array.isArray(parsed)) requirements = parsed.map((r) => String(r?.req ?? "")).filter(Boolean);
+      } catch { /* legacy row: no requirements */ }
+      const universe = [...new Set([...requirements, ...tokenize(jd).filter((t) => t.length >= 3)])];
+      let selectedBullets: string[] | null = null;
+      let coverage = simulateAts(stripHtml(renderCvHtml(facts, draftCtx, patch.summary, { skillsOrder })), jd, requirements);
+      if (coverage.score < 85 && requirements.length > 0) {
+        const all = buildBullets(facts, universe);
+        const relevance = bulletRelevance(jd, facts);
+        for (const budget of [24, 30, 36]) {
+          const picked = selectBullets(all, budget, relevance);
+          const candidate = simulateAts(
+            stripHtml(renderCvHtml(facts, draftCtx, patch.summary, { skillsOrder, selectedBullets: new Set(picked.map((b) => b.text)) })),
+            jd,
+            requirements
+          );
+          if (candidate.score > coverage.score) coverage = candidate;
+          selectedBullets = picked.map((b) => b.text);
+          if (coverage.score >= 85) break;
+        }
+      }
+      const coverageNote = requirements.length
+        ? `${coverage.covered.length}/${coverage.covered.length + coverage.missing.length} JD keywords covered${coverage.missing.length ? `; missing: ${coverage.missing.slice(0, 4).join(", ")}` : ""}`
+        : "";
+      html = renderCvHtml(facts, draftCtx, patch.summary, {
+        provider: providerUsed,
+        unsupported: patch.unsupported,
+        skillsOrder,
+        selectedBullets: selectedBullets ? new Set(selectedBullets) : undefined,
+        coverageNote,
+      });
+      const factsRoot = await sha256Hex(JSON.stringify(facts));
+      const tailoringJson = JSON.stringify({
+        summary: patch.summary,
+        unsupported: patch.unsupported,
+        skills_order: skillsOrder,
+        skills_promotions: patch.skills_promotions,
+        selected_bullets: selectedBullets,
+        coverage,
+      });
       const nowTs = Math.floor(Date.now() / 1000);
       const ins = await env.DB.prepare(
-        "INSERT INTO drafts (profile_id, job_uid, job_hash, status, html, created_at) VALUES (?, ?, ?, 'drafted', ?, ?)"
-      ).bind(me.profileId, jobKey.uid, jobKey.repost_hash, html, nowTs).run();
+        "INSERT INTO drafts (profile_id, job_uid, job_hash, status, html, tailoring_json, facts_root, created_at) VALUES (?, ?, ?, 'drafted', ?, ?, ?, ?)"
+      ).bind(me.profileId, jobKey.uid, jobKey.repost_hash, html, tailoringJson, factsRoot, nowTs).run();
       // Keep only the latest draft per job so history does not accumulate.
       await env.DB.prepare(
         "DELETE FROM drafts WHERE profile_id = ? AND job_uid = ? AND id <> ?"
@@ -715,7 +1016,7 @@ export default {
           await env.DB.prepare("INSERT INTO application_events (application_id, status, at) VALUES (?, 'drafted', ?)").bind(appId, nowTs).run();
         }
       }
-      await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title} via ${providerUsed}${byokError ? ` (BYOK failed: ${byokError}; fell back)` : ""}${unsupported ? " (HAS [UNSUPPORTED] MARKS - facts missing)" : ""}` });
+      await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title} via ${providerUsed}${byokError ? ` (BYOK failed: ${byokError}; fell back)` : ""}${patch.unsupported ? " (some claims could not be sourced from facts)" : ""}${coverageNote ? ` (${coverageNote})` : ""}` });
       }
       if (wantPdf) {
         return await renderHtmlPdf(env, html);

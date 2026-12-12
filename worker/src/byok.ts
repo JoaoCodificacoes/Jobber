@@ -8,7 +8,7 @@
 // Decrypted only in memory at call time, used only for that user's drafts;
 // scoring always stays on the free Workers AI default.
 
-import { buildPrompt, type DraftContext } from "./draft.js";
+import { buildPrompt, parseTailorResponse, type DraftContext, type TailorPatch } from "./draft.js";
 
 export type ProviderId = "anthropic" | "mistral" | "openai";
 
@@ -289,7 +289,7 @@ export async function tailorSummaryByok(
   facts: Record<string, unknown>,
   job: DraftContext,
   modelOverride?: string | null
-): Promise<{ summary: string; unsupported: boolean }> {
+): Promise<TailorPatch> {
   const { system, user } = buildPrompt(facts, job);
   const model = modelOverride || PROVIDERS[provider].model;
   const text =
@@ -310,7 +310,23 @@ export async function tailorSummaryByok(
             system,
             user
           );
-  const summary = text.trim().replace(/^["']|["']$/g, "");
-  if (!summary) throw new Error("empty response");
-  return { summary, unsupported: summary.includes("[UNSUPPORTED]") };
+  const patch = parseTailorResponse(text);
+  if (!patch.summary) throw new Error("empty response");
+  return patch;
+}
+
+/** Raw system+user chat call via the user's own key (used by /draft/:uid/edit). */
+export async function editByok(
+  provider: ProviderId,
+  apiKey: string,
+  system: string,
+  user: string,
+  modelOverride?: string | null
+): Promise<string> {
+  const model = modelOverride || PROVIDERS[provider].model;
+  return provider === "anthropic"
+    ? callAnthropic(apiKey, model, system, user)
+    : provider === "mistral"
+      ? callOpenAiCompatible("https://api.mistral.ai/v1/chat/completions", apiKey, model, system, user)
+      : callOpenAiCompatible("https://api.openai.com/v1/chat/completions", apiKey, model, system, user);
 }
