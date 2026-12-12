@@ -363,7 +363,22 @@ export const PipelineView: React.FC = () => {
                   key={st.id}
                   className="flex-1 min-w-[240px] max-w-[340px]"
                 >
-                  <div className="pointer-events-auto flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#F4F4F6]/85 backdrop-blur-xl shadow-[0_1px_2px_rgba(17,17,26,0.06)] ring-1 ring-[#11111A]/[0.06]">
+                  <div
+                    className={[
+                      "pointer-events-auto flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#F4F4F6]/85 backdrop-blur-xl shadow-[0_1px_2px_rgba(17,17,26,0.06)] ring-1 ring-[#11111A]/[0.06]",
+                      overStageId === st.id ? "ring-[#1747D6]/60 bg-[#EEF3FF]/90" : "",
+                    ].join(" ")}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                      if (overStageId !== st.id) setOverStageId(st.id);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const uid = e.dataTransfer.getData("text/plain") || dragUid;
+                      handleDrop(st.id, uid);
+                    }}
+                  >
                     <input
                       aria-label={`Rename stage ${st.name}`}
                       defaultValue={st.name}
@@ -438,6 +453,7 @@ export const PipelineView: React.FC = () => {
               className={[
                 "lj-well flex-1 min-w-[240px] max-w-[340px] rounded-3xl p-3 space-y-2.5",
                 isOver ? "over" : "",
+                dragUid ? "droptarget" : "",
               ].join(" ")}
             >
               <div className="space-y-2.5 min-h-[150px]">
