@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { companyInitial, totalComp } from "../lib/sanitize";
 import { PipelineCardSkeleton } from "./Skeleton";
@@ -140,6 +140,38 @@ export const PipelineView: React.FC = () => {
   const [overStageId, setOverStageId] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(false);
 
+  const dragScroll = useRef<{ el: HTMLElement | null; dir: number }>({
+    el: null,
+    dir: 0,
+  });
+
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      const { el, dir } = dragScroll.current;
+      if (el && dir !== 0) el.scrollTop += dir * 14;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const stopDragScroll = () => {
+    dragScroll.current = { el: null, dir: 0 };
+  };
+
+  const updateDragScroll = (e: React.DragEvent, el: HTMLElement | null) => {
+    if (!el) {
+      stopDragScroll();
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    const edge = 56;
+    if (e.clientY - rect.top < edge) dragScroll.current = { el, dir: -1 };
+    else if (rect.bottom - e.clientY < edge) dragScroll.current = { el, dir: 1 };
+    else stopDragScroll();
+  };
+
   const activeMobileStage = state.stages.some((s) => s.id === mobileStage)
     ? mobileStage
     : state.stages[0]?.id ?? "interested";
@@ -170,6 +202,7 @@ export const PipelineView: React.FC = () => {
 
   const handleDrop = (stageId: string) => {
     setOverStageId(null);
+    stopDragScroll();
     if (dragUid) {
       void moveRoleToStage(dragUid, stageId);
       setDragUid(null);
@@ -324,20 +357,24 @@ export const PipelineView: React.FC = () => {
               onDragOver={(e) => {
                 e.preventDefault();
                 if (overStageId !== st.id) setOverStageId(st.id);
+                updateDragScroll(e, e.currentTarget as HTMLElement);
               }}
               onDragLeave={() => {
-                if (overStageId === st.id) setOverStageId(null);
+                if (overStageId === st.id) {
+                  setOverStageId(null);
+                  stopDragScroll();
+                }
               }}
               onDrop={(e) => {
                 e.preventDefault();
                 handleDrop(st.id);
               }}
               className={[
-                "lj-well flex-1 min-w-[240px] max-w-[340px] rounded-3xl p-3 space-y-2.5",
+                "lj-well flex-1 min-w-[240px] max-w-[340px] rounded-3xl p-3 space-y-2.5 overflow-y-auto overscroll-contain max-h-[calc(100vh-170px)]",
                 isOver ? "over" : "",
               ].join(" ")}
             >
-              <div className="flex items-center justify-between gap-2 px-1.5 py-0.5">
+              <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-1.5 py-1 bg-inherit rounded-xl">
                 <input
                   aria-label={`Rename stage ${st.name}`}
                   defaultValue={st.name}
