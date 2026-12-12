@@ -9,7 +9,7 @@ implementation starts.
 | Decision | Choice |
 |---|---|
 | Hosting | Cloudflare free plan: Workers, Queues, D1, R2, Vectorize, Durable Objects, Browser Rendering |
-| AI | Workers AI as free default + BYOK adapters (user's own OpenAI/Anthropic/Mistral API keys, encrypted per-user). **Cost principle: €0 by default.** BYOK is opt-in twice (key configured AND explicitly chosen per use); without a key the whole pipeline — including drafts — runs on free-tier Neurons with graceful degradation, no credit card, no overage billing. Consumer-subscription OAuth is client-locked and ToS-prohibited: documented as a non-starter. | |
+| AI | Workers AI as free default + BYOK adapters (user's own OpenAI/Anthropic/Gemini/Grok/Mistral API keys, encrypted per-user). **Cost principle: €0 by default.** BYOK is opt-in twice (key configured AND explicitly chosen per use); without a key the whole pipeline — including drafts — runs on free-tier Neurons with graceful degradation, no credit card, no overage billing. Consumer-subscription OAuth is client-locked and ToS-prohibited: documented as a non-starter. | |
 | CV | HTML template + cv-facts substitution → PDF via Browser Rendering, **regenerated on demand** (no R2; drafts store HTML in D1). LaTeX archived. |
 | Coverage | Every European country, tiered digest; no role dropped for location |
 | Rescoring | Content-hash skip |

@@ -10,14 +10,24 @@
 
 import { buildPrompt, parseTailorResponse, type DraftContext, type TailorPatch } from "./draft.js";
 
-export type ProviderId = "anthropic" | "mistral" | "openai";
+export type ProviderId = "anthropic" | "gemini" | "grok" | "mistral" | "openai";
 
 // Default models; model IDs drift, so each can be overridden per provider
 // (ai_providers.model). Cheaper Anthropic option: "claude-haiku-5-5".
 export const PROVIDERS: Record<ProviderId, { label: string; model: string }> = {
   anthropic: { label: "Anthropic (Claude)", model: "claude-sonnet-5-5" },
+  gemini: { label: "Google (Gemini)", model: "gemini-2.5-flash" },
+  grok: { label: "xAI (Grok)", model: "grok-4-fast" },
   mistral: { label: "Mistral", model: "mistral-small-latest" },
   openai: { label: "OpenAI", model: "gpt-5-mini" },
+};
+
+// OpenAI-compatible chat-completions endpoints per non-Anthropic provider.
+const OPENAI_COMPATIBLE_ENDPOINTS: Record<Exclude<ProviderId, "anthropic">, string> = {
+  gemini: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+  grok: "https://api.x.ai/v1/chat/completions",
+  mistral: "https://api.mistral.ai/v1/chat/completions",
+  openai: "https://api.openai.com/v1/chat/completions",
 };
 
 export function sanitizeModel(v: unknown): string | null {
@@ -27,7 +37,7 @@ export function sanitizeModel(v: unknown): string | null {
 }
 
 export function isProviderId(v: unknown): v is ProviderId {
-  return v === "anthropic" || v === "mistral" || v === "openai";
+  return v === "anthropic" || v === "gemini" || v === "grok" || v === "mistral" || v === "openai";
 }
 
 // ---- AES-GCM at-rest encryption (WebCrypto, Workers-native) ---------------
@@ -295,21 +305,7 @@ export async function tailorSummaryByok(
   const text =
     provider === "anthropic"
       ? await callAnthropic(apiKey, model, system, user)
-      : provider === "mistral"
-        ? await callOpenAiCompatible(
-            "https://api.mistral.ai/v1/chat/completions",
-            apiKey,
-            model,
-            system,
-            user
-          )
-        : await callOpenAiCompatible(
-            "https://api.openai.com/v1/chat/completions",
-            apiKey,
-            model,
-            system,
-            user
-          );
+      : await callOpenAiCompatible(OPENAI_COMPATIBLE_ENDPOINTS[provider], apiKey, model, system, user);
   const patch = parseTailorResponse(text);
   if (!patch.summary) throw new Error("empty response");
   return patch;
@@ -326,7 +322,5 @@ export async function editByok(
   const model = modelOverride || PROVIDERS[provider].model;
   return provider === "anthropic"
     ? callAnthropic(apiKey, model, system, user)
-    : provider === "mistral"
-      ? callOpenAiCompatible("https://api.mistral.ai/v1/chat/completions", apiKey, model, system, user)
-      : callOpenAiCompatible("https://api.openai.com/v1/chat/completions", apiKey, model, system, user);
+    : callOpenAiCompatible(OPENAI_COMPATIBLE_ENDPOINTS[provider], apiKey, model, system, user);
 }
