@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useAuth } from "./hooks/useAuth";
 import { JobberStoreProvider, useJobberStore } from "./hooks/useJobberStore";
 import { LoginCover } from "./components/LoginCover";
@@ -20,6 +20,12 @@ const AppShell: React.FC<{
   onSignOut: () => void;
 }> = ({ isAuthenticated, userLabel, onSignOut }) => {
   const { state, allRolesByUid, closeSheet, setView, reloadAll, closeArtifact, showToast, onAuthLost } = useJobberStore();
+
+  const [playReveal] = useState(() => {
+    const seen = window.sessionStorage.getItem("jobber-reveal-played") === "1";
+    if (!seen) window.sessionStorage.setItem("jobber-reveal-played", "1");
+    return !seen;
+  });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -45,7 +51,7 @@ const AppShell: React.FC<{
   if (!isAuthenticated) return null;
 
   return (
-    <div id="app" className="in min-h-screen flex flex-col">
+    <div id="app" className={[playReveal ? "in" : "", "min-h-screen flex flex-col"].join(" ").trim()}>
       <Topbar onSignOut={onSignOut} />
 
       {state.loadError && (

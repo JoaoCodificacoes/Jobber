@@ -192,13 +192,20 @@ function draftErrorMessage(err: unknown, action: string): string {
 
 const DEFAULT_COMP: CompBreakdown = { currency: "€", base: 0, equity: 0, bonus: 0 };
 
+const APP_VIEWS: AppView[] = ["jobs", "pipeline", "chat", "drafts", "settings"];
+
+const viewFromHash = (): AppView => {
+  const h = window.location.hash.replace(/^#/, "");
+  return APP_VIEWS.includes(h as AppView) ? (h as AppView) : "jobs";
+};
+
 export const JobberStoreProvider: React.FC<{
   isAuthenticated: boolean;
   onAuthLost: () => void;
   children: React.ReactNode;
 }> = ({ isAuthenticated, onAuthLost, children }) => {
   const [state, dispatch] = useReducer(reducer, undefined, (): StoreState => ({
-    view: "jobs",
+    view: viewFromHash(),
     jobs: [],
     applications: [],
     drafts: [],
@@ -318,6 +325,17 @@ export const JobberStoreProvider: React.FC<{
       void reloadAll();
     }
   }, [isAuthenticated, reloadAll]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = viewFromHash();
+      if (next !== state.view) {
+        dispatch({ type: "SET_VIEW", view: next });
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [state.view]);
 
   // Build unified roles map from jobs + applications + manual roles + drafts + localStorage metadata
   const { discoverRoles, pipelineRoles, closedRoles, allRolesByUid } = useMemo(() => {
@@ -950,7 +968,13 @@ export const JobberStoreProvider: React.FC<{
     pipelineRoles,
     closedRoles,
     allRolesByUid,
-    setView: (view) => dispatch({ type: "SET_VIEW", view }),
+    setView: (view) => {
+      const hash = `#${view}`;
+      if (window.location.hash !== hash) {
+        window.history.replaceState(null, "", hash);
+      }
+      dispatch({ type: "SET_VIEW", view });
+    },
     reloadAll,
     reloadPipelineData,
     searchRoles,
