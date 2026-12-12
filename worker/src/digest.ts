@@ -31,6 +31,11 @@ const TIER_LABEL: Record<string, string> = {
 export function renderMarkdown(rows: DigestRow[], sinceLabel: string): string {
   const lines: string[] = [`# Jobber digest — new roles since ${sinceLabel}`, ""];
   const tiers = ["A", "B", "C"];
+  const fits = rows.map((r) => r.fit).filter((f): f is number => f != null).sort((a, b) => a - b);
+  // Layer-3 calibration: within-round percentile of fit, computed at read
+  // time; the raw fit stays stored (a stored percentile would drift).
+  const percentile = (fit: number) =>
+    fits.length < 2 ? null : Math.round((100 * fits.filter((f) => f < fit).length) / fits.length);
   for (const tier of tiers) {
     const group = rows.filter((r) => r.tier === tier);
     if (group.length === 0) continue;
@@ -42,7 +47,8 @@ export function renderMarkdown(rows: DigestRow[], sinceLabel: string): string {
       const cats = parseCategories(r.categories);
       const catTags = cats.length > 0 ? " " + cats.map((c) => `[${c}]`).join("") : "";
       const level = r.level === "senior" ? " [senior]" : "";
-      const score = r.fit != null ? ` (fit ${r.fit}${r.quality != null ? `/q ${r.quality}` : ""}${r.quality_flags ? " " + r.quality_flags : ""})` : "";
+      const pct = r.fit != null ? percentile(r.fit) : null;
+      const score = r.fit != null ? ` (fit ${r.fit}${pct != null ? ` · p${pct}` : ""}${r.quality != null ? `/q ${r.quality}` : ""}${r.quality_flags ? " " + r.quality_flags : ""})` : "";
       lines.push(`- **${r.company}** — [${r.title}](${r.url})${catTags}${level}${score} · ${loc}`);
     }
     lines.push("");

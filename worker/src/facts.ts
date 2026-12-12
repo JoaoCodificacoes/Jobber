@@ -46,12 +46,15 @@ const EXTRACT_MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct";
 
 const EXTRACT_SYSTEM = `You convert a CV/resume into STRICT JSON only, no prose, no markdown fences.
 Shape:
-{"name":"","contact":{"email":"","phone":"","links":[]},"location":{"city":"","country":""},"summary_signal":"","education":[{"degree":"","school":"","dates":""}],"experience":[{"role":"","company":"","dates":"","stack":[],"bullets":[]}],"projects":[{"name":"","stack":[],"bullets":[]}],"skills":{"Languages":[],"Frameworks":[],"Tools":[],"Other":[]}}
+{"name":"","contact":{"email":"","phone":"","links":[]},"location":{"city":"","country":""},"summary_signal":"","education":[{"degree":"","school":"","location":"","dates":""}],"experience":[{"role":"","company":"","location":"","dates":"","stack":[],"bullets":[]}],"projects":[{"name":"","location":"","stack":[],"bullets":[]}],"skills":{"Languages":[],"Frameworks":[],"Tools":[],"Other":[]}}
 Rules:
 - Use ONLY information present in the CV text. Never invent employers, dates, tools or metrics.
 - Omit empty fields as empty strings/arrays; keep the keys.
 - skills: group the CV's keywords/technologies into the four groups (rename groups only if clearly better).
-- bullets: copy EVERY bullet/initiative line the CV has for each role and project (typically 3-12 per role); keep numbers, metrics and named systems intact. Do not merge, drop, or summarize bullets — they are the substance later drafts are written from.`;
+- experience.location: the city/country of that role, as printed on the CV (empty string if absent).
+- experience.stack: ONLY the technologies used in THAT role, never the full CV skill list.
+- bullets: copy EVERY bullet/initiative line the CV has for each role and project (typically 3-12 per role); keep numbers, metrics and named systems intact. Do not merge, drop, or summarize bullets — they are the substance later drafts are written from.
+- The output must contain every bullet line present in the input text, verbatim, one per array element.`;
 
 const PDF_MAX_BYTES = 4_000_000;
 
@@ -115,23 +118,71 @@ function parseFactsObject(raw: string): Record<string, unknown> | null {
   return null;
 }
 
+/** Lines that start (after optional whitespace) with a bullet glyph. */
+const BULLET_CHARS = ["•", "-", "*", "–", "·", "▪"];
+
+export function countCvBulletLines(cvText: string): number {
+  let n = 0;
+  for (const line of cvText.split(/\r?\n/)) {
+    const t = line.trimStart();
+    if (t && BULLET_CHARS.includes(t[0])) n += 1;
+  }
+  return n;
+}
+
+/** Total bullets stored in a facts object (experience + projects + sections). */
+function bulletsIn(facts: Record<string, unknown> | null): number {
+  if (!facts) return 0;
+  let n = 0;
+  const addEntry = (e: unknown) => {
+    if (e && typeof e === "object" && Array.isArray((e as Record<string, unknown>).bullets)) {
+      n += ((e as Record<string, unknown>).bullets as unknown[]).length;
+    }
+  };
+  for (const key of ["experience", "projects", "education"]) {
+    const arr = facts[key] as unknown[] | undefined;
+    if (Array.isArray(arr)) arr.forEach(addEntry);
+  }
+  const sections = facts.sections as { entries?: unknown[] }[] | undefined;
+  if (Array.isArray(sections)) {
+    for (const s of sections) if (Array.isArray(s?.entries)) s.entries.forEach(addEntry);
+  }
+  return n;
+}
+
 export async function extractCvFacts(
   ai: AiLike,
   cvText: string,
   rawOut?: { raw?: string }
 ): Promise<Record<string, unknown> | null> {
-  const res = await ai.run(EXTRACT_MODEL, {
-    messages: [
-      { role: "system", content: EXTRACT_SYSTEM },
-      { role: "user", content: cvText.slice(0, 20000) },
-    ],
-    // Workers AI's default max_tokens is far too small for a full CV JSON:
-    // the reply gets cut mid-object and nothing parses.
-    max_tokens: 8192,
-  });
+  const runOnce = (extra: string) =>
+    ai.run(EXTRACT_MODEL, {
+      messages: [
+        { role: "system", content: EXTRACT_SYSTEM },
+        { role: "user", content: cvText.slice(0, 20000) + extra },
+      ],
+      // Workers AI's default max_tokens is far too small for a full CV JSON:
+      // the reply gets cut mid-object and nothing parses.
+      max_tokens: 8192,
+    });
+  const res = await runOnce("");
   const text = res.response ?? res.choices?.[0]?.message?.content ?? "";
+  let facts = parseFactsObject(text);
   if (rawOut) rawOut.raw = text;
-  return parseFactsObject(text);
+  // Bullet-drop guard (D1): the extractor sometimes summarizes bullets away.
+  // One corrective retry; keep whichever output has more bullets.
+  const want = countCvBulletLines(cvText);
+  const got = bulletsIn(facts);
+  if (facts && got < want) {
+    const retry = await runOnce(
+      `\n\nYour previous reply dropped bullet lines. The CV contains ${want} bullet lines; your output contained ${got}. Include ALL bullet lines verbatim. Do not summarize.`
+    );
+    const retryText = retry.response ?? retry.choices?.[0]?.message?.content ?? "";
+    const retryFacts = parseFactsObject(retryText);
+    if (rawOut) rawOut.raw = retryText;
+    if (bulletsIn(retryFacts) > got) facts = retryFacts;
+  }
+  return facts;
 }
 
 /** Flattened skill keywords for the UI preview (parse/dedupe). */

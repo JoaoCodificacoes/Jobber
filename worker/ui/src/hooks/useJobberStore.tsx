@@ -52,6 +52,7 @@ interface StoreState {
   passedUids: string[];
   manualRoles: ManualRole[];
   sheet: SheetMode;
+  artifact: { uid: string; regenerate: boolean } | null;
   toast: ToastState | null;
   pipelinePulse: boolean;
   chatDraftPrompt: string | null;
@@ -74,6 +75,7 @@ type Action =
   | { type: "SET_PASSED"; passedUids: string[] }
   | { type: "SET_MANUAL_ROLES"; manualRoles: ManualRole[] }
   | { type: "SET_SHEET"; sheet: SheetMode }
+  | { type: "SET_ARTIFACT"; artifact: { uid: string; regenerate: boolean } | null }
   | { type: "SET_TOAST"; toast: ToastState | null }
   | { type: "SET_PIPELINE_PULSE"; active: boolean }
   | { type: "SET_CHAT_PROMPT"; prompt: string | null };
@@ -107,6 +109,8 @@ function reducer(state: StoreState, action: Action): StoreState {
       return { ...state, manualRoles: action.manualRoles };
     case "SET_SHEET":
       return { ...state, sheet: action.sheet };
+    case "SET_ARTIFACT":
+      return { ...state, artifact: action.artifact };
     case "SET_TOAST":
       return { ...state, toast: action.toast };
     case "SET_PIPELINE_PULSE":
@@ -163,7 +167,8 @@ interface JobberStoreValue {
   renameStage: (id: string, name: string) => void;
   deleteStage: (id: string) => void;
   downloadCvPdf: (uid: string, company: string) => Promise<void>;
-  openDraftHtml: (uid: string, regenerate?: boolean) => Promise<void>;
+  openDraftHtml: (uid: string, regenerate?: boolean) => void;
+  closeArtifact: () => void;
   startCvDraftInChat: (role: UnifiedRole) => void;
   consumeChatPrompt: () => void;
   onAuthLost: () => void;
@@ -211,6 +216,7 @@ export const JobberStoreProvider: React.FC<{
     passedUids: loadPassedSet(),
     manualRoles: loadManualRoles(),
     sheet: { kind: "closed" },
+    artifact: null,
     toast: null,
     pipelinePulse: false,
     chatDraftPrompt: null,
@@ -925,25 +931,19 @@ export const JobberStoreProvider: React.FC<{
     [onAuthLost, showToast]
   );
 
+  // The artifact CV (D5 fix): drafts open embedded in the app UI, not in a
+  // popup tab. The /draft/:uid route remains as the print/non-JS fallback.
   const openDraftHtml = useCallback(
-    async (uid: string, regenerate = false) => {
-      // Open the preview window synchronously inside the caller's click
-      // gesture; window.open after an await gets popup-blocked.
-      const popup = window.open("", "_blank");
-      try {
-        await fetchDraftBlob(
-          `/draft/${encodeURIComponent(uid)}`,
-          { method: regenerate ? "POST" : "GET", popup },
-          onAuthLost
-        );
-        void reloadAll();
-      } catch (err) {
-        if (popup) popup.close();
-        showToast(draftErrorMessage(err, "build the draft"));
-      }
+    (uid: string, regenerate = false) => {
+      dispatch({ type: "SET_ARTIFACT", artifact: { uid, regenerate } });
+      void reloadAll();
     },
-    [onAuthLost, reloadAll, showToast]
+    [reloadAll]
   );
+
+  const closeArtifact = useCallback(() => {
+    dispatch({ type: "SET_ARTIFACT", artifact: null });
+  }, []);
 
   const startCvDraftInChat = useCallback(
     (role: UnifiedRole) => {
@@ -1001,6 +1001,7 @@ export const JobberStoreProvider: React.FC<{
     deleteStage,
     downloadCvPdf,
     openDraftHtml,
+    closeArtifact,
     startCvDraftInChat,
     consumeChatPrompt,
     onAuthLost,

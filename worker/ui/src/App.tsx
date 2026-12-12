@@ -12,13 +12,14 @@ import { DiscoverSheet } from "./components/DiscoverSheet";
 import { RoleSheet } from "./components/RoleSheet";
 import { AddRoleSheet } from "./components/AddRoleSheet";
 import { Toast } from "./components/Toast";
+import { CvArtifact } from "./components/CvArtifact";
 
 const AppShell: React.FC<{
   isAuthenticated: boolean;
   userLabel: string | null;
   onSignOut: () => void;
 }> = ({ isAuthenticated, userLabel, onSignOut }) => {
-  const { state, allRolesByUid, closeSheet, setView, reloadAll } = useJobberStore();
+  const { state, allRolesByUid, closeSheet, setView, reloadAll, closeArtifact, showToast, onAuthLost } = useJobberStore();
 
   const [playReveal] = useState(() => {
     const seen = window.sessionStorage.getItem("jobber-reveal-played") === "1";
@@ -98,6 +99,16 @@ const AppShell: React.FC<{
         {state.sheet.kind === "role" && sheetRole && <RoleSheet role={sheetRole} />}
         {state.sheet.kind === "addRole" && <AddRoleSheet />}
       </aside>
+
+      {state.artifact && (
+        <CvArtifact
+          uid={state.artifact.uid}
+          regenerate={state.artifact.regenerate}
+          onClose={closeArtifact}
+          onToast={showToast}
+          onAuthLost={onAuthLost}
+        />
+      )}
 
       <Toast />
     </div>
