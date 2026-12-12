@@ -9,7 +9,7 @@ interface PipelineCardProps {
   isOffer: boolean;
   isDragging: boolean;
   onClick: () => void;
-  onDragStart: () => void;
+  onDragStart: (e: React.DragEvent) => void;
   onDragEnd: () => void;
 }
 
@@ -196,13 +196,19 @@ export const PipelineView: React.FC = () => {
     setShowStageForm(false);
   };
 
-  const handleDrop = (stageId: string) => {
+  const handleDrop = (stageId: string, uid: string | null) => {
     setOverStageId(null);
     stopDragScroll();
-    if (dragUid) {
-      void moveRoleToStage(dragUid, stageId);
+    if (uid) {
+      void moveRoleToStage(uid, stageId);
       setDragUid(null);
     }
+  };
+
+  const cardDragStart = (e: React.DragEvent, uid: string) => {
+    e.dataTransfer.setData("text/plain", uid);
+    e.dataTransfer.effectAllowed = "move";
+    setDragUid(uid);
   };
 
   const boardLoading = state.loading && pipelineRoles.length === 0;
@@ -327,7 +333,7 @@ export const PipelineView: React.FC = () => {
               isOffer={activeMobileStage === "offer"}
               isDragging={dragUid === r.uid}
               onClick={() => openRoleSheet(r.uid)}
-              onDragStart={() => setDragUid(r.uid)}
+              onDragStart={(e) => cardDragStart(e, r.uid)}
               onDragEnd={() => {
                 setDragUid(null);
                 setOverStageId(null);
@@ -418,6 +424,7 @@ export const PipelineView: React.FC = () => {
               key={st.id}
               onDragOver={(e) => {
                 e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
                 if (overStageId !== st.id) setOverStageId(st.id);
               }}
               onDragLeave={() => {
@@ -425,7 +432,8 @@ export const PipelineView: React.FC = () => {
               }}
               onDrop={(e) => {
                 e.preventDefault();
-                handleDrop(st.id);
+                const uid = e.dataTransfer.getData("text/plain") || dragUid;
+                handleDrop(st.id, uid);
               }}
               className={[
                 "lj-well flex-1 min-w-[240px] max-w-[340px] rounded-3xl p-3 space-y-2.5",
@@ -446,7 +454,7 @@ export const PipelineView: React.FC = () => {
                       isOffer={isOffer}
                       isDragging={dragUid === r.uid}
                       onClick={() => openRoleSheet(r.uid)}
-                      onDragStart={() => setDragUid(r.uid)}
+                      onDragStart={(e) => cardDragStart(e, r.uid)}
                       onDragEnd={() => {
                         setDragUid(null);
                         setOverStageId(null);
