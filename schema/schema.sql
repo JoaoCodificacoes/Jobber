@@ -84,8 +84,9 @@ CREATE TABLE IF NOT EXISTS drafts (
   job_uid       TEXT,                             -- jobs.uid (stable key)
   tailoring_json TEXT,                            -- {skills_order, skills_promotions, selected_bullets, coverage, summary}
   facts_root    TEXT,                            -- sha-256 of facts_json at draft time (audit anchor)
-  edit_ops      TEXT,                            -- accepted op log (JSON)
-  base_html     TEXT                             -- pre-edit snapshot (revert/diff forever)
+  edit_ops      TEXT,                            -- legacy: accepted op log (JSON)
+  base_html     TEXT,                            -- legacy: pre-edit snapshot
+  doc_json      TEXT                             -- the draft as a CV document (src/cv/doc.ts)
 );
 CREATE INDEX IF NOT EXISTS idx_drafts_job_uid ON drafts(profile_id, job_uid);
 CREATE INDEX IF NOT EXISTS idx_drafts_profile_created ON drafts(profile_id, created_at);
@@ -189,9 +190,12 @@ CREATE TABLE IF NOT EXISTS application_events (
 -- Personal CV facts (DESIGN.md §6): the ONLY personal data the worker keeps.
 -- One row per profile; JSON matching CvFacts (src/facts.ts). Never in the repo.
 CREATE TABLE IF NOT EXISTS facts (
-  profile_id  INTEGER PRIMARY KEY,
-  facts_json  TEXT NOT NULL,
-  updated_at  INTEGER NOT NULL
+  profile_id   INTEGER PRIMARY KEY,
+  facts_json   TEXT NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  doc_json     TEXT,                              -- the structured CV document (parsed once, then edited)
+  source_text  TEXT,                              -- CV text as uploaded (honesty corpus for AI edits)
+  parse_report TEXT                               -- completeness check of the parse (unplaced lines)
 );
 
 -- BYOK provider keys (DESIGN.md §5): user's own AI API keys, AES-GCM encrypted

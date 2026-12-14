@@ -4,6 +4,20 @@ import { apiFetch, fetchDraftBlob } from "../lib/api";
 import { SettingsProfileSkeleton, SettingsProvidersSkeleton } from "./Skeleton";
 import type { AiProvidersResponse, FactsResponse, ProfileResponse } from "../types";
 
+interface CvParseReport {
+  lines: number;
+  repaired: number;
+  unplaced: string[];
+}
+
+function parsedStatus(report: CvParseReport | null | undefined): string {
+  if (!report) return "Saved ✓ — drafts will use this CV.";
+  const restored = report.repaired ? ` (${report.repaired} restored after the first pass)` : "";
+  return report.unplaced.length
+    ? `Saved — ${report.unplaced.length} of ${report.lines} lines need a home; review them in the CV editor.`
+    : `Saved ✓ — all ${report.lines} lines of your CV captured${restored}.`;
+}
+
 interface SettingsViewProps {
   userLabel: string | null;
   onSignOut: () => void;
@@ -17,7 +31,7 @@ const PROFILE_FIELDS: { key: "roles" | "levels" | "exclude_levels" | "dealbreake
 ];
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut }) => {
-  const { onAuthLost, showToast } = useJobberStore();
+  const { onAuthLost, showToast, openBaseCv } = useJobberStore();
 
   const [providersData, setProvidersData] = useState<AiProvidersResponse | null>(null);
   const [profileData, setProfileData] = useState<ProfileResponse | null>(null);
@@ -48,6 +62,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
   const [cvSaving, setCvSaving] = useState(false);
   const [cvKeywords, setCvKeywords] = useState<string[] | null>(null);
   const [cvFacts, setCvFacts] = useState<Record<string, unknown> | null>(null);
+  const [cvReport, setCvReport] = useState<CvParseReport | null>(null);
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
@@ -64,6 +79,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
     ]);
     setCvKeywords(facts?.keywords ?? []);
     setCvFacts(facts?.facts ?? null);
+    apiFetch("/cv", {}, onAuthLost)
+      .then((r) => r.json() as Promise<{ report?: CvParseReport | null }>)
+      .then((j) => setCvReport(j.report ?? null))
+      .catch(() => setCvReport(null));
 
     setProvidersData(prov);
     if (prov?.providers?.length) {
@@ -227,12 +246,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
         },
         onAuthLost
       );
-      const j = (await res.json()) as FactsResponse;
+      const j = (await res.json()) as FactsResponse & { report?: CvParseReport | null };
       setCvKeywords(j.keywords ?? []);
       setCvFacts(j.facts ?? null);
+      setCvReport(j.report ?? null);
       setCvText("");
-      setCvStatus("Saved ✓ CV drafts will now use this.");
-      showToast("CV saved — drafting is ready");
+      setCvStatus(parsedStatus(j.report));
+      showToast("CV saved — open it to review and edit");
     } catch (err) {
       let msg = "Could not parse the CV — paste plain text and retry.";
       if (err instanceof Response) {
@@ -267,11 +287,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
           },
           onAuthLost
         );
-        const j = (await res.json()) as FactsResponse;
+        const j = (await res.json()) as FactsResponse & { report?: CvParseReport | null };
         setCvKeywords(j.keywords ?? []);
         setCvFacts(j.facts ?? null);
-        setCvStatus("Saved ✓ CV drafts will now use this.");
-        showToast("CV saved — drafting is ready");
+        setCvReport(j.report ?? null);
+        setCvStatus(parsedStatus(j.report));
+        showToast("CV saved — open it to review and edit");
       } catch (err) {
         let msg = "Could not read the PDF — paste the plain text instead.";
         if (err instanceof Response) {
@@ -305,7 +326,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
     setCvStatus("Building your CV PDF\u2026");
     try {
       await fetchDraftBlob(
-        "/facts.pdf",
+        "/cv.pdf",
         { method: "GET", downloadFilename: "CV.pdf" },
         onAuthLost
       );
@@ -458,9 +479,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
             Your CV
           </h2>
           <p className="text-xs text-[#6A6A74] mt-1 leading-relaxed">
-            Upload or paste your current CV once. Jobber parses it into private facts
-            (skills, experience, education) and uses them to tailor every CV draft.
-            For PDFs: copy the text out and paste it below.
+            Upload your CV once (PDF or text). Jobber parses it a single time into an
+            editable document in the Jake&rsquo;s Resume layout, checks every line made it
+            across, and tailors each draft from it. Edit it any time in the CV editor.
           </p>
         </div>
 
@@ -489,6 +510,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ userLabel, onSignOut
         )}
 
         {cvFacts && <CvFactsPreview facts={cvFacts} />}
+
+        {cvKeywords && cvKeywords.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={openBaseCv}
+              className="cobalt-btn px-5 py-2.5 rounded-full text-xs font-semibold"
+            >
+              Open CV editor
+            </button>
+            {cvReport && (
+              <span className={["text-xs", cvReport.unplaced.length ? "text-[#B45309]" : "text-[#6A6A74]"].join(" ")}>
+                {parsedStatus(cvReport)}
+              </span>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleSaveCv} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2.5">

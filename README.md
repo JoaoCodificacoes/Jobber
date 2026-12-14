@@ -34,10 +34,10 @@ flowchart TD
 
     subgraph you["② Your pipeline (chat-first UI, Clerk auth)"]
         DIG --> CHAT["Chat: digest, natural-language search, confirm-before-act"]
-        CHAT --> CV["Default CV — cv-facts.json + HTML template (facts gated via facts.ts)"]
+        CHAT --> CV["Base CV — parsed once into a structured document, edited in the in-app editor"]
         CV --> PICK["Select company / job"]
-        PICK --> DRAFT["Draft CV — AI tailors facts to the job (Workers AI free default, BYOK OpenAI/Anthropic/Gemini/Grok/Mistral optional)"]
-        DRAFT --> PDF["PDF on demand — Browser Rendering: HTML → ATS-safe single-column A4"]
+        PICK --> DRAFT["Draft CV — AI tailors summary + skill order from a compact brief; edit with AI help in-app (Workers AI free default, BYOK optional)"]
+        DRAFT --> PDF["PDF on demand — Browser Rendering: Jake's Resume layout, ATS-safe single-column A4"]
         PDF --> APPLY["You press Submit — Jobber prefills/drafts, never auto-applies"]
         APPLY --> TRACK["Track apply — Applications status board in D1, per-profile scoped"]
     end
@@ -69,7 +69,7 @@ flowchart TD
 | **Fetch layer** | Direct JSON endpoints per ATS board; browser-only boards go through Cloudflare Browser Rendering with rendered-DOM extraction (the Apple case). |
 | **Content hashing** | Two-key scheme (`list_hash` → `repost_hash`) skips rescoring known jobs entirely; reposts in new locations are intentionally rescored. |
 | **AI layer** | Scoring always on free Workers AI (bulk never burns user money); drafts prefer your own BYOK key when configured, with graceful fallback. |
-| **CV pipeline** | One `cv-facts.json` (your master CV facts) → per-job drafts store only HTML in D1 → PDF regenerated on demand via Browser Rendering. |
+| **CV pipeline** | Your CV is parsed once (every line checked against the source) into a structured document in D1 → view, edit and AI-edit it in the app (Jake's Resume layout) → per-job drafts are documents too → PDF regenerated on demand via Browser Rendering. |
 | **Applications** | Draft/prefill only — you press Submit. Status is tracked per profile in D1. |
 
 ## Principles

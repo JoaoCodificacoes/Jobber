@@ -12,7 +12,7 @@ import { DiscoverSheet } from "./components/DiscoverSheet";
 import { RoleSheet } from "./components/RoleSheet";
 import { AddRoleSheet } from "./components/AddRoleSheet";
 import { Toast } from "./components/Toast";
-import { CvArtifact } from "./components/CvArtifact";
+import { CvEditor } from "./components/cv/CvEditor";
 
 const AppShell: React.FC<{
   isAuthenticated: boolean;
@@ -101,12 +101,16 @@ const AppShell: React.FC<{
       </aside>
 
       {state.artifact && (
-        <CvArtifact
-          uid={state.artifact.uid}
-          regenerate={state.artifact.regenerate}
+        <CvEditor
+          key={state.artifact.kind === "draft" ? `draft:${state.artifact.uid}:${state.artifact.regenerate}` : "base"}
+          target={state.artifact}
           onClose={closeArtifact}
           onToast={showToast}
           onAuthLost={onAuthLost}
+          onOpenSettings={() => {
+            closeArtifact();
+            setView("settings");
+          }}
         />
       )}
 
