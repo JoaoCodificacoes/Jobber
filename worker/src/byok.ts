@@ -8,6 +8,7 @@
 // Decrypted only in memory at call time, used only for that user's drafts;
 // scoring always stays on the free Workers AI default.
 
+import type { CvDoc } from "./cv/doc.js";
 import { buildPrompt, parseTailorResponse, type DraftContext, type TailorPatch } from "./draft.js";
 
 export type ProviderId = "anthropic" | "gemini" | "grok" | "mistral" | "openai";
@@ -296,11 +297,11 @@ async function callOpenAiCompatible(
 export async function tailorSummaryByok(
   provider: ProviderId,
   apiKey: string,
-  facts: Record<string, unknown>,
+  doc: CvDoc,
   job: DraftContext,
   modelOverride?: string | null
 ): Promise<TailorPatch> {
-  const { system, user } = buildPrompt(facts, job);
+  const { system, user } = buildPrompt(doc, job);
   const model = modelOverride || PROVIDERS[provider].model;
   const text =
     provider === "anthropic"

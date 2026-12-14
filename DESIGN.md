@@ -10,7 +10,7 @@ implementation starts.
 |---|---|
 | Hosting | Cloudflare free plan: Workers, Queues, D1, R2, Vectorize, Durable Objects, Browser Rendering |
 | AI | Workers AI as free default + BYOK adapters (user's own OpenAI/Anthropic/Gemini/Grok/Mistral API keys, encrypted per-user). **Cost principle: €0 by default.** BYOK is opt-in twice (key configured AND explicitly chosen per use); without a key the whole pipeline — including drafts — runs on free-tier Neurons with graceful degradation, no credit card, no overage billing. Consumer-subscription OAuth is client-locked and ToS-prohibited: documented as a non-starter. | |
-| CV | HTML template + cv-facts substitution → PDF via Browser Rendering, **regenerated on demand** (no R2; drafts store HTML in D1). LaTeX archived. |
+| CV | Parsed once into a structured CV document (D1) → edited in-app → Jake's-Resume HTML/CSS → PDF via Browser Rendering, **regenerated on demand** (no R2). |
 | Coverage | Every European country, tiered digest; no role dropped for location |
 | Rescoring | Content-hash skip |
 | Auth | Clerk free tier; **internal user identity is `users.id`**, Clerk is only a provider mapping (`users.clerk_user_id`) — swappable without data migration. Public target-list page stays public and personal-fact-free. |
@@ -245,19 +245,40 @@ calibrated against real usage after the first weeks.
   verify-everything rule enforced at the prompt level, plus a post-check that no
   `[UNSUPPORTED]` markers and no out-of-facts numbers survive into the draft.
 
-## 6. Draft + CV (HTML → PDF)
+## 6. Draft + CV (one document → in-app editor → PDF)
 
-- `cv/template.html` + `cv/styles.css`: print CSS (`@page`, `page-break-*`), populated
-  from `cv-facts.json` per job. Template ported from user's LaTeX CV (from their `cv`
-  repo, with permission) in Step 4.
-- Facts gating: single module `facts.ts` is the ONLY reader of `cv-facts.json`; drafts,
-  answers, and PDFs get facts exclusively through it. Public routes cannot reach it.
-- PDF: Browser Rendering `page.setContent(html)` → `page.pdf({format:'A4',
-  printBackground:true, preferCSSPageSize:true})` **regenerated on demand when the
-  user requests it** — drafts store only HTML in D1; no object storage. 2–5 s per
-  render; free 10 min/day ⇒ ~120+ renders/day ceiling; DO budget cap set far below.
-- ATS-safety: Chromium `page.pdf()` emits selectable text; fonts limited to a small
-  embedded set; no multi-column layouts in template (single-column for ATS parse).
+- **Parse once, store the document.** An uploaded CV (PDF or text) is parsed a
+  single time (`facts.ts` `parseCv`): layout-aware PDF text (`cv/pdftext.ts`:
+  lines rebuilt from glyph positions, wrapped bullets re-joined, hidden link
+  targets inlined, TeX accents/ligatures repaired) → one extraction call → a
+  deterministic completeness check of every source line against the result
+  (`cv/completeness.ts`). Missing lines are placed back **verbatim** by a small
+  placement call (outline + missing lines only); anything still missing is
+  listed for the user in the editor, never silently dropped. The result is
+  stored as a structured CV document (`facts.doc_json`, shape in `cv/doc.ts`)
+  plus the facts every other module reads, kept in step on each edit.
+  Embeddings were considered and rejected for this: they help matching but
+  cannot be turned back into CV text.
+- **Drafts are documents too** (`drafts.doc_json`): base document + tailored
+  summary + facts-constrained skill order + budgeted bullet selection. The
+  tailoring call sees a compact brief (headline roles, the few JD-relevant
+  bullets, skills, scored requirements) — never the whole CV — because the body
+  is copied from the stored document, not regenerated.
+- **Layout:** Jake's Resume, ported once to CSS (`cv/doc.ts` `CV_CSS`) with
+  embedded CMU Serif (Computer Modern, OFL). The same markup + stylesheet render
+  the in-app page and the PDF, so what you see is what prints. Small caps are
+  real capitals at two sizes — never CSS `font-variant`, whose synthesized
+  glyphs PDF text extraction reads as nothing.
+- **In-app editor** (`ui/src/components/cv/`): view, edit in place (Enter adds a
+  bullet, margin controls move/add/remove), undo/redo, autosave, page-count
+  guide, and AI help per scope. AI edits come back as a reviewable diff and are
+  validated in code: no number, tech term, name or skill that is not already in
+  the user's CV (`cv/assist.ts`).
+- PDF: Browser Rendering `page.setContent(html)` → wait for fonts →
+  `page.pdf({preferCSSPageSize:true})`, regenerated on demand, no review notes or
+  badges in the file. 2–5 s per render; free 10 min/day.
+- ATS-safety: single column, selectable text, embedded fonts; exported PDFs are
+  re-parsed in tests (`test/fixtures/jobber-export.pdf`) to prove no line is lost.
 
 ## 7. Auth, routes, rate limits
 

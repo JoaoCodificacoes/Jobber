@@ -202,50 +202,64 @@ describe("countCvBulletLines", () => {
   });
 });
 
-describe("extractCvFacts bullet-drop guard", () => {
-  const CV = "Ada Lovelace\nEngineer\n• bullet one\n• bullet two\n• bullet three";
+describe("parseCv completeness (nothing dropped at parse)", () => {
+  const CV = "Ada Lovelace\nExperience\nEngineer\tLondon\n• Built the difference engine driver for 3 banks\n• Wrote the first published algorithm\n• Ran a 12-person analytics guild\nAwards\nRoyal Society Medal (1843)";
 
-  it("retries once when the model drops bullets and uses the fuller output", async () => {
-    const { extractCvFacts } = await import("../src/facts");
-    let calls = 0;
+  it("places dropped lines back verbatim with one small placement call", async () => {
+    const { parseCv } = await import("../src/facts");
+    const calls: string[] = [];
     const ai = {
-      async run() {
-        calls += 1;
-        const bullets = calls === 1 ? ["bullet one"] : ["bullet one", "bullet two", "bullet three"];
-        return { response: JSON.stringify({ name: "Ada", experience: [{ role: "Engineer", company: "X", bullets }] }) };
+      async run(_m: string, req: Record<string, unknown>) {
+        const msgs = req.messages as { role: string; content: string }[];
+        calls.push(msgs[1].content);
+        if (calls.length === 1) {
+          return { response: JSON.stringify({ name: "Ada Lovelace", experience: [{ role: "Engineer", company: "", location: "London", bullets: ["Built the difference engine driver for 3 banks"] }] }) };
+        }
+        return { response: '{"placements":[{"line":1,"target":"experience:0"},{"line":2,"target":"experience:0"},{"line":3,"target":"new:Awards"}]}' };
       },
     };
-    const facts = await extractCvFacts(ai as never, CV);
-    expect(calls).toBeLessThanOrEqual(2);
-    expect((facts!.experience as { bullets: string[] }[])[0].bullets).toHaveLength(3);
+    const out = await parseCv(ai as never, CV);
+    expect(calls).toHaveLength(2);
+    // The placement call carries an outline + the missing lines only, not the CV again.
+    expect(calls[1]).toContain("experience:0 = Engineer");
+    expect(calls[1].match(/^\d+\. /gm)).toHaveLength(3);
+    expect(calls[1].length).toBeLessThan(CV.length * 3);
+    const exp = (out!.facts.experience as { bullets: string[] }[])[0];
+    expect(exp.bullets).toEqual([
+      "Built the difference engine driver for 3 banks",
+      "Wrote the first published algorithm",
+      "Ran a 12-person analytics guild",
+    ]);
+    expect(out!.facts.extra_sections).toEqual([{ heading: "Awards", entries: [], lines: ["Royal Society Medal (1843)"] }]);
+    expect(out!.report).toMatchObject({ repaired: 3, unplaced: [] });
   });
 
-  it("keeps the first output when the retry is not fuller", async () => {
-    const { extractCvFacts } = await import("../src/facts");
-    let calls = 0;
+  it("reports what still could not be placed instead of dropping it silently", async () => {
+    const { parseCv } = await import("../src/facts");
+    let n = 0;
     const ai = {
       async run() {
-        calls += 1;
-        const bullets = calls === 1 ? ["bullet one", "bullet two"] : ["bullet one"];
-        return { response: JSON.stringify({ name: "Ada", experience: [{ role: "Engineer", company: "X", bullets }] }) };
+        n += 1;
+        return n === 1
+          ? { response: JSON.stringify({ name: "Ada Lovelace", experience: [{ role: "Engineer", location: "London", bullets: ["Built the difference engine driver for 3 banks", "Wrote the first published algorithm", "Ran a 12-person analytics guild"] }] }) }
+          : { response: "sorry" };
       },
     };
-    const facts = await extractCvFacts(ai as never, CV);
-    expect(calls).toBe(2);
-    expect((facts!.experience as { bullets: string[] }[])[0].bullets).toHaveLength(2);
+    const out = await parseCv(ai as never, CV);
+    expect(out!.report.unplaced).toEqual(["Royal Society Medal (1843)"]);
   });
 
-  it("does not retry when every bullet is kept", async () => {
-    const { extractCvFacts } = await import("../src/facts");
-    let calls = 0;
+  it("makes no second call when the parse is already complete", async () => {
+    const { parseCv } = await import("../src/facts");
+    let n = 0;
     const ai = {
       async run() {
-        calls += 1;
-        return { response: JSON.stringify({ name: "Ada", experience: [{ role: "Engineer", company: "X", bullets: ["bullet one", "bullet two", "bullet three"] }] }) };
+        n += 1;
+        return { response: JSON.stringify({ name: "Ada Lovelace", experience: [{ role: "Engineer", location: "London", bullets: ["Built the difference engine driver for 3 banks", "Wrote the first published algorithm", "Ran a 12-person analytics guild"] }], extra_sections: [{ heading: "Awards", lines: ["Royal Society Medal (1843)"] }] }) };
       },
     };
-    const facts = await extractCvFacts(ai as never, CV);
-    expect(calls).toBe(1);
-    expect((facts!.experience as { bullets: string[] }[])[0].bullets).toHaveLength(3);
+    const out = await parseCv(ai as never, CV);
+    expect(n).toBe(1);
+    expect(out!.report).toMatchObject({ repaired: 0, unplaced: [] });
   });
 });
