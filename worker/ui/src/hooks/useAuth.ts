@@ -8,7 +8,9 @@ export interface AuthState {
   coverReady: boolean;
   signingIn: boolean;
   error: string | null;
-  userLabel: string | null;
+  userName: string | null;
+  userEmail: string | null;
+  userAvatarUrl: string | null;
   triggerSignIn: () => Promise<void>;
   signOut: () => Promise<void>;
   handleAuthLost: () => void;
@@ -25,7 +27,9 @@ export function useAuth(): AuthState {
   const [coverReady, setCoverReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [userLabel, setUserLabel] = useState<string | null>(null);
+  const [userName, setUserName] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
 
   const authRef = useRef(false);
   const hideTimerRef = useRef<number | null>(null);
@@ -89,12 +93,24 @@ export function useAuth(): AuthState {
     if (window.Clerk.session) {
       const jwt = await freshToken();
       if (jwt) {
-        const label =
-          window.Clerk.user?.username ??
-          window.Clerk.user?.firstName ??
-          window.Clerk.user?.primaryEmailAddress?.emailAddress ??
-          "Signed in";
-        setUserLabel(label);
+        const user = window.Clerk.user;
+        const full =
+          user?.fullName?.trim() ||
+          [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim();
+        const email = user?.primaryEmailAddress?.emailAddress ?? null;
+        const name = full || user?.username || email || "Account";
+        const googleAcct = user?.externalAccounts?.find((a) =>
+          String(a.provider ?? "").toLowerCase().includes("google")
+        );
+        // Only show a real avatar (Clerk's imageUrl falls back to a synthetic initials
+        // image when hasImage is false, which we intentionally suppress).
+        const avatar =
+          (user?.hasImage && user?.imageUrl) ||
+          googleAcct?.imageUrl ||
+          null;
+        setUserName(name);
+        setUserEmail(email);
+        setUserAvatarUrl(avatar);
         return true;
       }
     }
@@ -194,7 +210,9 @@ export function useAuth(): AuthState {
     coverReady,
     signingIn,
     error,
-    userLabel,
+    userName,
+    userEmail,
+    userAvatarUrl,
     triggerSignIn,
     signOut,
     handleAuthLost,

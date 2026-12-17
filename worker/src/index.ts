@@ -41,6 +41,8 @@ import { bm25Grounding, factsDigest, simulateAts, stripHtml, tokenize } from "./
 import { buildBullets, bulletRelevance, selectBullets } from "./tailor.js";
 import {
   PROVIDERS,
+  callByokText,
+  clearDefaultProvider,
   decryptStoredKey,
   deleteProvider,
   encryptApiKey,
@@ -52,6 +54,7 @@ import {
   saveProvider,
   editByok,
   tailorSummaryByok,
+  verifyProviderModel,
 } from "./byok.js";
 import { enforceRateLimit } from "./ratelimit.js";
 import type { Env, NormalizedJob, RawJob, ScrapeMessage } from "./types.js";
@@ -613,15 +616,24 @@ async function handleDraftEdit(
   }
   const jobKey = await resolveJobKey(env.DB, jobUid);
   if (!jobKey) return new Response("job not found", { status: 404 });
-  let body: { block?: string; instruction?: string };
+  let body: { block?: string; instruction?: string; provider?: string; model?: string | null };
   try {
-    body = (await request.json()) as { block?: string; instruction?: string };
+    body = (await request.json()) as { block?: string; instruction?: string; provider?: string; model?: string | null };
   } catch {
     return new Response("invalid JSON body", { status: 400 });
   }
   const block = body.block === "skills" ? "skills" : body.block === "summary" ? "summary" : null;
   const instruction = typeof body.instruction === "string" ? body.instruction.slice(0, 500) : "";
   if (!block || !instruction.trim()) return new Response("block (summary|skills) and instruction required", { status: 400 });
+  const reqProvider = typeof body.provider === "string" ? body.provider.trim() : null;
+  if (reqProvider && reqProvider !== "free" && !isProviderId(reqProvider)) {
+    return new Response("unknown provider", { status: 400 });
+  }
+  const reqModelRaw = typeof body.model === "string" ? body.model : null;
+  const reqModel = sanitizeModel(reqModelRaw);
+  if (reqModelRaw && reqModelRaw.trim() && !reqModel) {
+    return new Response("invalid model", { status: 400 });
+  }
 
   const { draftRow, facts, draftCtx, requirements } = await loadDraftContext(env, me.profileId, jobKey);
   if (!draftRow) return new Response("no draft yet — build the draft first", { status: 404 });
@@ -641,13 +653,16 @@ ${factsDigest(facts)}
 
 Job: ${draftCtx.title} at ${draftCtx.company} (${draftCtx.location})${draftCtx.description ? `\nJob description: ${draftCtx.description.slice(0, 2500)}` : ""}`;
   let aiText = "";
+  const byokRow = env.BYOK_MASTER_KEY && reqProvider !== "free"
+    ? pickProvider(await loadProviders(env.DB, me.profileId), reqProvider)
+    : undefined;
+  if (reqProvider && reqProvider !== "free" && env.BYOK_MASTER_KEY && !byokRow) {
+    return new Response("provider not configured", { status: 400 });
+  }
   try {
-    const byokRow = env.BYOK_MASTER_KEY
-      ? pickProvider(await loadProviders(env.DB, me.profileId), null)
-      : undefined;
     if (byokRow) {
       const apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY!, me.profileId, byokRow);
-      aiText = await editByok(byokRow.provider, apiKey, EDIT_SYSTEM_PROMPT, user, byokRow.model);
+      aiText = await editByok(byokRow.provider, apiKey, EDIT_SYSTEM_PROMPT, user, reqModel || byokRow.model);
     }
   } catch {
     /* fall back to the free default below */
@@ -919,6 +934,11 @@ export default {
       if (reqProvider && reqProvider !== "free" && !isProviderId(reqProvider)) {
         return new Response("unknown provider", { status: 400 });
       }
+      const reqModelRaw = url.searchParams.get("model");
+      const reqModel = sanitizeModel(reqModelRaw);
+      if (reqModelRaw && reqModelRaw.trim() && !reqModel) {
+        return new Response("invalid model", { status: 400 });
+      }
       const byokRow = env.BYOK_MASTER_KEY && reqProvider !== "free"
         ? pickProvider(await loadProviders(env.DB, me.profileId), reqProvider)
         : undefined;
@@ -928,8 +948,9 @@ export default {
       if (byokRow) {
         try {
           const apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY!, me.profileId, byokRow);
-          patch = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx, byokRow.model);
-          providerUsed = `${PROVIDERS[byokRow.provider].label} (${byokRow.model || PROVIDERS[byokRow.provider].model})`;
+          const effectiveModel = reqModel || byokRow.model;
+          patch = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx, effectiveModel);
+          providerUsed = `${PROVIDERS[byokRow.provider].label} (${effectiveModel || PROVIDERS[byokRow.provider].model})`;
         } catch (err) {
           byokError = String(err instanceof Error ? err.message : err).slice(0, 120);
         }
@@ -1161,8 +1182,34 @@ export default {
             isDefault: rows.some((r) => r.provider === id && r.is_default),
             model: rows.find((r) => r.provider === id)?.model ?? null,
             defaultModel: p.model,
+            models: p.models,
           })),
         });
+      }
+
+      if (request.method === "POST" && url.pathname === "/ai/providers/free/default") {
+        await clearDefaultProvider(env.DB, me.profileId);
+        await recordRun(env.DB, "ai-settings", { notes: "default provider -> free" });
+        return json({ ok: true });
+      }
+
+      const checkMatch = url.pathname.match(/^\/ai\/providers\/([a-z]+)\/check-model$/);
+      if (request.method === "POST" && checkMatch) {
+        if (!isProviderId(checkMatch[1])) return json({ error: "unknown provider" }, 400);
+        if (!env.BYOK_MASTER_KEY) return json({ error: "BYOK_MASTER_KEY secret not set on worker" }, 503);
+        const body = (await request.json().catch(() => ({}))) as { model?: unknown };
+        const model = sanitizeModel(body.model);
+        if (!model) return json({ ok: true, valid: false, reason: "Invalid model ID — use letters, numbers, . _ - / :" });
+        const row = (await loadProviders(env.DB, me.profileId)).find((r) => r.provider === checkMatch[1]);
+        if (!row) return json({ error: "provider not configured" }, 400);
+        let apiKey: string;
+        try {
+          apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY, me.profileId, row);
+        } catch {
+          return json({ ok: true, valid: false, reason: "Could not decrypt your saved API key — re-save it in Settings." });
+        }
+        const result = await verifyProviderModel(row.provider, apiKey, model);
+        return json({ ok: true, ...result });
       }
 
       const defMatch = url.pathname.match(/^\/ai\/providers\/([a-z]+)\/default$/);
@@ -1533,15 +1580,51 @@ export default {
       if (limited) return limited;
       const json = (body: unknown, status = 200) =>
         new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-      const body = (await request.json().catch(() => ({}))) as { message?: string };
+      const body = (await request.json().catch(() => ({}))) as { message?: string; provider?: string; model?: string | null };
       const message = (body.message ?? "").slice(0, 500);
       if (!message.trim()) return json({ error: "message required" }, 400);
-
-      const parsed = await parseChatIntent(env.AI as unknown as Parameters<typeof scoreJob>[0], message);
+      const reqProvider = typeof body.provider === "string" ? body.provider.trim() : null;
+      if (reqProvider && reqProvider !== "free" && !isProviderId(reqProvider)) {
+        return json({ error: "unknown provider" }, 400);
+      }
+      const reqModelRaw = typeof body.model === "string" ? body.model : null;
+      const reqModel = sanitizeModel(reqModelRaw);
+      if (reqModelRaw && reqModelRaw.trim() && !reqModel) {
+        return json({ error: "invalid model" }, 400);
+      }
+      const byokRow = env.BYOK_MASTER_KEY && reqProvider && reqProvider !== "free"
+        ? pickProvider(await loadProviders(env.DB, me.profileId), reqProvider)
+        : undefined;
+      if (reqProvider && reqProvider !== "free" && env.BYOK_MASTER_KEY && !byokRow) {
+        return json({ error: "provider not configured" }, 400);
+      }
+      let fallbackNote: string | undefined;
+      const byokLabel = byokRow
+        ? `${PROVIDERS[byokRow.provider].label} (${reqModel || byokRow.model || PROVIDERS[byokRow.provider].model})`
+        : null;
+      const parsed = await parseChatIntent(env.AI as unknown as Parameters<typeof scoreJob>[0], message, {
+        byokCall: byokRow
+          ? async (system, user) => {
+              const apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY!, me.profileId, byokRow);
+              return callByokText(byokRow.provider, apiKey, system, user, reqModel || byokRow.model);
+            }
+          : undefined,
+        onByokError: (err) => {
+          fallbackNote = `${byokLabel ?? "BYOK"} failed (${String(err instanceof Error ? err.message : err).slice(0, 80)}) — used Free`;
+        },
+      });
+      const providerUsed =
+        parsed.source === "rules"
+          ? "Free · rules"
+          : parsed.usedByok && byokLabel
+            ? byokLabel
+            : "Free";
+      const chatJson = (payload: Record<string, unknown>, status = 200) =>
+        json({ ...payload, providerUsed, ...(fallbackNote ? { fallbackNote } : {}) }, status);
 
       if (parsed.intent === "add_company") {
         if (!parsed.companyUrl) {
-          return json({
+          return chatJson({
             reply: "Which company? Paste its careers/board URL and I'll add it.",
             intent: parsed.intent,
             parsed,
@@ -1549,7 +1632,7 @@ export default {
         }
         const detected = await detectCompanyDeep(parsed.companyUrl);
         if (!detected) {
-          return json({
+          return chatJson({
             reply: "I couldn't find a scrapeable board on that page — paste the careers/board URL (I detect Greenhouse, Ashby, Lever, SmartRecruiters, Workday and the big fixed career sites underneath) and I'll add it and scrape it once.",
             intent: parsed.intent,
             parsed,
@@ -1557,7 +1640,7 @@ export default {
           });
         }
         const name = parsed.companyName || detected.name;
-        return json({
+        return chatJson({
           reply: parsed.reply || (detected.via === "careers-page"
             ? `Found the ${detected.boardType} board behind that careers page.`
             : `Found ${detected.boardType} board for ${name}.`),
@@ -1577,7 +1660,7 @@ export default {
         const latest = await env.DB.prepare(
           "SELECT markdown FROM digests WHERE profile_id = ? ORDER BY created_at DESC LIMIT 1"
         ).bind(me.profileId).first<{ markdown: string }>();
-        return json({ reply: parsed.reply, intent: parsed.intent, parsed, digest: latest?.markdown ?? "" });
+        return chatJson({ reply: parsed.reply, intent: parsed.intent, parsed, digest: latest?.markdown ?? "" });
       }
 
       if (parsed.intent === "pipeline") {
@@ -1590,7 +1673,7 @@ export default {
            WHERE a.profile_id = ?
            ORDER BY a.updated_at DESC LIMIT 50`
         ).bind(me.profileId).all<Record<string, unknown>>();
-        return json({ reply: parsed.reply, intent: parsed.intent, parsed, applications: results ?? [] });
+        return chatJson({ reply: parsed.reply, intent: parsed.intent, parsed, applications: results ?? [] });
       }
 
       const terms = like(parsed.terms);
@@ -1619,7 +1702,7 @@ export default {
          LIMIT ${parsed.intent === "search" ? 20 : 5}`
       ).bind(me.profileId, me.profileId, ...binds).all<Record<string, unknown>>();
       const sweJobs = (results ?? []).filter((r) => isSoftwareEngineeringRole(String(r.title ?? "")));
-      return json({ reply: parsed.reply, intent: parsed.intent, parsed, jobs: sweJobs });
+      return chatJson({ reply: parsed.reply, intent: parsed.intent, parsed, jobs: sweJobs });
     }
 
     // ---- Drafts list (generated CVs, regenerated on demand) ----

@@ -1,9 +1,11 @@
-import type { BackendStatus, ManualRole, PipelineStage, RoleLocalMeta } from "../types";
+import type { AiSelection, BackendStatus, ManualRole, PipelineStage, RoleLocalMeta } from "../types";
 
 const KEY_STAGES = "jobber_stages_v1";
 const KEY_META = "jobber_role_meta_v1";
 const KEY_PASSED = "jobber_passed_v1";
 const KEY_MANUAL = "jobber_manual_roles_v1";
+const KEY_AI_SELECTION = "jobber_ai_selection_v1";
+const KEY_CUSTOM_MODELS = "jobber_custom_models_v1";
 
 export const DEFAULT_STAGES: PipelineStage[] = [
   { id: "interested", name: "Interested" },
@@ -68,6 +70,34 @@ export function loadManualRoles(): ManualRole[] {
 
 export function saveManualRoles(roles: ManualRole[]): void {
   writeJson(KEY_MANUAL, roles);
+}
+
+export function loadAiSelection(): AiSelection | null {
+  const stored = readJson<Partial<AiSelection> | null>(KEY_AI_SELECTION, null);
+  if (!stored || typeof stored.provider !== "string" || !stored.provider.trim()) return null;
+  const model = typeof stored.model === "string" && stored.model.trim() ? stored.model.trim() : null;
+  return { provider: stored.provider.trim(), model };
+}
+
+export function saveAiSelection(selection: AiSelection): void {
+  writeJson(KEY_AI_SELECTION, selection);
+}
+
+export function loadCustomModels(): Record<string, string[]> {
+  const stored = readJson<Record<string, unknown> | null>(KEY_CUSTOM_MODELS, null);
+  if (!stored || typeof stored !== "object") return {};
+  const out: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(stored)) {
+    if (Array.isArray(v)) {
+      const clean = v.filter((x): x is string => typeof x === "string" && x.trim().length > 0);
+      if (clean.length) out[k] = clean;
+    }
+  }
+  return out;
+}
+
+export function saveCustomModels(map: Record<string, string[]>): void {
+  writeJson(KEY_CUSTOM_MODELS, map);
 }
 
 /**

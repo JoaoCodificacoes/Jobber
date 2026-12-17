@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardHintFromHtml, detectCompanyDeep, detectCompanyFromUrl, parseIntentRules } from "../src/chat.js";
+import { boardHintFromHtml, detectCompanyDeep, detectCompanyFromUrl, parseChatIntent, parseIntentRules } from "../src/chat.js";
 
 type Row = [string, string, string[] | null, "A" | "B" | "C" | null, string | null];
 
@@ -190,5 +190,52 @@ describe("fixed-endpoint and smartrecruiters API patterns", () => {
     ["https://api.smartrecruiters.com/v1/companies/uber/postings?limit=10", "smartrecruiters", "uber"],
   ])("%s -> %s:%s", (url, boardType, slug) => {
     expect(detectCompanyFromUrl(url)).toMatchObject({ boardType, slug });
+  });
+});
+
+describe("parseChatIntent BYOK routing", () => {
+  it("skips BYOK and Workers AI when rules match", async () => {
+    let called = false;
+    const ai = { run: async () => { called = true; return {}; } };
+    const r = await parseChatIntent(ai, "What's new today?", {
+      byokCall: async () => { called = true; return "{}"; },
+    });
+    expect(r.intent).toBe("digest");
+    expect(r.source).toBe("rules");
+    expect(called).toBe(false);
+  });
+
+  it("uses BYOK when rules return null", async () => {
+    let aiCalled = false;
+    const ai = { run: async () => { aiCalled = true; return {}; } };
+    const r = await parseChatIntent(ai, "?", {
+      byokCall: async () => JSON.stringify({ intent: "pipeline", terms: [], reply: "Checking." }),
+    });
+    expect(r.intent).toBe("pipeline");
+    expect(r.source).toBe("model");
+    expect(r.usedByok).toBe(true);
+    expect(aiCalled).toBe(false);
+  });
+
+  it("falls back to Workers AI when BYOK throws or returns invalid JSON", async () => {
+    const errors: unknown[] = [];
+    const ai = {
+      run: async () => ({ response: JSON.stringify({ intent: "digest", terms: [], reply: "Fallback." }) }),
+    };
+    const r = await parseChatIntent(ai, "?", {
+      byokCall: async () => { throw new Error("boom"); },
+      onByokError: (e) => errors.push(e),
+    });
+    expect(r.intent).toBe("digest");
+    expect(r.usedByok).toBe(false);
+    expect(errors).toHaveLength(1);
+
+    const r2 = await parseChatIntent(ai, "?", {
+      byokCall: async () => "not json at all",
+      onByokError: (e) => errors.push(e),
+    });
+    expect(r2.intent).toBe("digest");
+    expect(r2.usedByok).toBe(false);
+    expect(errors).toHaveLength(2);
   });
 });
