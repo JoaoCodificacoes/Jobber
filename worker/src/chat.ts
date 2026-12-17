@@ -17,6 +17,7 @@ export interface ChatIntent {
   companyName: string | null;
   reply: string;
   source: "rules" | "model";
+  usedByok?: boolean;
 }
 
 export interface DetectedCompany {
@@ -345,23 +346,51 @@ const SYSTEM = `You translate a job-seeker's message into STRICT JSON only, no p
 - status: one of interested/drafted/applied/interviewing/offer/rejected/withdrawn if tracking, else null
 - reply: one short friendly sentence answering the message`;
 
-export async function parseChatIntent(ai: AiLike, message: string): Promise<ChatIntent> {
+function extractIntentJson(text: string): Record<string, unknown> | null {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface ParseChatIntentOptions {
+  byokCall?: (system: string, user: string) => Promise<string>;
+  onByokError?: (err: unknown) => void;
+}
+
+export async function parseChatIntent(
+  ai: AiLike,
+  message: string,
+  opts?: ParseChatIntentOptions
+): Promise<ChatIntent> {
   const rules = parseIntentRules(message);
   if (rules) return rules;
+  const trimmed = message.slice(0, 500);
+  if (opts?.byokCall) {
+    try {
+      const byokText = await opts.byokCall(SYSTEM, trimmed);
+      const parsed = extractIntentJson(byokText);
+      if (parsed) return { ...clampIntent(parsed, "model"), usedByok: true };
+      opts.onByokError?.(new Error("unparseable response"));
+    } catch (err) {
+      opts.onByokError?.(err);
+    }
+  }
   try {
     const res = await ai.run(MODEL, {
       messages: [
         { role: "system", content: SYSTEM },
-        { role: "user", content: message.slice(0, 500) },
+        { role: "user", content: trimmed },
       ],
     });
     const text = res.response ?? res.choices?.[0]?.message?.content ?? "";
-    const start = text.indexOf("{");
-    const end = text.lastIndexOf("}");
-    if (start !== -1 && end > start) {
-      const parsed = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
-      return clampIntent(parsed, "model");
-    }
+    const parsed = extractIntentJson(text);
+    if (parsed) return { ...clampIntent(parsed, "model"), usedByok: false };
   } catch {
     // fall through to a plain search so the turn still answers
   }

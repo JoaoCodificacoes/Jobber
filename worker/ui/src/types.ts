@@ -7,7 +7,14 @@ export type BackendStatus =
   | "rejected"
   | "withdrawn";
 
-export type AppView = "jobs" | "pipeline" | "chat" | "drafts" | "settings";
+export type AppView = "jobs" | "pipeline" | "chat" | "drafts" | "profile";
+
+export type SettingsTab = "display" | "ai";
+
+export interface AiSelection {
+  provider: "free" | string;
+  model: string | null;
+}
 
 export interface ApiJob {
   uid: string;
@@ -57,6 +64,12 @@ export interface ApiDraft {
   company: string;
 }
 
+export interface AiModelOption {
+  id: string;
+  label: string;
+  tier?: string;
+}
+
 export interface AiProvider {
   provider: string;
   label: string;
@@ -64,6 +77,7 @@ export interface AiProvider {
   isDefault: boolean;
   model: string | null;
   defaultModel: string;
+  models?: AiModelOption[];
 }
 
 export interface AiProvidersResponse {
@@ -186,6 +200,8 @@ export interface ChatApiResponse {
   applications?: ApiApplication[];
   jobs?: ApiJob[];
   company?: ChatCompanyCandidate | null;
+  providerUsed?: string;
+  fallbackNote?: string;
 }
 
 export interface ChatMessage {
@@ -210,6 +226,11 @@ declare global {
       user?: {
         username?: string | null;
         firstName?: string | null;
+        lastName?: string | null;
+        fullName?: string | null;
+        imageUrl?: string | null;
+        hasImage?: boolean;
+        externalAccounts?: { provider?: string | null; imageUrl?: string | null }[];
         primaryEmailAddress?: { emailAddress?: string | null } | null;
       } | null;
       addListener: (cb: (state: { session: unknown }) => void) => () => void;

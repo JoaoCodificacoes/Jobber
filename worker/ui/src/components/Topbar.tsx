@@ -2,13 +2,22 @@ import React from "react";
 import type { AppView } from "../types";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { SkeletonPill } from "./Skeleton";
+import { AccountMenu } from "./AccountMenu";
 
 interface TopbarProps {
+  userName: string | null;
+  userEmail: string | null;
+  userAvatarUrl: string | null;
   onSignOut: () => void;
 }
 
-export const Topbar: React.FC<TopbarProps> = ({ onSignOut }) => {
-  const { state, discoverRoles, pipelineRoles, setView } = useJobberStore();
+export const Topbar: React.FC<TopbarProps> = ({
+  userName,
+  userEmail,
+  userAvatarUrl,
+  onSignOut,
+}) => {
+  const { state, discoverRoles, pipelineRoles, setView, openSettings } = useJobberStore();
 
   const initialLoading =
     state.loading &&
@@ -26,7 +35,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onSignOut }) => {
     },
     { id: "chat", label: "Chat" },
     { id: "drafts", label: "Drafts", count: state.drafts.length },
-    { id: "settings", label: "Settings" },
+    { id: "profile", label: "Profile" },
   ];
 
   return (
@@ -38,15 +47,15 @@ export const Topbar: React.FC<TopbarProps> = ({ onSignOut }) => {
           onClick={() => setView("jobs")}
           className="flex items-center gap-2.5 shrink-0 text-left"
         >
-          <div className="squircle w-7 h-7 flex items-center justify-center font-bold text-xs tracking-tight">
+          <div className="squircle ui-sq-7 flex items-center justify-center font-bold text-xs tracking-tight shrink-0">
             J
           </div>
-          <span className="font-semibold text-[15px] tracking-[-0.02em] text-[#0B0B0C]">
+          <span className="font-semibold text-md tracking-[-0.02em] text-ink">
             Jobber
           </span>
         </button>
 
-        {/* Center: Primary App Views */}
+        {/* Center: Primary App Views (5 tabs) */}
         <nav
           aria-label="Primary navigation"
           className="col-span-2 sm:col-span-1 order-3 sm:order-2 flex items-center justify-center gap-1 overflow-x-auto whitespace-nowrap"
@@ -61,8 +70,8 @@ export const Topbar: React.FC<TopbarProps> = ({ onSignOut }) => {
                 className={[
                   "press px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium shrink-0",
                   active
-                    ? "bg-[#0B0B0C] text-white"
-                    : "text-[#5C5C66] hover:text-[#0B0B0C]",
+                    ? "bg-primary text-primary-ink"
+                    : "text-ink-3 hover:text-ink",
                   item.pulse ? "pipe-pulse" : "",
                 ].join(" ")}
               >
@@ -86,15 +95,15 @@ export const Topbar: React.FC<TopbarProps> = ({ onSignOut }) => {
           })}
         </nav>
 
-        {/* Right: Sign out */}
+        {/* Right: Account dropdown */}
         <div className="order-2 sm:order-3 flex items-center justify-end shrink-0">
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="press px-3 py-1.5 rounded-full text-xs font-medium text-[#5C5C66] hover:text-[#0B0B0C] hover:bg-[#F2F2F4] whitespace-nowrap"
-          >
-            Sign out
-          </button>
+          <AccountMenu
+            userName={userName}
+            userEmail={userEmail}
+            userAvatarUrl={userAvatarUrl}
+            onOpenSettings={() => openSettings("display")}
+            onSignOut={onSignOut}
+          />
         </div>
       </div>
     </header>
