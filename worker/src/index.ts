@@ -11,7 +11,7 @@ import { fetchWorkday } from "./fetchers/workday.js";
 import { FETCHABLE_BOARD_TYPES } from "./boards.js";
 import { classifyCategories, CATEGORIES_VERSION, isSoftwareEngineeringRole } from "./categories.js";
 import { persistJob, persistJobs, resolveJobKey } from "./jobs.js";
-import { getOrFetchDescription, loadDescription, saveDescriptions } from "./descriptions.js";
+import { loadDescription, saveDescriptions } from "./descriptions.js";
 import { JOIN_COMPANY } from "./sql.js";
 import { normalizeRaw } from "./normalize.js";
 import { pruneOld } from "./retention.js";
@@ -34,11 +34,9 @@ import { loadProfileConfig, mergeIntoStoredJson, resolveProfile, skipLevels, val
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
 import { detectCompanyDeep, parseChatIntent, STATUSES } from "./chat.js";
-import { extractCvFacts, extractPdfCvText, factKeywords, loadFacts, saveFacts } from "./facts.js";
-import { renderCvHtml, tailorSummary, type TailorPatch } from "./draft.js";
-import { applyOps, EDIT_SYSTEM_PROMPT, parseEditOpsResponse, validateOp, type EditOp } from "./edit.js";
-import { bm25Grounding, factsDigest, simulateAts, stripHtml, tokenize } from "./match.js";
-import { buildBullets, bulletRelevance, selectBullets } from "./tailor.js";
+import { extractPdfCvText, factKeywords, loadFacts, parseCv, saveCv, type ParseReport } from "./facts.js";
+import { factsToDoc } from "./cv/doc.js";
+import { handleCv, handleDraft, type CvDeps } from "./cv/service.js";
 import {
   PROVIDERS,
   callByokText,
@@ -52,8 +50,6 @@ import {
   sanitizeModel,
   setDefaultProvider,
   saveProvider,
-  editByok,
-  tailorSummaryByok,
   verifyProviderModel,
 } from "./byok.js";
 import { enforceRateLimit } from "./ratelimit.js";
@@ -63,23 +59,35 @@ import { FREE_PLAN_SUBREQUEST_LIMIT, createBudget, type Budget } from "./budget.
 // All profiles with their stored search config. Jobs/companies/descriptions
 // are shared; scores, digests, drafts, applications, facts and BYOK keys are
 // per profile.
-async function renderHtmlPdf(env: Env, html: string): Promise<Response> {
+async function renderHtmlPdf(env: Env, html: string): Promise<Uint8Array> {
   const browser = await (puppeteer as unknown as {
     launch(binding: unknown): Promise<{
-      newPage(): Promise<{ setContent(h: string, o?: unknown): Promise<unknown>; pdf(o?: unknown): Promise<Buffer> }>;
+      newPage(): Promise<{
+        setContent(h: string, o?: unknown): Promise<unknown>;
+        evaluate(fn: string): Promise<unknown>;
+        pdf(o?: unknown): Promise<Buffer>;
+      }>;
       close(): Promise<void>;
     }>;
   }).launch(env.BROWSER);
   try {
     const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: "domcontentloaded" });
+    await page.setContent(html, { waitUntil: "load" });
+    // Embedded CMU Serif must be decoded before printing, or the first page
+    // falls back to the system serif.
+    await page.evaluate("document.fonts.ready.then(() => true)");
     const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
-    return new Response(new Uint8Array(pdf), {
-      headers: { "content-type": "application/pdf", "content-disposition": "inline" },
-    });
+    return new Uint8Array(pdf);
   } finally {
     await browser.close();
   }
+}
+
+function cvDeps(env: Env): CvDeps {
+  return {
+    recordRun: (kind, notes) => recordRun(env.DB, kind, { notes }),
+    renderPdf: (html) => renderHtmlPdf(env, html),
+  };
 }
 
 async function listProfiles(env: Env): Promise<{ id: number; config: ProfileConfig }[]> {
@@ -544,253 +552,6 @@ async function startScrapeRound(
   return { roundId, expected: messages.length };
 }
 
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-interface StoredTailoring {
-  summary?: string;
-  unsupported?: boolean;
-  skills_order?: string[];
-  skills_promotions?: string[];
-  selected_bullets?: string[] | null;
-  coverage?: { score: number; covered: string[]; missing: string[] };
-}
-
-function parseTailoring(raw: string | null | undefined): StoredTailoring {
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw) as StoredTailoring;
-  } catch {
-    return {};
-  }
-}
-
-// Context needed to re-render a stored draft after an accepted edit.
-async function loadDraftContext(
-  env: Env,
-  profileId: number,
-  jobKey: { uid: string; repost_hash: string }
-): Promise<{ draftRow: { id: number; html: string; tailoring_json: string | null; facts_root: string | null; base_html: string | null } | null; facts: Record<string, unknown> | null; draftCtx: { company: string; title: string; location: string; description?: string } | null; requirements: string[] }> {
-  const draftRow = await env.DB.prepare(
-    "SELECT id, html, tailoring_json, facts_root, base_html FROM drafts WHERE profile_id = ? AND job_uid = ? ORDER BY id DESC LIMIT 1"
-  ).bind(profileId, jobKey.uid).first<{ id: number; html: string; tailoring_json: string | null; facts_root: string | null; base_html: string | null }>();
-  const facts = await loadFacts(env.DB, profileId);
-  const job = await env.DB.prepare(
-    `SELECT j.board, j.job_id, j.title, j.city, j.country, c.name AS company
-     FROM jobs j ${JOIN_COMPANY} WHERE j.uid = ?`
-  ).bind(jobKey.uid).first<{ board: string; job_id: string; title: string; city: string | null; country: string | null; company: string }>();
-  if (!draftRow || !facts || !job) return { draftRow, facts, draftCtx: null, requirements: [] };
-  const location = `${job.city ?? ""} ${job.country ?? ""}`.trim() || "Europe";
-  const description = await getOrFetchDescription(env.DB, job.board, job.job_id, fetchGreenhouseJobDescription);
-  const scoreRow = await env.DB.prepare(
-    "SELECT match_json FROM scores WHERE job_hash = ? AND profile_id = ?"
-  ).bind(jobKey.repost_hash, profileId).first<{ match_json: string | null }>();
-  let requirements: string[] = [];
-  try {
-    const parsed = scoreRow?.match_json ? JSON.parse(scoreRow.match_json) : null;
-    if (Array.isArray(parsed)) requirements = parsed.map((r) => String(r?.req ?? "")).filter(Boolean);
-  } catch { /* legacy row */ }
-  return {
-    draftRow,
-    facts,
-    draftCtx: { company: job.company, title: job.title, location, description },
-    requirements,
-  };
-}
-
-function sseEvent(event: string, data: unknown): Uint8Array {
-  return new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-}
-
-// ---- Phase 3: live edit of ONE block (Summary or Skills), SSE ops ----
-async function handleDraftEdit(
-  request: Request,
-  env: Env,
-  me: ResolvedProfile,
-  jobUid: string
-): Promise<Response> {
-  if (request.method !== "POST") {
-    return new Response("method not allowed", { status: 405, headers: { allow: "POST" } });
-  }
-  const jobKey = await resolveJobKey(env.DB, jobUid);
-  if (!jobKey) return new Response("job not found", { status: 404 });
-  let body: { block?: string; instruction?: string; provider?: string; model?: string | null };
-  try {
-    body = (await request.json()) as { block?: string; instruction?: string; provider?: string; model?: string | null };
-  } catch {
-    return new Response("invalid JSON body", { status: 400 });
-  }
-  const block = body.block === "skills" ? "skills" : body.block === "summary" ? "summary" : null;
-  const instruction = typeof body.instruction === "string" ? body.instruction.slice(0, 500) : "";
-  if (!block || !instruction.trim()) return new Response("block (summary|skills) and instruction required", { status: 400 });
-  const reqProvider = typeof body.provider === "string" ? body.provider.trim() : null;
-  if (reqProvider && reqProvider !== "free" && !isProviderId(reqProvider)) {
-    return new Response("unknown provider", { status: 400 });
-  }
-  const reqModelRaw = typeof body.model === "string" ? body.model : null;
-  const reqModel = sanitizeModel(reqModelRaw);
-  if (reqModelRaw && reqModelRaw.trim() && !reqModel) {
-    return new Response("invalid model", { status: 400 });
-  }
-
-  const { draftRow, facts, draftCtx, requirements } = await loadDraftContext(env, me.profileId, jobKey);
-  if (!draftRow) return new Response("no draft yet — build the draft first", { status: 404 });
-  if (!facts || !draftCtx) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
-  const tailoring = parseTailoring(draftRow.tailoring_json);
-  const summaryText = tailoring.summary ?? stripHtml((draftRow.html.match(/<h2>Summary<\/h2><p>([\s\S]*?)<\/p>/) ?? [])[1] ?? "");
-
-  // One AI call (BYOK-first like /draft), streaming validated ops as SSE.
-  const user = `Block: ${block}
-Current block text:
-${block === "summary" ? summaryText : JSON.stringify((facts as Record<string, unknown>).skills ?? {})}
-
-Instruction: ${instruction}
-
-Facts digest (use ONLY these facts):
-${factsDigest(facts)}
-
-Job: ${draftCtx.title} at ${draftCtx.company} (${draftCtx.location})${draftCtx.description ? `\nJob description: ${draftCtx.description.slice(0, 2500)}` : ""}`;
-  let aiText = "";
-  const byokRow = env.BYOK_MASTER_KEY && reqProvider !== "free"
-    ? pickProvider(await loadProviders(env.DB, me.profileId), reqProvider)
-    : undefined;
-  if (reqProvider && reqProvider !== "free" && env.BYOK_MASTER_KEY && !byokRow) {
-    return new Response("provider not configured", { status: 400 });
-  }
-  try {
-    if (byokRow) {
-      const apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY!, me.profileId, byokRow);
-      aiText = await editByok(byokRow.provider, apiKey, EDIT_SYSTEM_PROMPT, user, reqModel || byokRow.model);
-    }
-  } catch {
-    /* fall back to the free default below */
-  }
-  if (!aiText) {
-    const ai = env.AI as unknown as Parameters<typeof tailorSummary>[0];
-    const res = await ai.run(MODEL, {
-      messages: [
-        { role: "system", content: EDIT_SYSTEM_PROMPT },
-        { role: "user", content: user },
-      ],
-      max_tokens: 1500,
-    });
-    aiText = res.response ?? res.choices?.[0]?.message?.content ?? "";
-  }
-
-  const { ops, rejected } = parseEditOpsResponse(aiText, block, block === "summary" ? summaryText : JSON.stringify((facts as Record<string, unknown>).skills ?? {}), facts);
-  const reorderOp = ops.find((o) => o.kind === "skills-reorder");
-  const flatSkillsOrder = reorderOp && reorderOp.kind === "skills-reorder"
-    ? Object.values(reorderOp.order).flat()
-    : tailoring.skills_order ?? [];
-  const summary2 = block === "summary" ? applyOps(summaryText, ops) : summaryText;
-  const coverage = simulateAts(
-    stripHtml(renderCvHtml(facts, draftCtx, summary2, { skillsOrder: flatSkillsOrder })),
-    `${draftCtx.title} ${draftCtx.description ?? ""}`,
-    requirements
-  );
-
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      for (const op of ops) controller.enqueue(sseEvent("op", op));
-      for (const r of rejected) controller.enqueue(sseEvent("rejected", r));
-      controller.enqueue(sseEvent("done", { coverage, facts_root: draftRow.facts_root, ops }));
-      controller.close();
-    },
-  });
-  return new Response(stream, {
-    headers: {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-store",
-    },
-  });
-}
-
-// ---- Phase 3: explicit accept — the only path that persists an edit ----
-async function handleDraftAccept(
-  request: Request,
-  env: Env,
-  me: ResolvedProfile,
-  jobUid: string
-): Promise<Response> {
-  if (request.method !== "POST") {
-    return new Response("method not allowed", { status: 405, headers: { allow: "POST" } });
-  }
-  const jobKey = await resolveJobKey(env.DB, jobUid);
-  if (!jobKey) return new Response("job not found", { status: 404 });
-  let body: { ops?: EditOp[] };
-  try {
-    body = (await request.json()) as { ops?: EditOp[] };
-  } catch {
-    return new Response("invalid JSON body", { status: 400 });
-  }
-  const ops = Array.isArray(body.ops) ? body.ops : [];
-  const { draftRow, facts, draftCtx, requirements } = await loadDraftContext(env, me.profileId, jobKey);
-  if (!draftRow) return new Response("no draft yet — build the draft first", { status: 404 });
-  if (!facts || !draftCtx) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
-  const tailoring = parseTailoring(draftRow.tailoring_json);
-  const summaryText = tailoring.summary ?? stripHtml((draftRow.html.match(/<h2>Summary<\/h2><p>([\s\S]*?)<\/p>/) ?? [])[1] ?? "");
-
-  // Re-validate every op server-side; un-accepted edits never persist.
-  const accepted: EditOp[] = [];
-  const rejectedReasons: string[] = [];
-  let working = summaryText;
-  for (const op of ops) {
-    const block = op.kind === "skills-reorder" ? "skills" : op.blockId === "summary" ? "summary" : "body";
-    const v = validateOp(op, block, working, facts);
-    if (v.ok) {
-      accepted.push(op);
-      if (op.kind !== "skills-reorder") working = applyOps(working, [op]);
-    } else {
-      rejectedReasons.push(v.reason ?? "invalid op");
-    }
-  }
-  const reorder = accepted.find((o) => o.kind === "skills-reorder");
-  const flatSkillsOrder = reorder && reorder.kind === "skills-reorder"
-    ? Object.values(reorder.order).flat()
-    : tailoring.skills_order ?? [];
-  const coverage = simulateAts(
-    stripHtml(renderCvHtml(facts, draftCtx, working, { skillsOrder: flatSkillsOrder })),
-    `${draftCtx.title} ${draftCtx.description ?? ""}`,
-    requirements
-  );
-  const coverageNote = requirements.length
-    ? `${coverage.covered.length}/${coverage.covered.length + coverage.missing.length} JD keywords covered${coverage.missing.length ? `; missing: ${coverage.missing.slice(0, 4).join(", ")}` : ""}`
-    : "";
-  const html2 = renderCvHtml(facts, draftCtx, working, {
-    skillsOrder: flatSkillsOrder,
-    selectedBullets: tailoring.selected_bullets ? new Set(tailoring.selected_bullets) : undefined,
-    coverageNote,
-  });
-  const factsRoot = await sha256Hex(JSON.stringify(facts));
-  const tailoringJson = JSON.stringify({
-    ...tailoring,
-    summary: working,
-    skills_order: flatSkillsOrder,
-    coverage,
-  });
-  await env.DB.prepare(
-    `UPDATE drafts SET html = ?, tailoring_json = ?, edit_ops = ?, base_html = COALESCE(base_html, ?), facts_root = ? WHERE id = ?`
-  )
-    .bind(
-      html2,
-      tailoringJson,
-      JSON.stringify(accepted),
-      draftRow.base_html ?? draftRow.html,
-      factsRoot,
-      draftRow.id
-    )
-    .run();
-  await recordRun(env.DB, "draft-accept", {
-    notes: `accepted ${accepted.length} edit ops (${rejectedReasons.length} rejected) for ${draftCtx.company}: ${draftCtx.title}${coverageNote ? `; ${coverageNote}` : ""}`,
-  });
-  return new Response(JSON.stringify({ ok: true, coverage, rejected: rejectedReasons, facts_root: factsRoot }), {
-    headers: { "content-type": "application/json" },
-  });
-}
-
-
 export default {
   async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
     await startScrapeRound(env, "cron");
@@ -871,7 +632,7 @@ export default {
 
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname.startsWith("/assets/")) {
+    if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname.startsWith("/assets/") || url.pathname.startsWith("/fonts/")) {
       return env.ASSETS.fetch(request);
     }
     if (url.pathname === "/config.js") {
@@ -882,191 +643,31 @@ export default {
       return new Response(`window.JOBBER_CONFIG = ${JSON.stringify({ clerkPublishableKey: pk, clerkFapiHost: host })};`,
         { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" } });
     }
+    // ---- CV document + tailored drafts (auth-gated; see src/cv/service.ts) ----
+    const cvMatch = url.pathname.match(/^\/(cv|facts)(\.pdf|\/ai)?$/);
+    if (cvMatch && !(cvMatch[1] === "facts" && cvMatch[2] !== ".pdf")) {
+      const me = await gate(request, env, url);
+      if (me instanceof Response) return me;
+      const sub = (cvMatch[2] ?? "") as "" | "/ai" | ".pdf";
+      const strict = sub !== "" || (request.method !== "GET" && request.method !== "HEAD" && request.method !== "PUT");
+      const limited = await enforceRateLimit(strict ? env.RL_STRICT : env.RL_READ, request, me);
+      if (limited) return limited;
+      return await handleCv(request, env, me, sub, cvDeps(env));
+    }
     if (url.pathname.startsWith("/draft/")) {
       const me = await gate(request, env, url);
       if (me instanceof Response) return me;
-      const limited = await enforceRateLimit(env.RL_STRICT, request, me);
-      if (limited) return limited;
       const raw = decodeURIComponent(url.pathname.slice("/draft/".length));
-      if (raw.endsWith("/edit")) {
-        return await handleDraftEdit(request, env, me, raw.slice(0, -"/edit".length));
-      }
-      if (raw.endsWith("/accept")) {
-        return await handleDraftAccept(request, env, me, raw.slice(0, -"/accept".length));
-      }
-      const wantPdf = raw.endsWith(".pdf");
-      // Key is the stable jobs.uid; a repost_hash is still accepted (old links).
-      const jobKey = await resolveJobKey(env.DB, wantPdf ? raw.slice(0, -4) : raw);
-      if (!jobKey) return new Response("job not found", { status: 404 });
-      const job = await env.DB.prepare(
-        `SELECT j.board, j.job_id, j.title, j.city, j.country, c.name AS company
-         FROM jobs j ${JOIN_COMPANY}
-         WHERE j.uid = ?`
-      ).bind(jobKey.uid).first<{ board: string; job_id: string; title: string; city: string | null; country: string | null; company: string }>();
-      if (!job) return new Response("job not found", { status: 404 });
-      // GET (incl. PDF and link prefetch) only serves the stored draft; the AI
-      // runs when none exists yet or on an explicit POST (regenerate).
-      if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "POST") {
-        return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD, POST" } });
-      }
-      let html: string | null = null;
-      if (request.method !== "POST") {
-        const stored = await env.DB.prepare(
-          "SELECT html FROM drafts WHERE profile_id = ? AND job_uid = ? ORDER BY id DESC LIMIT 1"
-        ).bind(me.profileId, jobKey.uid).first<{ html: string }>();
-        html = stored?.html ?? null;
-      }
-      if (html === null) {
-      const facts = await loadFacts(env.DB, me.profileId);
-      if (!facts) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
-      const ai = env.AI as unknown as Parameters<typeof tailorSummary>[0];
-      const location = `${job.city ?? ""} ${job.country ?? ""}`.trim() || "Europe";
-      const description = await getOrFetchDescription(env.DB, job.board, job.job_id, fetchGreenhouseJobDescription);
-      const draftCtx = { company: job.company, title: job.title, location, description };
-      // BYOK first (DESIGN.md §5): the user's own provider key, then fall back
-      // to the free Workers AI default on any failure.
-      let patch: TailorPatch = { summary: "", unsupported: false, skills_order: [], skills_promotions: [] };
-      let providerUsed = "workers-ai (free default)";
-      let byokError: string | null = null;
-      // ?provider=<id> picks a configured provider, "free" skips BYOK;
-      // otherwise the profile default, else the most recently updated.
-      const reqProvider = url.searchParams.get("provider");
-      if (reqProvider && reqProvider !== "free" && !isProviderId(reqProvider)) {
-        return new Response("unknown provider", { status: 400 });
-      }
-      const reqModelRaw = url.searchParams.get("model");
-      const reqModel = sanitizeModel(reqModelRaw);
-      if (reqModelRaw && reqModelRaw.trim() && !reqModel) {
-        return new Response("invalid model", { status: 400 });
-      }
-      const byokRow = env.BYOK_MASTER_KEY && reqProvider !== "free"
-        ? pickProvider(await loadProviders(env.DB, me.profileId), reqProvider)
-        : undefined;
-      if (reqProvider && reqProvider !== "free" && env.BYOK_MASTER_KEY && !byokRow) {
-        return new Response("provider not configured", { status: 400 });
-      }
-      if (byokRow) {
-        try {
-          const apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY!, me.profileId, byokRow);
-          const effectiveModel = reqModel || byokRow.model;
-          patch = await tailorSummaryByok(byokRow.provider, apiKey, facts, draftCtx, effectiveModel);
-          providerUsed = `${PROVIDERS[byokRow.provider].label} (${effectiveModel || PROVIDERS[byokRow.provider].model})`;
-        } catch (err) {
-          byokError = String(err instanceof Error ? err.message : err).slice(0, 120);
-        }
-      }
-      if (!patch.summary) {
-        patch = await tailorSummary(ai, facts, draftCtx);
-      }
-      // Facts-constrained skills patch: the model may only permute items
-      // present in facts; code drops anything else.
-      const knownSkills = new Set(factKeywords(facts).map((k) => k.toLowerCase()));
-      const skillsOrder = patch.skills_order.filter((s) => knownSkills.has(s.toLowerCase()));
-      // Phase 2: coverage optimizer. Requirements come from the Phase 1
-      // score (match_json) — no new AI call. Simulate the ATS against the
-      // base render; below 85% pick a budgeted maximum-coverage bullet set.
-      const jd = `${job.title} ${description ?? ""}`;
-      const scoreRow = await env.DB.prepare(
-        "SELECT match_json FROM scores WHERE job_hash = ? AND profile_id = ?"
-      ).bind(jobKey.repost_hash, me.profileId).first<{ match_json: string | null }>();
-      let requirements: string[] = [];
-      try {
-        const parsed = scoreRow?.match_json ? JSON.parse(scoreRow.match_json) : null;
-        if (Array.isArray(parsed)) requirements = parsed.map((r) => String(r?.req ?? "")).filter(Boolean);
-      } catch { /* legacy row: no requirements */ }
-      const universe = [...new Set([...requirements, ...tokenize(jd).filter((t) => t.length >= 3)])];
-      let selectedBullets: string[] | null = null;
-      let coverage = simulateAts(stripHtml(renderCvHtml(facts, draftCtx, patch.summary, { skillsOrder })), jd, requirements);
-      if (coverage.score < 85 && requirements.length > 0) {
-        const all = buildBullets(facts, universe);
-        const relevance = bulletRelevance(jd, facts);
-        for (const budget of [24, 30, 36]) {
-          const picked = selectBullets(all, budget, relevance);
-          const candidate = simulateAts(
-            stripHtml(renderCvHtml(facts, draftCtx, patch.summary, { skillsOrder, selectedBullets: new Set(picked.map((b) => b.text)) })),
-            jd,
-            requirements
-          );
-          if (candidate.score > coverage.score) coverage = candidate;
-          selectedBullets = picked.map((b) => b.text);
-          if (coverage.score >= 85) break;
-        }
-      }
-      const coverageNote = requirements.length
-        ? `${coverage.covered.length}/${coverage.covered.length + coverage.missing.length} JD keywords covered${coverage.missing.length ? `; missing: ${coverage.missing.slice(0, 4).join(", ")}` : ""}`
-        : "";
-      html = renderCvHtml(facts, draftCtx, patch.summary, {
-        provider: providerUsed,
-        unsupported: patch.unsupported,
-        skillsOrder,
-        selectedBullets: selectedBullets ? new Set(selectedBullets) : undefined,
-        coverageNote,
-      });
-      const factsRoot = await sha256Hex(JSON.stringify(facts));
-      const tailoringJson = JSON.stringify({
-        summary: patch.summary,
-        unsupported: patch.unsupported,
-        skills_order: skillsOrder,
-        skills_promotions: patch.skills_promotions,
-        selected_bullets: selectedBullets,
-        coverage,
-      });
-      const nowTs = Math.floor(Date.now() / 1000);
-      const ins = await env.DB.prepare(
-        "INSERT INTO drafts (profile_id, job_uid, job_hash, status, html, tailoring_json, facts_root, created_at) VALUES (?, ?, ?, 'drafted', ?, ?, ?, ?)"
-      ).bind(me.profileId, jobKey.uid, jobKey.repost_hash, html, tailoringJson, factsRoot, nowTs).run();
-      // Keep only the latest draft per job so history does not accumulate.
-      await env.DB.prepare(
-        "DELETE FROM drafts WHERE profile_id = ? AND job_uid = ? AND id <> ?"
-      ).bind(me.profileId, jobKey.uid, ins.meta.last_row_id).run();
-      // First draft for an untracked/'interested' job moves it to 'drafted'.
-      const appRow = await env.DB.prepare(
-        "SELECT id, status FROM applications WHERE profile_id = ? AND job_uid = ?"
-      ).bind(me.profileId, jobKey.uid).first<{ id: number; status: string }>();
-      if (!appRow || appRow.status === "interested") {
-        let appId = appRow?.id;
-        if (appRow) {
-          await env.DB.prepare("UPDATE applications SET status = 'drafted', updated_at = ? WHERE id = ?").bind(nowTs, appId).run();
-        } else {
-          await env.DB.prepare(
-            "INSERT INTO applications (profile_id, job_uid, job_hash, status, updated_at) VALUES (?, ?, ?, 'drafted', ?) ON CONFLICT(profile_id, job_uid) DO NOTHING"
-          ).bind(me.profileId, jobKey.uid, jobKey.repost_hash, nowTs).run();
-          appId = (await env.DB.prepare("SELECT id FROM applications WHERE profile_id = ? AND job_uid = ?").bind(me.profileId, jobKey.uid).first<{ id: number }>())?.id;
-        }
-        if (appId) {
-          await env.DB.prepare("INSERT INTO application_events (application_id, status, at) VALUES (?, 'drafted', ?)").bind(appId, nowTs).run();
-        }
-      }
-      await recordRun(env.DB, "draft", { notes: `draft for ${job.company}: ${job.title} via ${providerUsed}${byokError ? ` (BYOK failed: ${byokError}; fell back)` : ""}${patch.unsupported ? " (some claims could not be sourced from facts)" : ""}${coverageNote ? ` (${coverageNote})` : ""}` });
-      }
-      if (wantPdf) {
-        return await renderHtmlPdf(env, html);
-      }
-      return new Response(html, { headers: {
-        "content-type": "text/html; charset=utf-8",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
-        "referrer-policy": "no-referrer",
-      } });
-    }
-    // ---- Base CV PDF (auth-gated): render the saved facts like a draft ----
-    if (url.pathname === "/facts.pdf") {
-      const me = await gate(request, env, url);
-      if (me instanceof Response) return me;
-      const limited = await enforceRateLimit(env.RL_STRICT, request, me);
+      const sub = raw.endsWith("/ai") ? "/ai" : raw.endsWith(".pdf") ? ".pdf" : "";
+      const key = sub ? raw.slice(0, -sub.length) : raw;
+      // Reads and saves are cheap; AI, PDF and (re)generation are strict.
+      const strict = sub !== "" || request.method === "POST";
+      const limited = await enforceRateLimit(strict ? env.RL_STRICT : env.RL_READ, request, me);
       if (limited) return limited;
-      if (request.method !== "GET" && request.method !== "HEAD") {
-        return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
-      }
-      const facts = await loadFacts(env.DB, me.profileId);
-      if (!facts) return new Response("no facts on file (see DESIGN.md §6)", { status: 404 });
-      const html = renderCvHtml(
-        facts,
-        { company: "", title: "", location: "" },
-        String(facts.summary_signal ?? ""),
-        { untailored: true }
-      );
-      await recordRun(env.DB, "cv-pdf", { notes: `base CV PDF rendered for profile ${me.profileId}` });
-      return await renderHtmlPdf(env, html);
+      return await handleDraft(request, env, me, key, sub, url, {
+        ...cvDeps(env),
+        strictLimit: () => (strict ? Promise.resolve(null) : enforceRateLimit(env.RL_STRICT, request, me)),
+      });
     }
 
     // ---- CV facts (auth-gated): upload/parse your CV, feed CV drafting ----
@@ -1098,25 +699,36 @@ export default {
         const body = cvText
           ? ({ text: cvText } as { text?: unknown; facts?: unknown })
           : ((await request.json().catch(() => null)) as { text?: unknown; facts?: unknown } | null);
+        // The ONE parse: CV text -> structured facts -> CV document, checked
+        // line by line against the source (src/cv/completeness.ts). The
+        // document is stored and edited from then on; it is never re-parsed.
         let facts: Record<string, unknown> | null = null;
+        let report: ParseReport | null = null;
+        let source = "";
         if (body?.facts && typeof body.facts === "object" && !Array.isArray(body.facts)) {
           facts = body.facts as Record<string, unknown>;
         } else if (typeof body?.text === "string" && body.text.trim().length >= 40) {
+          source = body.text.trim();
           const rawOut: { raw?: string } = {};
-          facts = await extractCvFacts(env.AI as unknown as Parameters<typeof extractCvFacts>[0], body.text, rawOut);
-          if (!facts) {
+          const parsed = await parseCv(env.AI as unknown as Parameters<typeof parseCv>[0], source, rawOut);
+          if (!parsed) {
             const raw = rawOut.raw ?? "";
             await recordRun(env.DB, "cv-upload-failed", {
               notes: `unparseable model output for profile ${me.profileId} (${raw.length} chars, head: ${JSON.stringify(raw.slice(0, 200))}, tail: ${JSON.stringify(raw.slice(-120))})`,
             });
             return json({ error: "could not parse the CV text — paste the plain text of your CV and retry" }, 422);
           }
+          facts = parsed.facts;
+          report = parsed.report;
         } else {
           return json({ error: "provide the CV text (min 40 chars) or a facts object" }, 400);
         }
-        await saveFacts(env.DB, me.profileId, facts);
-        await recordRun(env.DB, "cv-upload", { notes: `CV facts saved for profile ${me.profileId} (${factKeywords(facts).length} keywords)` });
-        return json({ ok: true, facts, keywords: factKeywords(facts) });
+        const doc = factsToDoc(facts);
+        await saveCv(env.DB, me.profileId, doc, { facts, source, report });
+        await recordRun(env.DB, "cv-upload", {
+          notes: `CV saved for profile ${me.profileId} (${factKeywords(facts).length} keywords${report ? `; ${report.lines} lines checked, ${report.repaired} restored, ${report.unplaced.length} unplaced` : ""})`,
+        });
+        return json({ ok: true, facts, keywords: factKeywords(facts), doc, report });
       }
       return json({ error: "unsupported" }, 405);
     }

@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { esc, safeUrl, renderCvHtml } from "../src/draft.js";
+import { esc, safeUrl } from "../src/draft.js";
+import { factsToDoc, renderDocHtml } from "../src/cv/doc.js";
 import { esc as uiEsc, safeUrl as uiSafeUrl } from "../ui/src/lib/sanitize.js";
 
 const EVIL = `https://x/" onmouseover="alert(1)`;
@@ -25,15 +26,19 @@ describe("draft.ts escaping", () => {
     expect(safeUrl("/relative")).toBe("#");
     expect(safeUrl("https://example.com/a b")).toMatch(/^https:\/\/example\.com\//);
   });
-  it("renderCvHtml cannot be broken out of attributes", () => {
-    const html = renderCvHtml(
-      { name: `"><script>alert(1)</script>`, contact: { a: EVIL, b: "javascript:alert(1)", c: `x"@y.com` } },
-      { company: "c", title: "t", location: "l" } as never,
-      "s"
+  it("renderDocHtml cannot be broken out of attributes", () => {
+    const html = renderDocHtml(
+      factsToDoc({
+        name: `"><script>alert(1)</script>`,
+        contact: { a: EVIL, b: "javascript:alert(1)", c: `x"@y.com` },
+        experience: [{ role: "<img src=x onerror=alert(1)>", company: "c", bullets: ["</li><script>x</script>"] }],
+      })
     );
     expect(html).not.toContain("<script>alert");
     expect(html).not.toContain('href="javascript');
     expect(html).not.toContain('" onmouseover=');
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<script>x");
   });
 });
 

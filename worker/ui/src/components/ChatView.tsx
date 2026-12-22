@@ -529,7 +529,7 @@ export const ChatView: React.FC = () => {
                                   onClick={() => void openDraftHtml(j.uid)}
                                   className="press px-3.5 py-1.5 rounded-full bg-well hover:bg-well-hover text-xs font-semibold text-ink"
                                 >
-                                  Open Draft HTML ↗
+                                  Open &amp; edit CV
                                 </button>
                                 {href !== "#" && (
                                   <a

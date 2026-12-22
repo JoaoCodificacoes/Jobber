@@ -14,7 +14,7 @@ import { RoleSheet } from "./components/RoleSheet";
 import { AddRoleSheet } from "./components/AddRoleSheet";
 import { AppSettingsModal } from "./components/AppSettingsModal";
 import { Toast } from "./components/Toast";
-import { CvArtifact } from "./components/CvArtifact";
+import { CvEditor } from "./components/cv/CvEditor";
 import type { ColorScheme, DisplayPreferences } from "./lib/preferences";
 
 const AppShell: React.FC<{
@@ -148,13 +148,16 @@ const AppShell: React.FC<{
       )}
 
       {state.artifact && (
-        <CvArtifact
-          uid={state.artifact.uid}
-          regenerate={state.artifact.regenerate}
-          ai={state.artifact.ai}
+        <CvEditor
+          key={state.artifact.kind === "draft" ? `draft:${state.artifact.uid}:${state.artifact.regenerate}` : "base"}
+          target={state.artifact}
           onClose={closeArtifact}
           onToast={showToast}
           onAuthLost={onAuthLost}
+          onOpenSettings={() => {
+            closeArtifact();
+            setView("profile");
+          }}
         />
       )}
 

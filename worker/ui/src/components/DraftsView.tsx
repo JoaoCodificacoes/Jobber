@@ -10,6 +10,7 @@ export const DraftsView: React.FC = () => {
     allRolesByUid,
     downloadCvPdf,
     openDraftHtml,
+    openBaseCv,
     setView,
   } = useJobberStore();
 
@@ -41,6 +42,20 @@ export const DraftsView: React.FC = () => {
             </span>
           )}
         </div>
+      </div>
+
+      {/* The base CV every draft starts from */}
+      <div className="lj-card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="squircle w-9 h-9 shrink-0 flex items-center justify-center text-[11px] font-semibold">CV</div>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-[#0B0B0C]">Your base CV</div>
+            <div className="text-xs text-[#6A6A74]">Jake&rsquo;s Resume layout · every tailored draft starts from it</div>
+          </div>
+        </div>
+        <button type="button" onClick={openBaseCv} className="cobalt-btn px-4 py-2 rounded-full text-xs font-semibold">
+          Open &amp; edit
+        </button>
       </div>
 
       {state.loading && state.drafts.length === 0 ? (
@@ -110,7 +125,7 @@ export const DraftsView: React.FC = () => {
                     onClick={() => void openDraftHtml(d.job_uid, false)}
                     className="press px-3.5 py-2 rounded-full bg-well hover:bg-well-hover text-xs font-semibold text-ink"
                   >
-                    Preview
+                    Open &amp; edit
                   </button>
                   <button
                     type="button"

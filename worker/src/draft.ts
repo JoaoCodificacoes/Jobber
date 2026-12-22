@@ -1,4 +1,6 @@
-import type { CvFacts } from "./facts.js";
+import type { CvDoc } from "./cv/doc.js";
+import { docSkills } from "./cv/doc.js";
+import { tokenize } from "./match.js";
 
 interface AiLike {
   run(model: string, inputs: Record<string, unknown>): Promise<{
@@ -14,19 +16,71 @@ export interface DraftContext {
   title: string;
   location: string;
   description?: string;
+  /** JD requirements from the job's score (match_json); preferred over the raw JD. */
+  requirements?: string[];
 }
 
 const SYSTEM_PROMPT =
-  "You tailor a CV for one job. Use ONLY the facts given, whatever their shape. Never invent employers, metrics, tools, or experience. If a claim would need information not in the facts, write [UNSUPPORTED] instead of inventing. Return STRICT JSON only, no markdown fences, matching exactly: {\"summary\":\"3-4 sentences\",\"skills_order\":[],\"skills_promotions\":[]}. summary: 3-4 tailored sentences. skills_order: the skills from the facts, ordered best-match-first for this job (list ONLY skill names that appear in the facts, never add new ones). skills_promotions: up to 5 facts skill names most worth surfacing for this job.";
+  "You tailor a CV for one job. Use ONLY the candidate facts given. Never invent employers, metrics, tools, or experience. If a claim would need information not in the facts, write [UNSUPPORTED] instead of inventing. Return STRICT JSON only, no markdown fences, matching exactly: {\"summary\":\"3-4 sentences\",\"skills_order\":[],\"skills_promotions\":[]}. summary: 3-4 tailored sentences. skills_order: the listed skills, best-match-first for this job (names exactly as listed, never new ones). skills_promotions: up to 5 listed skills most worth surfacing for this job.";
+
+const clipText = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+/**
+ * The compact candidate brief the tailoring model sees. The model only writes
+ * a summary and orders skills, so it needs the headline facts and the few
+ * bullets that matter for THIS job — not the whole CV (the body is copied
+ * from the stored document, never regenerated).
+ */
+export function candidateBrief(doc: CvDoc, job: DraftContext, opts: { highlights?: number } = {}): string {
+  const jdTerms = new Set(tokenize(`${job.title} ${(job.requirements ?? []).join(" ")} ${job.description ?? ""}`));
+  const roles: string[] = [];
+  const edu: string[] = [];
+  const bullets: { text: string; score: number; order: number }[] = [];
+  let summary = "";
+  for (const s of doc.sections) {
+    if (s.kind === "summary" && s.text) summary = s.text;
+    for (const e of s.entries ?? []) {
+      if (s.kind === "experience") roles.push(`${e.title}${e.sub ? ` @ ${e.sub}` : ""}${e.right ? ` (${e.right})` : ""}`);
+      if (s.kind === "education") edu.push(`${e.sub ? `${e.sub} @ ` : ""}${e.title}`);
+      if (s.kind === "experience" || s.kind === "projects") {
+        for (const b of e.bullets) {
+          const toks = tokenize(b);
+          const hits = toks.filter((t) => jdTerms.has(t)).length;
+          bullets.push({ text: b, score: hits + (s.kind === "experience" ? 0.25 : 0), order: bullets.length });
+        }
+      }
+    }
+  }
+  const top = bullets
+    .filter((b) => b.score > 0.25)
+    .sort((a, b) => b.score - a.score || a.order - b.order)
+    .slice(0, opts.highlights ?? 6)
+    .map((b) => `- ${clipText(b.text, 220)}`);
+  const skills = [...new Map(docSkills(doc).map((k) => [k.toLowerCase(), k])).values()].slice(0, 80);
+  return [
+    summary && `Current summary: ${clipText(summary, 500)}`,
+    roles.length && `Roles: ${roles.slice(0, 6).join("; ")}`,
+    edu.length && `Education: ${edu.slice(0, 3).join("; ")}`,
+    top.length && `Highlights most relevant to this job:\n${top.join("\n")}`,
+    skills.length && `Skills: ${skills.join(", ")}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** What the job asks for: scored requirements when known, else a short JD excerpt. */
+export function jobBrief(job: DraftContext): string {
+  const reqs = (job.requirements ?? []).map((r) => r.trim()).filter(Boolean).slice(0, 14);
+  if (reqs.length) return `What the job asks for: ${reqs.join("; ")}`;
+  const jd = (job.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return jd ? `Job description (excerpt): ${clipText(jd, 1200)}` : "";
+}
 
 // Shared by the free Workers AI default and BYOK providers (byok.ts).
-export function buildPrompt(
-  facts: Record<string, unknown>,
-  job: DraftContext
-): { system: string; user: string } {
+export function buildPrompt(doc: CvDoc, job: DraftContext): { system: string; user: string } {
   return {
     system: SYSTEM_PROMPT,
-    user: `Job: ${job.title} at ${job.company} (${job.location})\n${job.description ? `Job description: ${job.description.slice(0, 2500)}` : ""}\n\nFacts:\n${JSON.stringify(facts)}`,
+    user: `Job: ${job.title} at ${job.company} (${job.location})\n${jobBrief(job)}\n\nCandidate facts (the ONLY facts you may use):\n${candidateBrief(doc, job)}`,
   };
 }
 
@@ -90,10 +144,10 @@ export function parseTailorResponse(text: string): TailorPatch {
 
 export async function tailorSummary(
   ai: AiLike,
-  facts: Record<string, unknown>,
+  doc: CvDoc,
   job: DraftContext
 ): Promise<TailorPatch> {
-  const { system, user } = buildPrompt(facts, job);
+  const { system, user } = buildPrompt(doc, job);
   const res = await ai.run(MODEL, {
     messages: [
       { role: "system", content: system },
@@ -118,181 +172,4 @@ export function safeUrl(u: string): string {
   } catch {
     return "#";
   }
-}
-
-// ---- Generic CV rendering -------------------------------------------------
-// The renderer knows nothing about any person. It renders whatever the facts
-// object contains:
-//   name, contact{} -> header
-//   summary_signal  -> optional baseline line (AI summary replaces it)
-//   sections: [ { heading, entries: [ { left, right, sub, bullets[] } ] } ]
-//   skills:  { Group: [..] } or [..] -> skills section (any groups)
-// Any CV shape can be projected into this: the extractor owns the mapping.
-// ---------------------------------------------------------------------------
-
-interface Entry {
-  left: string;
-  right?: string;
-  sub?: string;
-  subRight?: string;
-  bullets?: string[];
-}
-
-export function normalizeFactsToSections(facts: Record<string, unknown>): {
-  heading: string;
-  entries: Entry[];
-}[] {
-  const out: { heading: string; entries: Entry[] }[] = [];
-  const explicit = facts.sections as { heading: string; entries: Entry[] }[] | undefined;
-  if (Array.isArray(explicit)) {
-    for (const s of explicit) {
-      if (s && Array.isArray(s.entries)) out.push({ heading: String(s.heading), entries: s.entries });
-    }
-    return out;
-  }
-  // Fallback: project common shapes (experience, education, projects) if present.
-  // Jake's shape (D2): the sub-line carries company | location for experience
-  // entries — never a full skill dump — and the stack join for projects.
-  const project = (key: string, heading: string) => {
-    const arr = facts[key] as Record<string, unknown>[] | undefined;
-    if (!Array.isArray(arr)) return;
-    const entries = arr.map((e) => ({
-      left: String(e.role ?? e.title ?? e.degree ?? e.name ?? ""),
-      right: typeof e.dates === "string" ? e.dates : undefined,
-      sub:
-        key === "education"
-          ? String(e.school ?? "") || undefined
-          : key === "experience"
-            ? String(e.company ?? e.employer ?? "") || undefined
-            : Array.isArray(e.stack)
-              ? (e.stack as unknown[]).map(String).join(", ") || undefined
-              : undefined,
-      subRight: typeof e.location === "string" && e.location ? e.location : undefined,
-      bullets: Array.isArray(e.bullets) ? e.bullets.map(String) : undefined,
-    }));
-    out.push({ heading, entries });
-  };
-  project("experience", "Experience");
-  project("projects", "Projects");
-  project("education", "Education");
-  return out;
-}
-
-function renderSkills(
-  facts: Record<string, unknown>,
-  opts?: { skillsOrder?: string[] }
-): string {
-  const skills = facts.skills as Record<string, string[]> | string[] | undefined;
-  if (!skills) return "";
-  const rank = new Map((opts?.skillsOrder ?? []).map((s, i) => [s.toLowerCase(), i]));
-  const ordered = (items: string[]) =>
-    items
-      .map((it, i) => ({ it, i, r: rank.get(it.toLowerCase()) ?? Number.MAX_SAFE_INTEGER }))
-      .sort((a, b) => a.r - b.r || a.i - b.i)
-      .map((x) => x.it);
-  if (Array.isArray(skills)) {
-    return `<p><strong>Languages:</strong> ${esc(ordered(skills).join(", "))}</p>`;
-  }
-  return Object.entries(skills)
-    .filter(([, v]) => Array.isArray(v))
-    .map(
-      ([group, items]) =>
-        `<p><strong>${esc(group.replace(/_/g, " "))}:</strong> ${esc(ordered((items as string[]).map(String)).join(", "))}</p>`
-    )
-    .join("");
-}
-
-export interface RenderOptions {
-  provider?: string;
-  untailored?: boolean;
-  unsupported?: boolean;
-  skillsOrder?: string[];
-  selectedBullets?: Set<string>;
-  coverageNote?: string;
-}
-
-export function renderCvHtml(
-  facts: Record<string, unknown> & { name?: string; contact?: Record<string, string> },
-  job: DraftContext,
-  summary: string,
-  opts?: RenderOptions
-): string {
-  const name = String(facts.name ?? "CV");
-  const contact = facts.contact ?? {};
-  const contactLine = Object.values(contact)
-    .filter(Boolean)
-    .map((c) => {
-      const v = String(c);
-      if (v.includes("@")) return `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
-      if (/^https?:\/\//i.test(v) && safeUrl(v) !== "#") return `<a href="${esc(safeUrl(v))}">${esc(v.replace(/^https?:\/\/(www\.)?/, ""))}</a>`;
-      return esc(v);
-    })
-    .join(` <span class="sep">|</span> `);
-
-  const sections = normalizeFactsToSections(facts)
-    .filter((s) => s.entries.length > 0)
-    .map((s) => {
-      const keepBullets = (bullets?: string[]) =>
-        bullets && opts?.selectedBullets ? bullets.filter((b) => opts.selectedBullets!.has(b)) : bullets;
-      const entries = s.entries
-        .map(
-          (e) => `<div class="subheading">
-<div class="row"><span class="hd-title">${esc(e.left)}</span><span class="hd-right">${esc(e.right ?? "")}</span></div>
-${e.sub || e.subRight ? `<div class="row hd-sub"><span>${esc(e.sub ?? "")}</span><span>${esc(e.subRight ?? "")}</span></div>` : ""}
-</div>${(() => { const kb = keepBullets(e.bullets); return kb?.length ? `<ul class="items">${kb.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""; })()}`
-        )
-        .join("");
-      return `<section><h2>${esc(s.heading)}</h2>${entries}</section>`;
-    })
-    .join("");
-
-  const skills = renderSkills(facts, { skillsOrder: opts?.skillsOrder });
-
-  return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>${esc(name)} - CV</title>
-<style>
-/* Port of the user's LaTeX CV (article + titlesec + enumitem, Jake's-resume
-   layout): A4 paper, 12.7mm (0.5in) margins, Latin Modern-ish serif, small-caps
-   section headings with a full-width rule, two-line subheadings, itemize
-   bullets. */
-@page { size: A4; margin: 12.7mm; }
-* { box-sizing: border-box; }
-body {
-  font-family: "Latin Modern Roman", "CMU Serif", "Computer Modern", Georgia, "Times New Roman", serif;
-  font-size: 10.5pt;
-  color: #000;
-  line-height: 1.35;
-  margin: 0;
-  text-align: left;
-}
-h1 { font-size: 22pt; font-weight: 700; font-variant: small-caps; letter-spacing: 0.5pt; text-align: center; margin: 0 0 4pt; }
-.contact { text-align: center; font-size: 9pt; margin: 0 0 8pt; }
-.contact a { color: #000; text-decoration: none; }
-.contact .sep { margin: 0 4pt; }
-h2 {
-  font-size: 13pt; font-weight: 700; font-variant: small-caps;
-  letter-spacing: 1pt; margin: 10pt 0 4pt;
-  border-bottom: 0.9pt solid #000; padding-bottom: 2pt;
-}
-p { margin: 3pt 0; }
-.row { display: flex; justify-content: space-between; align-items: baseline; gap: 12pt; width: 100%; }
-.subheading { margin: 2pt 0 3pt; page-break-inside: avoid; }
-.hd-title { font-weight: 700; font-size: 10.5pt; }
-.hd-right { font-size: 10.5pt; white-space: nowrap; }
-.hd-sub { font-style: italic; font-size: 9.5pt; color: #111; margin-top: 1pt; }
-ul.items { margin: 0 0 3pt 0; padding-left: 18pt; }
-li { margin: 1.5pt 0; font-size: 10pt; }
-section { page-break-inside: auto; }
-.draft-note { font-size: 8pt; color: #666; margin-top: 12pt; border-top: 0.5pt solid #999; padding-top: 3pt; }
-.unsupported-badge { font-size: 8.5pt; color: #8a1c1c; background: #f6e8e8; border: 0.5pt solid #c99; border-radius: 2pt; padding: 2pt 5pt; margin-top: 10pt; display: inline-block; }
-</style></head>
-<body>
-<h1>${esc(name)}</h1>
-${contactLine ? `<div class="contact">${contactLine}</div>` : ""}
-<section><h2>Summary</h2><p>${esc(summary)}</p></section>
-${sections}
-${skills ? `<section><h2>Technical Skills</h2>${skills}</section>` : ""}
-${opts?.unsupported ? `<p class="unsupported-badge">Some claims could not be sourced from your facts</p>` : ""}
-<p class="draft-note">${opts?.untailored ? "Base CV generated from your saved facts. Review before sending." : `Draft tailored for: ${esc(job.title)} &mdash; ${esc(job.company)}.${opts?.provider ? ` Written with ${esc(opts.provider)}.` : ""}${opts?.coverageNote ? " " + esc(opts.coverageNote) : ""} DRAFT: review every line before sending.`}</p>
-</body></html>`;
 }
