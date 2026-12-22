@@ -5,9 +5,10 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { apiFetch, fetchDraftBlob } from "../../lib/api";
 import { cvFontFaceCss, newId, type CvDoc, type CvSectionKind } from "../../../../src/cv/doc";
 import type { AssistChange } from "../../../../src/cv/assist";
+import type { AiSelection } from "../../types";
 import { CV_EDITOR_CSS, CvPage, blankEntry, changeKey, requestFocus, type ChangeMap } from "./CvPage";
 
-export type CvTarget = { kind: "base" } | { kind: "draft"; uid: string; regenerate: boolean };
+export type CvTarget = { kind: "base" } | { kind: "draft"; uid: string; regenerate: boolean; ai?: AiSelection };
 
 interface Coverage {
   score: number;
@@ -70,6 +71,13 @@ const SECTION_KINDS: { kind: CvSectionKind; label: string; heading: string }[] =
 export const CvEditor: React.FC<Props> = ({ target, onClose, onToast, onAuthLost, onOpenSettings }) => {
   const isDraft = target.kind === "draft";
   const base = isDraft ? `/draft/${encodeURIComponent(target.uid)}` : "/cv";
+  const draftUrl =
+    target.kind === "draft" && target.ai
+      ? `${base}?${new URLSearchParams({
+          provider: target.ai.provider,
+          ...(target.ai.model ? { model: target.ai.model } : {}),
+        }).toString()}`
+      : base;
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -105,7 +113,7 @@ export const CvEditor: React.FC<Props> = ({ target, onClose, onToast, onAuthLost
       setLoading(true);
       setLoadError(null);
       try {
-        const res = await apiFetch(base, { method: regenerate ? "POST" : "GET" }, onAuthLost);
+        const res = await apiFetch(draftUrl, { method: regenerate ? "POST" : "GET" }, onAuthLost);
         const j = (await res.json()) as {
           doc: CvDoc | null;
           report?: ParseReport | null;
@@ -128,7 +136,7 @@ export const CvEditor: React.FC<Props> = ({ target, onClose, onToast, onAuthLost
         setLoading(false);
       }
     },
-    [base, onAuthLost]
+    [base, draftUrl, onAuthLost]
   );
 
   useEffect(() => {

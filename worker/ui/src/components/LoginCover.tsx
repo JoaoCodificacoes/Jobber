@@ -31,17 +31,17 @@ export const LoginCover: React.FC<LoginCoverProps> = ({
             <span>r</span>
           </div>
           <p className="cover-sub">
-            <span className="text-[#8A8A8E]">European SWE roles &amp; pipeline,</span>{" "}
-            <span className="text-[#0B0B0C] font-medium">in one place.</span>
+            <span className="text-ink-faint">European SWE roles &amp; pipeline,</span>{" "}
+            <span className="text-ink font-medium">in one place.</span>
           </p>
         </div>
 
         <div className="cover-cta-wrap lj-card p-6 text-left space-y-4">
           <div>
-            <h2 className="text-base font-semibold tracking-[-0.02em] text-[#0B0B0C]">
+            <h2 className="text-base font-semibold tracking-[-0.02em] text-ink">
               Sign in to Jobber
             </h2>
-            <p className="text-xs text-[#6A6A74] mt-0.5">
+            <p className="text-xs text-ink-muted mt-0.5">
               Access your saved SWE roles, pipeline stages, and tailored CV drafts.
             </p>
           </div>
@@ -64,7 +64,7 @@ export const LoginCover: React.FC<LoginCoverProps> = ({
             <p
               id="cover-error"
               role="alert"
-              className="text-xs text-[#DC2626] bg-[#FEF2F2] rounded-xl px-3 py-2 leading-relaxed"
+              className="text-xs text-danger bg-danger-soft rounded-xl px-3 py-2 leading-relaxed"
             >
               {error}
             </p>

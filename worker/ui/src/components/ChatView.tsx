@@ -3,6 +3,7 @@ import { useJobberStore } from "../hooks/useJobberStore";
 import { apiFetch } from "../lib/api";
 import { companyInitial, daysAgo, firstCity, safeUrl } from "../lib/sanitize";
 import { ChatThinkingSkeleton, Skeleton } from "./Skeleton";
+import { ModelPicker } from "./ModelPicker";
 import type { BackendStatus, ChatApiResponse, ChatCompanyCandidate, ChatMessage } from "../types";
 
 /**
@@ -23,7 +24,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
     const token = match[0];
     if (token.startsWith("**") && token.endsWith("**")) {
       nodes.push(
-        <strong key={key++} className="font-semibold text-[#0B0B0C]">
+        <strong key={key++} className="font-semibold text-ink">
           {token.slice(2, -2)}
         </strong>
       );
@@ -38,7 +39,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#1E5BFF] hover:underline font-medium"
+              className="text-accent hover:underline font-medium"
             >
               {linkMatch[1]}
             </a>
@@ -61,18 +62,18 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
 const SafeDigest: React.FC<{ markdown: string }> = ({ markdown }) => {
   const lines = markdown.split(/\r?\n/);
   return (
-    <div className="mt-2.5 bg-white/80 rounded-2xl p-3.5 space-y-1.5 text-xs sm:text-sm text-[#3A3A40] leading-relaxed border border-[#11111A]/[0.05]">
+    <div className="mt-2.5 bg-surface/80 rounded-2xl p-3.5 space-y-1.5 text-xs sm:text-sm text-ink-2 leading-relaxed border border-line/[0.07]">
       {lines.map((line, i) => {
         if (line.startsWith("### ") || line.startsWith("## ")) {
           return (
-            <h3 key={i} className="text-sm font-semibold text-[#0B0B0C] pt-1">
+            <h3 key={i} className="text-sm font-semibold text-ink pt-1">
               {line.replace(/^#{2,3}\s+/, "")}
             </h3>
           );
         }
         if (line.startsWith("# ")) {
           return (
-            <h2 key={i} className="text-base font-semibold text-[#0B0B0C] pt-1">
+            <h2 key={i} className="text-base font-semibold text-ink pt-1">
               {line.slice(2)}
             </h2>
           );
@@ -80,7 +81,7 @@ const SafeDigest: React.FC<{ markdown: string }> = ({ markdown }) => {
         if (line.startsWith("- ")) {
           return (
             <div key={i} className="flex gap-2">
-              <span className="text-[#8A8A8E]">&bull;</span>
+              <span className="text-ink-faint">&bull;</span>
               <span>{renderInlineMarkdown(line.slice(2))}</span>
             </div>
           );
@@ -162,7 +163,13 @@ export const ChatView: React.FC = () => {
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ message: text }),
+          body: JSON.stringify({
+            message: text,
+            provider: state.selectedAi.provider,
+            ...(state.selectedAi.provider !== "free" && state.selectedAi.model
+              ? { model: state.selectedAi.model }
+              : {}),
+          }),
         },
         onAuthLost
       );
@@ -245,10 +252,10 @@ export const ChatView: React.FC = () => {
   };
 
   return (
-    <section className="view-in flex-1 max-w-3xl w-full mx-auto px-4 sm:px-7 py-7 space-y-5">
+    <section className="view-in max-w-3xl w-full mx-auto px-4 sm:px-7 py-7 space-y-5">
       <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.035em]">
-        <span className="text-[#8A8A8E]">Ask Jobber</span>{" "}
-        <span className="text-[#0B0B0C]">about your hunt.</span>
+        <span className="text-ink-faint">Ask Jobber</span>{" "}
+        <span className="text-ink">about your hunt.</span>
       </h1>
 
       <div className="lj-card p-5 sm:p-6 flex flex-col gap-4">
@@ -262,7 +269,7 @@ export const ChatView: React.FC = () => {
           discoverRoles.length === 0 &&
           pipelineRoles.length === 0 ? (
             <div
-              className="bg-[#F4F4F6] rounded-2xl p-4 space-y-2"
+              className="bg-well rounded-2xl p-4 space-y-2"
               aria-hidden="true"
             >
               <Skeleton className="h-2.5 w-12" />
@@ -270,14 +277,14 @@ export const ChatView: React.FC = () => {
               <Skeleton className="h-3 w-3/4" />
             </div>
           ) : (
-            <div className="bg-[#F4F4F6] rounded-2xl p-4 text-sm text-[#3A3A40] leading-relaxed">
-              <div className="text-xs font-semibold text-[#0B0B0C] mb-1">Jobber</div>
+            <div className="bg-well rounded-2xl p-4 text-sm text-ink-2 leading-relaxed">
+              <div className="text-xs font-semibold text-ink mb-1">Jobber</div>
               You have{" "}
-              <strong className="text-[#0B0B0C]">
+              <strong className="text-ink">
                 {discoverRoles.length} fresh SWE roles
               </strong>{" "}
               in Discover and{" "}
-              <strong className="text-[#0B0B0C]">
+              <strong className="text-ink">
                 {pipelineRoles.length} active
               </strong>{" "}
               in your Pipeline. Ask what&rsquo;s new, search roles, track applications,
@@ -301,7 +308,7 @@ export const ChatView: React.FC = () => {
               return (
                 <div
                   key={m.id}
-                  className="bg-[#FEF2F2] text-[#B91C1C] rounded-2xl p-4 text-sm mr-6"
+                  className="bg-danger-soft text-danger-strong rounded-2xl p-4 text-sm mr-6"
                 >
                   {m.error}
                 </div>
@@ -314,26 +321,37 @@ export const ChatView: React.FC = () => {
             return (
               <div
                 key={m.id}
-                className="bg-[#F4F4F6] rounded-2xl p-4 text-sm text-[#3A3A40] mr-4 space-y-3 leading-relaxed"
+                className="bg-well rounded-2xl p-4 text-sm text-ink-2 mr-4 space-y-3 leading-relaxed"
               >
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-semibold text-[#0B0B0C] mr-1">
+                  <span className="text-xs font-semibold text-ink mr-1">
                     Jobber
                   </span>
-                  <span className="mono text-[11px] px-2 py-0.5 rounded-full bg-white text-[#5C5C66]">
+                  <span className="mono text-xs-tight px-2 py-0.5 rounded-full bg-surface text-ink-3">
                     {data.parsed?.intent ?? data.intent}
                   </span>
                   {data.parsed?.terms && data.parsed.terms.length > 0 && (
-                    <span className="mono text-[11px] px-2 py-0.5 rounded-full bg-white text-[#5C5C66]">
+                    <span className="mono text-xs-tight px-2 py-0.5 rounded-full bg-surface text-ink-3">
                       {data.parsed.terms.join(", ")}
                     </span>
                   )}
                   {data.parsed?.tier && (
-                    <span className="mono text-[11px] px-2 py-0.5 rounded-full bg-white text-[#5C5C66]">
+                    <span className="mono text-xs-tight px-2 py-0.5 rounded-full bg-surface text-ink-3">
                       Tier {data.parsed.tier}
                     </span>
                   )}
+                  {data.providerUsed && (
+                    <span className="mono text-2xs px-2 py-0.5 rounded-full bg-surface text-ink-faint ml-auto">
+                      {data.providerUsed}
+                    </span>
+                  )}
                 </div>
+
+                {data.fallbackNote && (
+                  <div className="text-xs-tight text-danger-strong bg-danger-soft rounded-xl px-3 py-1.5">
+                    {data.fallbackNote}
+                  </div>
+                )}
 
                 {data.reply && <div>{data.reply}</div>}
 
@@ -345,18 +363,18 @@ export const ChatView: React.FC = () => {
                     const st = addCompanyMap[m.id];
                     return (
                       <div
-                        className="bg-white rounded-2xl p-3.5 space-y-2.5"
+                        className="bg-surface rounded-2xl p-3.5 space-y-2.5"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="squircle w-8 h-8 shrink-0 flex items-center justify-center text-xs font-semibold">
+                          <div className="squircle ui-sq-8 shrink-0 flex items-center justify-center text-xs font-semibold">
                             {companyInitial(c.name)}
                           </div>
                           <div className="min-w-0">
-                            <div className="text-sm font-semibold text-[#0B0B0C] truncate">
+                            <div className="text-sm font-semibold text-ink truncate">
                               {c.name}
                             </div>
-                            <div className="text-xs text-[#6A6A74] truncate">
+                            <div className="text-xs text-ink-muted truncate">
                               {c.boardType}:{c.slug}
                             </div>
                           </div>
@@ -370,13 +388,13 @@ export const ChatView: React.FC = () => {
                             Add &amp; scrape now
                           </button>
                         ) : st.state === "adding" ? (
-                          <div className="text-xs text-[#6A6A74]">Scraping…</div>
+                          <div className="text-xs text-ink-muted">Scraping…</div>
                         ) : st.state === "done" ? (
-                          <div className="text-xs font-semibold text-[#059669]">
+                          <div className="text-xs font-semibold text-success">
                             Added ✓ — {st.note}
                           </div>
                         ) : (
-                          <div className="text-xs text-[#B91C1C]">
+                          <div className="text-xs text-danger-strong">
                             Failed — {st.note}
                           </div>
                         )}
@@ -389,7 +407,7 @@ export const ChatView: React.FC = () => {
                   (data.digest ? (
                     <SafeDigest markdown={data.digest} />
                   ) : (
-                    <div className="text-xs text-[#6A6A74]">
+                    <div className="text-xs text-ink-muted">
                       No digest yet — the nightly run is at 04:00 UTC.
                     </div>
                   ))}
@@ -398,7 +416,7 @@ export const ChatView: React.FC = () => {
                 {data.intent === "pipeline" && (
                   <div className="space-y-2">
                     {(data.applications ?? []).length === 0 ? (
-                      <div className="text-xs text-[#6A6A74]">
+                      <div className="text-xs text-ink-muted">
                         Nothing tracked yet — mark a role Interested in Discover or ask
                         me to track one.
                       </div>
@@ -407,17 +425,17 @@ export const ChatView: React.FC = () => {
                         <div
                           key={a.id}
                           onClick={() => openRoleSheet(a.job_uid)}
-                          className="bg-white rounded-xl p-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#FAFAFC]"
+                          className="bg-surface rounded-xl p-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-surface-subtle"
                         >
                           <div className="min-w-0">
-                            <div className="text-sm font-medium text-[#0B0B0C] truncate">
+                            <div className="text-sm font-medium text-ink truncate">
                               {a.title}
                             </div>
-                            <div className="text-xs text-[#6A6A74] truncate">
+                            <div className="text-xs text-ink-muted truncate">
                               {a.company} &middot; {daysAgo(a.updated_at)}
                             </div>
                           </div>
-                          <span className="mono text-[11px] px-2.5 py-0.5 rounded-full bg-[#F4F4F6] text-[#0B0B0C] shrink-0">
+                          <span className="mono text-xs-tight px-2.5 py-0.5 rounded-full bg-well text-ink shrink-0">
                             {a.status}
                           </span>
                         </div>
@@ -432,7 +450,7 @@ export const ChatView: React.FC = () => {
                   data.intent !== "add_company" && (
                   <div className="space-y-2">
                     {(data.jobs ?? []).length === 0 ? (
-                      <div className="text-xs text-[#6A6A74]">
+                      <div className="text-xs text-ink-muted">
                         No matches in the last 30 days — try different terms.
                       </div>
                     ) : (
@@ -445,24 +463,24 @@ export const ChatView: React.FC = () => {
                           <div
                             key={j.uid}
                             onClick={() => handleOpenJob(j.uid)}
-                            className="bg-white rounded-2xl p-3.5 space-y-2.5 cursor-pointer hover:shadow-sm transition-shadow"
+                            className="bg-surface rounded-2xl p-3.5 space-y-2.5 cursor-pointer hover:shadow-sm transition-shadow"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <div className="squircle w-8 h-8 shrink-0 flex items-center justify-center text-xs font-semibold">
+                                <div className="squircle ui-sq-8 shrink-0 flex items-center justify-center text-xs font-semibold">
                                   {companyInitial(j.company)}
                                 </div>
                                 <div className="min-w-0">
-                                  <div className="text-sm font-semibold text-[#0B0B0C] truncate">
+                                  <div className="text-sm font-semibold text-ink truncate">
                                     {j.title}
                                   </div>
-                                  <div className="text-xs text-[#6A6A74] truncate">
+                                  <div className="text-xs text-ink-muted truncate">
                                     {j.company} &middot; {firstCity(j.city, j.country)}
                                   </div>
                                 </div>
                               </div>
                               {j.fit != null && (
-                                <span className="mono text-xs font-semibold px-2 py-0.5 rounded-full bg-[#F4F4F6] text-[#0B0B0C] shrink-0">
+                                <span className="mono text-xs font-semibold px-2 py-0.5 rounded-full bg-well text-ink shrink-0">
                                   Fit {j.fit}
                                 </span>
                               )}
@@ -474,7 +492,7 @@ export const ChatView: React.FC = () => {
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 {trackState && trackState !== "saving" ? (
-                                  <span className="text-xs font-semibold text-[#059669]">
+                                  <span className="text-xs font-semibold text-success">
                                     Tracked as {trackState} ✓
                                   </span>
                                 ) : (
@@ -509,7 +527,7 @@ export const ChatView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => void openDraftHtml(j.uid)}
-                                  className="press px-3.5 py-1.5 rounded-full bg-[#F4F4F6] hover:bg-[#E7E7EC] text-xs font-semibold text-[#0B0B0C]"
+                                  className="press px-3.5 py-1.5 rounded-full bg-well hover:bg-well-hover text-xs font-semibold text-ink"
                                 >
                                   Open &amp; edit CV
                                 </button>
@@ -518,7 +536,7 @@ export const ChatView: React.FC = () => {
                                     href={href}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="press px-3.5 py-1.5 rounded-full bg-[#F4F4F6] hover:bg-[#E7E7EC] text-xs font-semibold text-[#0B0B0C]"
+                                    className="press px-3.5 py-1.5 rounded-full bg-well hover:bg-well-hover text-xs font-semibold text-ink"
                                   >
                                     Apply ↗
                                   </a>
@@ -545,7 +563,7 @@ export const ChatView: React.FC = () => {
               key={chip}
               type="button"
               onClick={() => void sendMessage(chip)}
-              className="press text-xs px-3.5 py-1.5 rounded-full bg-[#F4F4F6] hover:bg-[#E9E9EE] text-[#0B0B0C] font-medium"
+              className="press text-xs px-3.5 py-1.5 rounded-full bg-well hover:bg-well-hover text-ink font-medium"
             >
               {chip}
             </button>
@@ -558,23 +576,35 @@ export const ChatView: React.FC = () => {
             e.preventDefault();
             void sendMessage(input);
           }}
-          className="flex gap-2"
+          className="space-y-2"
         >
-          <input
-            ref={inputRef}
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about roles, pipeline, or draft a CV PDF…"
-            className="flex-1 min-w-0 bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-full px-4 py-2.5 text-sm outline-none transition-colors"
-          />
-          <button
-            type="submit"
-            disabled={sending || !input.trim()}
-            className="cobalt-btn px-5 py-2.5 rounded-full text-sm font-semibold"
-          >
-            Send
-          </button>
+          <div className="flex gap-2">
+            <input
+              ref={inputRef}
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Ask about roles, pipeline, or draft a CV PDF…"
+              className="flex-1 min-w-0 bg-well focus:bg-surface border border-transparent focus:border-primary rounded-full px-4 py-2.5 text-sm text-ink placeholder:text-ink-faint outline-none transition-colors"
+            />
+            <button
+              type="submit"
+              disabled={sending || !input.trim()}
+              className="cobalt-btn px-5 py-2.5 rounded-full text-sm font-semibold shrink-0"
+            >
+              Send
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 px-1">
+            <ModelPicker
+              size="xs"
+              dropUp
+              title="Simple queries use instant free rules; the selected model runs on open-ended prompts and CV drafts."
+            />
+            <span className="text-2xs text-ink-faint hidden sm:inline">
+              Quick queries use instant free rules &middot; Enter to send
+            </span>
+          </div>
         </form>
       </div>
     </section>

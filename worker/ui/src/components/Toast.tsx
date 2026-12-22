@@ -9,7 +9,7 @@ export const Toast: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 gloss-dark px-4 py-2.5 rounded-full text-xs sm:text-sm flex items-center gap-3.5 max-w-[92vw]"
+      className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 toast-pill px-4 py-2.5 rounded-full text-xs sm:text-sm flex items-center gap-3.5 max-w-[92vw]"
     >
       <span className="truncate">{state.toast.message}</span>
       {state.toast.undo && (
@@ -19,7 +19,7 @@ export const Toast: React.FC = () => {
             state.toast?.undo?.();
             dismissToast();
           }}
-          className="font-semibold text-[#5B8CFF] hover:underline shrink-0"
+          className="font-semibold text-accent-toast hover:underline shrink-0"
         >
           Undo
         </button>

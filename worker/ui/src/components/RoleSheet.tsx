@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { CompBreakdown, UnifiedRole } from "../types";
 import { useJobberStore } from "../hooks/useJobberStore";
 import { companyInitial, safeUrl, totalComp } from "../lib/sanitize";
+import { ModelPicker } from "./ModelPicker";
 
 interface RoleSheetProps {
   role: UnifiedRole;
@@ -105,14 +106,14 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="squircle w-10 h-10 shrink-0 flex items-center justify-center text-sm font-semibold">
+            <div className="squircle ui-sq-10 shrink-0 flex items-center justify-center text-sm font-semibold">
               {companyInitial(role.company)}
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-[#5C5C66] truncate">
+              <div className="text-xs font-semibold text-ink-3 truncate">
                 {role.company} &middot; {role.city}
               </div>
-              <h2 className="text-lg font-semibold tracking-[-0.02em] text-[#0B0B0C] leading-snug">
+              <h2 className="text-lg font-semibold tracking-[-0.02em] text-ink leading-snug">
                 {role.title}
               </h2>
             </div>
@@ -121,7 +122,7 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
             type="button"
             aria-label="Close panel"
             onClick={closeSheet}
-            className="press w-8 h-8 rounded-full bg-[#F2F2F4] hover:bg-[#E5E5E9] flex items-center justify-center text-base text-[#5C5C66] shrink-0"
+            className="press ui-sq-8 rounded-full bg-well hover:bg-well-hover flex items-center justify-center text-base text-ink-3 shrink-0"
           >
             &times;
           </button>
@@ -130,10 +131,10 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
         {/* Animated Connected-Circle Stage Stepper */}
         <div className="space-y-2 pt-1">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#6A6A74]">
+            <span className="text-xs font-medium text-ink-muted">
               Pipeline Progress
             </span>
-            <span className="text-xs font-semibold text-[#0B0B0C]">
+            <span className="text-xs font-semibold text-ink">
               {currentStageName}
             </span>
           </div>
@@ -154,23 +155,23 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
                   >
                     <span
                       className={[
-                        "stage-node w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold border-2",
+                        "stage-node w-6 h-6 rounded-full flex items-center justify-center text-2xs font-bold border-2",
                         current ? "current" : "",
                         done
-                          ? "bg-[#0B0B0C] border-[#0B0B0C] text-white"
-                          : "bg-white border-[#D1D1D6] text-[#8A8A8E] group-hover:border-[#0B0B0C]",
+                          ? "bg-primary border-primary text-primary-ink"
+                          : "bg-surface border-line-strong text-ink-faint group-hover:border-primary",
                       ].join(" ")}
                     >
                       {done && !current ? "✓" : idx + 1}
                     </span>
                     <span
                       className={[
-                        "text-[10px] leading-tight text-center truncate w-full",
+                        "text-2xs leading-tight text-center truncate w-full",
                         current
-                          ? "font-semibold text-[#0B0B0C]"
+                          ? "font-semibold text-ink"
                           : done
-                            ? "text-[#3A3A40]"
-                            : "text-[#8A8A8E]",
+                            ? "text-ink-2"
+                            : "text-ink-faint",
                       ].join(" ")}
                     >
                       {st.name}
@@ -183,11 +184,11 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
         </div>
 
         {/* Stored Editable Job Link */}
-        <div className="space-y-1.5 pt-2 border-t border-[#11111A]/[0.06]">
+        <div className="space-y-1.5 pt-2 border-t border-line/[0.08]">
           <div className="flex items-center justify-between">
             <label
               htmlFor="role-url-input"
-              className="text-xs font-medium text-[#6A6A74]"
+              className="text-xs font-medium text-ink-muted"
             >
               Job Link
             </label>
@@ -196,7 +197,7 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
                 href={safeHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs font-semibold text-[#0B0B0C] hover:underline"
+                className="text-xs font-semibold text-ink hover:underline"
               >
                 Open listing ↗
               </a>
@@ -208,24 +209,24 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
             value={role.url}
             onChange={(e) => updateRoleUrl(role.uid, e.target.value)}
             placeholder="https://company.com/jobs/..."
-            className="mono w-full bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-xl px-3 py-2 text-xs text-[#3A3A40] outline-none"
+            className="mono w-full bg-well focus:bg-surface border border-transparent focus:border-primary rounded-xl px-3 py-2 text-xs text-ink-2 outline-none"
           />
         </div>
 
         {/* Comp / Offer */}
-        <div className="space-y-2 pt-2 border-t border-[#11111A]/[0.06]">
+        <div className="space-y-2 pt-2 border-t border-line/[0.08]">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xs font-medium text-[#6A6A74]">
+            <span className="text-xs font-medium text-ink-muted">
               Comp / Offer (k/yr)
             </span>
-            <span className="mono text-sm font-bold text-[#0B0B0C]">
+            <span className="mono text-sm font-bold text-ink">
               Total: {role.comp.currency}
               {tc}k
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div>
-              <label className="text-xs text-[#8A8A8E] block mb-1">Curr</label>
+              <label className="text-xs text-ink-faint block mb-1">Curr</label>
               <select
                 value={role.comp.currency}
                 onChange={(e) =>
@@ -233,7 +234,7 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
                     currency: e.target.value as CompBreakdown["currency"],
                   })
                 }
-                className="w-full bg-[#F4F4F6] rounded-xl px-2 py-2 text-sm outline-none"
+                className="w-full bg-well rounded-xl px-2 py-2 text-sm outline-none"
               >
                 <option value="€">€</option>
                 <option value="£">£</option>
@@ -241,7 +242,7 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
               </select>
             </div>
             <div>
-              <label className="text-xs text-[#8A8A8E] block mb-1">Base</label>
+              <label className="text-xs text-ink-faint block mb-1">Base</label>
               <input
                 type="number"
                 min={0}
@@ -249,11 +250,11 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
                 onChange={(e) =>
                   handleCompChange({ base: Number(e.target.value) || 0 })
                 }
-                className="mono w-full bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-xl px-2.5 py-2 text-sm outline-none"
+                className="mono w-full bg-well focus:bg-surface border border-transparent focus:border-primary rounded-xl px-2.5 py-2 text-sm outline-none"
               />
             </div>
             <div>
-              <label className="text-xs text-[#8A8A8E] block mb-1">
+              <label className="text-xs text-ink-faint block mb-1">
                 Equity/yr
               </label>
               <input
@@ -263,11 +264,11 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
                 onChange={(e) =>
                   handleCompChange({ equity: Number(e.target.value) || 0 })
                 }
-                className="mono w-full bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-xl px-2.5 py-2 text-sm outline-none"
+                className="mono w-full bg-well focus:bg-surface border border-transparent focus:border-primary rounded-xl px-2.5 py-2 text-sm outline-none"
               />
             </div>
             <div>
-              <label className="text-xs text-[#8A8A8E] block mb-1">Bonus</label>
+              <label className="text-xs text-ink-faint block mb-1">Bonus</label>
               <input
                 type="number"
                 min={0}
@@ -275,15 +276,15 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
                 onChange={(e) =>
                   handleCompChange({ bonus: Number(e.target.value) || 0 })
                 }
-                className="mono w-full bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-xl px-2.5 py-2 text-sm outline-none"
+                className="mono w-full bg-well focus:bg-surface border border-transparent focus:border-primary rounded-xl px-2.5 py-2 text-sm outline-none"
               />
             </div>
           </div>
         </div>
 
         {/* Interview Steps Checklist */}
-        <div className="space-y-2 pt-2 border-t border-[#11111A]/[0.06]">
-          <span className="text-xs font-medium text-[#6A6A74] block">
+        <div className="space-y-2 pt-2 border-t border-line/[0.08]">
+          <span className="text-xs font-medium text-ink-muted block">
             Interview Steps
           </span>
           {role.steps.length > 0 && (
@@ -291,19 +292,19 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
               {role.steps.map((st, idx) => (
                 <label
                   key={`${idx}-${st.text}`}
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F4F4F6] hover:bg-[#ECECF0] cursor-pointer"
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-well hover:bg-well-active cursor-pointer"
                 >
                   <span
                     className={[
                       "flex items-center gap-2.5 text-sm min-w-0",
-                      st.done ? "line-through text-[#8A8A8E]" : "text-[#0B0B0C]",
+                      st.done ? "line-through text-ink-faint" : "text-ink",
                     ].join(" ")}
                   >
                     <input
                       type="checkbox"
                       checked={st.done}
                       onChange={() => toggleRoleStep(role.uid, idx)}
-                      className="accent-[#0B0B0C] w-4 h-4 shrink-0"
+                      className="accent-primary w-4 h-4 shrink-0"
                     />
                     <span className="truncate">{st.text}</span>
                   </span>
@@ -314,7 +315,7 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
                       e.preventDefault();
                       removeRoleStep(role.uid, idx);
                     }}
-                    className="text-xs text-[#8A8A8E] hover:text-[#DC2626] px-1 shrink-0"
+                    className="text-xs text-ink-faint hover:text-danger px-1 shrink-0"
                   >
                     &times;
                   </button>
@@ -328,11 +329,11 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
               value={newStep}
               onChange={(e) => setNewStep(e.target.value)}
               placeholder="Add step (e.g. System design, Hiring manager)…"
-              className="flex-1 min-w-0 bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-xl px-3 py-2 text-xs outline-none"
+              className="flex-1 min-w-0 bg-well focus:bg-surface border border-transparent focus:border-primary rounded-xl px-3 py-2 text-xs outline-none"
             />
             <button
               type="submit"
-              className="press px-3.5 py-2 rounded-xl bg-[#0B0B0C] text-white text-xs font-semibold"
+              className="press px-3.5 py-2 rounded-xl bg-primary text-primary-ink text-xs font-semibold"
             >
               Add
             </button>
@@ -340,10 +341,10 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
         </div>
 
         {/* Notes */}
-        <div className="space-y-1.5 pt-2 border-t border-[#11111A]/[0.06]">
+        <div className="space-y-1.5 pt-2 border-t border-line/[0.08]">
           <label
             htmlFor="role-notes-input"
-            className="text-xs font-medium text-[#6A6A74] block"
+            className="text-xs font-medium text-ink-muted block"
           >
             Notes
           </label>
@@ -354,13 +355,25 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
             onChange={(e) => handleNotesChange(e.target.value)}
             onBlur={handleNotesBlur}
             placeholder="Interviewers, topics asked, deadlines, negotiation notes…"
-            className="w-full bg-[#F4F4F6] focus:bg-white border border-transparent focus:border-[#0B0B0C] rounded-2xl p-3 text-sm leading-relaxed outline-none"
+            className="w-full bg-well focus:bg-surface border border-transparent focus:border-primary rounded-2xl p-3 text-sm leading-relaxed outline-none"
           />
         </div>
       </div>
 
-      {/* Footer: Build CV in Chat / Download CV PDF + Apply ↗ + Remove */}
-      <div className="shrink-0 px-5 py-3.5 border-t border-[#11111A]/[0.06] bg-[#F7F7F9]/80 flex items-center gap-2">
+      {/* Footer: Build CV / Download CV PDF + Apply ↗ + Remove */}
+      <div className="shrink-0 px-5 py-3.5 border-t border-line/[0.06] bg-surface-subtle/80 space-y-2">
+        {!role.isManual && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-2xs font-medium text-ink-muted">Draft model</span>
+            <ModelPicker
+              size="xs"
+              align="right"
+              dropUp
+              title="Model used when building a CV draft"
+            />
+          </div>
+        )}
+        <div className="flex items-center gap-2">
         {!role.isManual &&
           (role.cvReady ? (
             <button
@@ -393,7 +406,7 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
             Apply ↗
           </a>
         ) : (
-          <span className="flex-1 h-10 rounded-full bg-[#EAEAEF] text-[#8A8A8E] text-xs font-semibold flex items-center justify-center">
+          <span className="flex-1 h-10 rounded-full bg-well text-ink-faint text-xs font-semibold flex items-center justify-center">
             No Job Link
           </span>
         )}
@@ -403,10 +416,11 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
           title="Remove from pipeline"
           aria-label="Remove from pipeline"
           onClick={() => void removeRoleFromPipeline(role.uid)}
-          className="press h-10 w-10 rounded-full bg-[#F2F2F4] hover:bg-[#FEE2E2] text-[#DC2626] text-sm font-semibold flex items-center justify-center shrink-0"
+          className="press h-10 w-10 rounded-full bg-well hover:bg-danger-soft-hover text-danger text-sm font-semibold flex items-center justify-center shrink-0"
         >
           &times;
         </button>
+        </div>
       </div>
     </>
   );

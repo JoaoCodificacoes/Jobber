@@ -21,7 +21,7 @@ import { loadCv, loadCvSource, saveCv, type CvRecord } from "../facts.js";
 import { jobBrief, tailorSummary, type DraftContext, type TailorPatch } from "../draft.js";
 import { simulateAts, tokenize } from "../match.js";
 import { buildBullets, bulletRelevance, selectBullets } from "../tailor.js";
-import { PROVIDERS, decryptStoredKey, editByok, isProviderId, loadProviders, pickProvider, tailorSummaryByok } from "../byok.js";
+import { PROVIDERS, decryptStoredKey, editByok, isProviderId, loadProviders, pickProvider, sanitizeModel, tailorSummaryByok } from "../byok.js";
 import { CV_FONT_FILES, cvFontFaceCss, docSkills, docText, renderDocHtml, sanitizeDoc, tailorDoc, type CvDoc } from "./doc.js";
 import { assistPrompt, honestyCorpus, mergeAssist } from "./assist.js";
 
@@ -275,6 +275,7 @@ async function buildDraft(
   key: { uid: string; repost_hash: string },
   ctx: DraftContext,
   reqProvider: string | null,
+  reqModel: string | null,
   deps: CvDeps
 ): Promise<{ doc: CvDoc; tailoring: StoredTailoring } | Response> {
   let patch: TailorPatch = { summary: "", unsupported: false, skills_order: [], skills_promotions: [] };
@@ -285,8 +286,9 @@ async function buildDraft(
   if (byokRow) {
     try {
       const apiKey = await decryptStoredKey(env.DB, env.BYOK_MASTER_KEY!, me.profileId, byokRow);
-      patch = await tailorSummaryByok(byokRow.provider, apiKey, cv.doc, ctx, byokRow.model);
-      providerUsed = `${PROVIDERS[byokRow.provider].label} (${byokRow.model || PROVIDERS[byokRow.provider].model})`;
+      const model = reqModel || byokRow.model;
+      patch = await tailorSummaryByok(byokRow.provider, apiKey, cv.doc, ctx, model);
+      providerUsed = `${PROVIDERS[byokRow.provider].label} (${model || PROVIDERS[byokRow.provider].model})`;
     } catch (err) {
       byokError = String(err instanceof Error ? err.message : err).slice(0, 120);
     }
@@ -391,7 +393,7 @@ export async function handleDraft(
     if (request.method !== "GET" && request.method !== "HEAD") return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
     let doc = storedDoc();
     if (!doc) {
-      const built = await buildDraft(env, me, cv, key, await jobContext(env, me, key, job), null, deps);
+      const built = await buildDraft(env, me, cv, key, await jobContext(env, me, key, job), null, null, deps);
       if (built instanceof Response) return built;
       await storeDraft(env, me, key, built.doc, built.tailoring, await sha256Hex(JSON.stringify(cv.facts)));
       doc = built.doc;
@@ -442,7 +444,10 @@ export async function handleDraft(
   if (limited) return limited;
   const reqProvider = url.searchParams.get("provider");
   if (reqProvider && reqProvider !== "free" && !isProviderId(reqProvider)) return new Response("unknown provider", { status: 400 });
-  const built = await buildDraft(env, me, cv, key, await jobContext(env, me, key, job), reqProvider, deps);
+  const reqModelRaw = url.searchParams.get("model");
+  const reqModel = sanitizeModel(reqModelRaw);
+  if (reqModelRaw && reqModelRaw.trim() && !reqModel) return new Response("invalid model", { status: 400 });
+  const built = await buildDraft(env, me, cv, key, await jobContext(env, me, key, job), reqProvider, reqModel, deps);
   if (built instanceof Response) return built;
   await storeDraft(env, me, key, built.doc, built.tailoring, await sha256Hex(JSON.stringify(cv.facts)));
   return json(draftPayload(key.uid, job, built.doc, built.tailoring, Math.floor(Date.now() / 1000)));

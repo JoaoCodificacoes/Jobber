@@ -1,0 +1,238 @@
+/*
+ * Semantic theme tokens (RGB triplets so Tailwind opacity modifiers work).
+ *
+ * To add a new theme later:
+ *   1. Add a [data-theme="<id>"] block below defining the tokens (and color-scheme).
+ *   2. Register a matching entry in THEMES inside src/lib/preferences.ts.
+ *   No component edits are required.
+ */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --canvas: 255 255 255;          /* #FFFFFF */
+  --surface: 255 255 255;         /* #FFFFFF */
+  --surface-subtle: 247 247 249;  /* #F7F7F9 */
+  --well: 244 244 246;            /* #F4F4F6 */
+  --well-hover: 231 231 236;      /* #E7E7EC */
+  --well-active: 236 236 240;     /* #ECECF0 */
+
+  /* Typography */
+  --ink: 11 11 12;                /* #0B0B0C */
+  --ink-2: 58 58 64;              /* #3A3A40 */
+  --ink-3: 92 92 102;             /* #5C5C66 */
+  --ink-muted: 106 106 116;       /* #6A6A74 */
+  --ink-faint: 138 138 142;       /* #8A8A8E */
+
+  /* Primary & accent */
+  --primary: 11 11 12;            /* #0B0B0C */
+  --primary-ink: 255 255 255;     /* #FFFFFF */
+  --accent: 30 91 255;            /* #1E5BFF */
+  --accent-strong: 23 71 214;     /* #1747D6 */
+  --accent-soft: 238 243 255;     /* #EEF3FF */
+  --accent-toast: 91 140 255;     /* #5B8CFF */
+
+  /* Status */
+  --danger: 220 38 38;            /* #DC2626 */
+  --danger-strong: 185 28 28;     /* #B91C1C */
+  --danger-soft: 254 242 242;     /* #FEF2F2 */
+  --danger-soft-hover: 254 226 226; /* #FEE2E2 */
+  --success: 5 150 105;           /* #059669 */
+  --success-soft: 227 245 232;    /* #E3F5E8 */
+  --success-ink: 10 110 47;       /* #0A6E2F */
+
+  /* Borders & hairlines */
+  --line: 17 17 26;               /* used with alpha, e.g. border-line/[0.06] */
+  --line-strong: 209 209 214;     /* #D1D1D6 */
+  --scrim: 11 11 12;              /* modal/sheet backdrop base */
+
+  /* Non-RGB component surfaces & elevation */
+  --dot-color: rgba(11, 11, 12, 0.085);
+  --topbar-bg: rgba(255, 255, 255, 0.78);
+  --topbar-border: rgba(17, 17, 26, 0.06);
+
+  --shadow-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 0 0 1px rgba(17, 17, 26, 0.065),
+    0 1px 2px rgba(17, 17, 26, 0.04),
+    0 8px 20px -10px rgba(17, 17, 26, 0.10),
+    0 24px 48px -28px rgba(30, 40, 70, 0.13);
+
+  --shadow-well: inset 0 1px 2px rgba(17, 17, 26, 0.05);
+  --well-over-bg: rgba(30, 91, 255, 0.09);
+  --well-over-ring: rgba(30, 91, 255, 0.45);
+
+  --shadow-p-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 0 0 1px rgba(17, 17, 26, 0.065),
+    0 2px 6px -2px rgba(17, 17, 26, 0.06),
+    0 10px 22px -12px rgba(30, 40, 70, 0.10);
+
+  --shadow-p-card-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 0 0 1px rgba(17, 17, 26, 0.09),
+    0 14px 28px -12px rgba(30, 40, 70, 0.16);
+
+  /* Sculpted buttons, badges & offer highlight */
+  --squircle-bg: linear-gradient(180deg, #27272B 0%, #0B0B0C 100%);
+  --squircle-ink: #FFFFFF;
+  --squircle-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.24),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.5),
+    0 6px 14px -6px rgba(0, 0, 0, 0.55);
+
+  --primary-btn-bg: linear-gradient(180deg, #27272C 0%, #0B0B0C 100%);
+  --primary-btn-ink: #FFFFFF;
+  --primary-btn-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(0, 0, 0, 0.22),
+    0 10px 20px -10px rgba(0, 0, 0, 0.48);
+  --primary-btn-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 14px 26px -10px rgba(0, 0, 0, 0.56);
+  --primary-btn-hover-filter: brightness(1.14);
+
+  --offer-bg: linear-gradient(180deg, #27272C 0%, #0B0B0C 100%);
+  --offer-ink: #FFFFFF;
+  --offer-badge-bg: rgba(255, 255, 255, 0.2);
+  --offer-border: rgba(255, 255, 255, 0.2);
+
+  --toast-bg: linear-gradient(180deg, #242428 0%, #0B0B0C 100%);
+  --toast-ink: #FFFFFF;
+  --toast-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 10px 22px -10px rgba(0, 0, 0, 0.55);
+
+  --stage-track: rgba(17, 17, 26, 0.10);
+  --stage-current-ring: rgba(11, 11, 12, 0.10);
+
+  --skeleton-a: #ECECEF;
+  --skeleton-b: #F7F7F9;
+
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%235C5C66' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
+  --cover-blob-1: #B8D4FF;
+  --cover-blob-2: #D9E6FF;
+  --cover-blob-3: #C7E8F9;
+  --cover-blob-opacity: 0.62;
+  --cta-breathe-a: rgba(11, 11, 12, 0.45);
+  --cta-breathe-b: rgba(11, 11, 12, 0.55);
+  --cta-breathe-ring: rgba(11, 11, 12, 0.16);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --canvas: 11 11 14;             /* #0B0B0E */
+  --surface: 21 21 26;            /* #15151A */
+  --surface-subtle: 17 17 21;     /* #111115 */
+  --well: 30 30 37;               /* #1E1E25 */
+  --well-hover: 42 42 52;         /* #2A2A34 */
+  --well-active: 36 36 45;        /* #24242D */
+
+  /* Typography */
+  --ink: 244 244 246;             /* #F4F4F6 */
+  --ink-2: 209 209 216;           /* #D1D1D8 */
+  --ink-3: 170 170 182;           /* #AAAAB6 */
+  --ink-muted: 148 148 160;       /* #9494A0 */
+  --ink-faint: 120 120 134;       /* #787886 */
+
+  /* Primary & accent */
+  --primary: 244 244 246;         /* #F4F4F6 */
+  --primary-ink: 11 11 14;        /* #0B0B0E */
+  --accent: 108 156 255;          /* #6C9CFF */
+  --accent-strong: 142 180 255;   /* #8EB4FF */
+  --accent-soft: 28 42 74;        /* #1C2A4A */
+  --accent-toast: 142 180 255;    /* #8EB4FF */
+
+  /* Status */
+  --danger: 248 113 113;          /* #F87171 */
+  --danger-strong: 252 165 165;   /* #FCA5A5 */
+  --danger-soft: 58 22 26;        /* #3A161A */
+  --danger-soft-hover: 78 28 33;  /* #4E1C21 */
+  --success: 52 211 153;          /* #34D399 */
+  --success-soft: 18 52 38;       /* #123426 */
+  --success-ink: 110 231 183;     /* #6EE7B7 */
+
+  /* Borders & hairlines */
+  --line: 255 255 255;            /* used with alpha, e.g. border-line/[0.08] */
+  --line-strong: 66 66 78;        /* #42424E */
+  --scrim: 0 0 0;
+
+  /* Non-RGB component surfaces & elevation */
+  --dot-color: rgba(255, 255, 255, 0.06);
+  --topbar-bg: rgba(11, 11, 14, 0.80);
+  --topbar-border: rgba(255, 255, 255, 0.08);
+
+  --shadow-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 12px 28px -12px rgba(0, 0, 0, 0.55);
+
+  --shadow-well: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+  --well-over-bg: rgba(108, 156, 255, 0.14);
+  --well-over-ring: rgba(108, 156, 255, 0.55);
+
+  --shadow-p-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 2px 6px -2px rgba(0, 0, 0, 0.45),
+    0 10px 22px -12px rgba(0, 0, 0, 0.55);
+
+  --shadow-p-card-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 14px 28px -12px rgba(0, 0, 0, 0.70);
+
+  /* Sculpted buttons, badges & offer highlight */
+  --squircle-bg: linear-gradient(180deg, #2D2D36 0%, #1B1B22 100%);
+  --squircle-ink: #F4F4F6;
+  --squircle-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 4px 12px -4px rgba(0, 0, 0, 0.65);
+
+  --primary-btn-bg: linear-gradient(180deg, #FFFFFF 0%, #E4E4EA 100%);
+  --primary-btn-ink: #0B0B0E;
+  --primary-btn-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 10px 22px -10px rgba(0, 0, 0, 0.7);
+  --primary-btn-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 14px 26px -10px rgba(0, 0, 0, 0.8);
+  --primary-btn-hover-filter: brightness(0.95);
+
+  --offer-bg: linear-gradient(160deg, #1E3A7A 0%, #14224A 100%);
+  --offer-ink: #F4F7FF;
+  --offer-badge-bg: rgba(255, 255, 255, 0.18);
+  --offer-border: rgba(255, 255, 255, 0.18);
+
+  --toast-bg: linear-gradient(180deg, #272730 0%, #1B1B22 100%);
+  --toast-ink: #F4F4F6;
+  --toast-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 12px 26px -10px rgba(0, 0, 0, 0.75);
+
+  --stage-track: rgba(255, 255, 255, 0.14);
+  --stage-current-ring: rgba(244, 244, 246, 0.16);
+
+  --skeleton-a: #22222A;
+  --skeleton-b: #2D2D38;
+
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23AAAAB6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
+  --cover-blob-1: #1E3A8A;
+  --cover-blob-2: #312E81;
+  --cover-blob-3: #0C4A6E;
+  --cover-blob-opacity: 0.42;
+  --cta-breathe-a: rgba(255, 255, 255, 0.14);
+  --cta-breathe-b: rgba(255, 255, 255, 0.22);
+  --cta-breathe-ring: rgba(255, 255, 255, 0.12);
+}

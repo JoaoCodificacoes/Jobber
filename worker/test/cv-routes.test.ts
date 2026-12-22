@@ -119,6 +119,7 @@ describe("CV routes", () => {
     expect(draft.doc.sections.find((s) => s.kind === "skills")!.groups![0].items).toEqual(["Bernoulli numbers", "Notes"]);
     // Lighter prompt: no full facts JSON in the tailoring call.
     expect(log.at(-1)!.user).not.toContain('"experience"');
+    expect((await call(e, "POST", "/draft/greenhouse%3Aengines%7C1?model=not%20a%20model")).status).toBe(400);
 
     const calls = log.length;
     draft.doc.sections[0].text = "Hand-edited summary.";

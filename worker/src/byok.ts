@@ -13,14 +13,64 @@ import { buildPrompt, parseTailorResponse, type DraftContext, type TailorPatch }
 
 export type ProviderId = "anthropic" | "gemini" | "grok" | "mistral" | "openai";
 
-// Default models; model IDs drift, so each can be overridden per provider
-// (ai_providers.model). Cheaper Anthropic option: "claude-haiku-5-5".
-export const PROVIDERS: Record<ProviderId, { label: string; model: string }> = {
-  anthropic: { label: "Anthropic (Claude)", model: "claude-sonnet-5-5" },
-  gemini: { label: "Google (Gemini)", model: "gemini-2.5-flash" },
-  grok: { label: "xAI (Grok)", model: "grok-4-fast" },
-  mistral: { label: "Mistral", model: "mistral-small-latest" },
-  openai: { label: "OpenAI", model: "gpt-5-mini" },
+export interface ProviderModelOption {
+  id: string;
+  label: string;
+  tier?: string;
+}
+
+// Default & curated models per provider; ordered flagship -> fast.
+// Model IDs drift over time, so users can also enter and verify a custom ID.
+export const PROVIDERS: Record<ProviderId, { label: string; model: string; models: ProviderModelOption[] }> = {
+  anthropic: {
+    label: "Anthropic (Claude)",
+    model: "claude-sonnet-5-5",
+    models: [
+      { id: "claude-fable-5-2", label: "Claude Fable 5.2", tier: "frontier" },
+      { id: "claude-opus-5-5", label: "Claude Opus 5.5", tier: "flagship" },
+      { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", tier: "balanced" },
+      { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", tier: "fast" },
+    ],
+  },
+  gemini: {
+    label: "Google (Gemini)",
+    model: "gemini-2.5-flash",
+    models: [
+      { id: "gemini-4-neon", label: "Gemini 4 Neon", tier: "flagship" },
+      { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", tier: "balanced" },
+      { id: "gemini-3.1-pro-preview", label: "Gemini 3.1 Pro", tier: "reasoning" },
+      { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", tier: "fast" },
+    ],
+  },
+  grok: {
+    label: "xAI (Grok)",
+    model: "grok-4-fast",
+    models: [
+      { id: "grok-4.7", label: "Grok 4.7", tier: "flagship" },
+      { id: "grok-4.6", label: "Grok 4.6", tier: "balanced" },
+      { id: "grok-4-fast", label: "Grok 4 Fast", tier: "fast" },
+    ],
+  },
+  mistral: {
+    label: "Mistral",
+    model: "mistral-small-latest",
+    models: [
+      { id: "mistral-large-latest", label: "Mistral Large (latest)", tier: "flagship" },
+      { id: "mistral-small-latest", label: "Mistral Small (latest)", tier: "balanced" },
+      { id: "ministral-3-14b", label: "Ministral 3 14B", tier: "fast" },
+    ],
+  },
+  openai: {
+    label: "OpenAI",
+    model: "gpt-5-mini",
+    models: [
+      { id: "gpt-6.3-astra", label: "GPT-6.3 Astra", tier: "flagship" },
+      { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", tier: "balanced" },
+      { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", tier: "fast" },
+      { id: "gpt-6-luna", label: "GPT-6 Luna", tier: "lightweight" },
+      { id: "gpt-5-mini", label: "GPT-5 Mini", tier: "legacy" },
+    ],
+  },
 };
 
 // OpenAI-compatible chat-completions endpoints per non-Anthropic provider.
@@ -145,7 +195,13 @@ export async function decryptStoredKey(
   const apiKey = await decryptApiKey(secret, row.key_b64, profileId, row.provider);
   if (isLegacyCiphertext(row.key_b64)) {
     try {
-      await saveProvider(db, profileId, row.provider, await encryptApiKey(secret, apiKey, profileId, row.provider));
+      await saveProvider(
+        db,
+        profileId,
+        row.provider,
+        await encryptApiKey(secret, apiKey, profileId, row.provider),
+        row.model ?? null
+      );
     } catch {
       // keep the legacy value; it will be retried on next use
     }
@@ -222,6 +278,11 @@ export async function setDefaultProvider(
       .bind(profileId, provider),
   ]);
   return true;
+}
+
+// Clear the profile's default BYOK provider so the UI defaults back to Free.
+export async function clearDefaultProvider(db: D1Database, profileId: number): Promise<void> {
+  await db.prepare("UPDATE ai_providers SET is_default = 0 WHERE profile_id = ?").bind(profileId).run();
 }
 
 export async function deleteProvider(
@@ -312,8 +373,8 @@ export async function tailorSummaryByok(
   return patch;
 }
 
-/** Raw system+user chat call via the user's own key (used by /draft/:uid/edit). */
-export async function editByok(
+/** Raw system+user chat call via the user's own key. */
+export async function callByokText(
   provider: ProviderId,
   apiKey: string,
   system: string,
@@ -324,4 +385,67 @@ export async function editByok(
   return provider === "anthropic"
     ? callAnthropic(apiKey, model, system, user)
     : callOpenAiCompatible(OPENAI_COMPATIBLE_ENDPOINTS[provider], apiKey, model, system, user);
+}
+
+/** Raw system+user chat call via the user's own key (used by /draft/:uid/edit). */
+export const editByok = callByokText;
+
+export interface ModelCheckResult {
+  valid: boolean;
+  reason?: string;
+  /** True when the failure was transient/network/5xx so the UI may offer a manual override. */
+  transient?: boolean;
+}
+
+/**
+ * Verifies a custom model ID against the provider's read-only models metadata
+ * endpoint (zero token spend, keys always passed via headers).
+ */
+export async function verifyProviderModel(
+  provider: ProviderId,
+  apiKey: string,
+  model: string,
+  fetchFn: typeof fetch = fetch
+): Promise<ModelCheckResult> {
+  const clean = sanitizeModel(model);
+  if (!clean) {
+    return { valid: false, reason: "Invalid model ID — use letters, numbers, . _ - / :" };
+  }
+  const target = provider === "gemini" ? clean.replace(/^models\//, "") : clean;
+  if (!target) {
+    return { valid: false, reason: "Invalid model ID — use letters, numbers, . _ - / :" };
+  }
+  const encoded = encodeURIComponent(target);
+  let url: string;
+  let headers: Record<string, string>;
+  if (provider === "anthropic") {
+    url = `https://api.anthropic.com/v1/models/${encoded}`;
+    headers = { "x-api-key": apiKey, "anthropic-version": "2023-06-01" };
+  } else if (provider === "gemini") {
+    url = `https://generativelanguage.googleapis.com/v1beta/models/${encoded}`;
+    headers = { "x-goog-api-key": apiKey };
+  } else if (provider === "grok") {
+    url = `https://api.x.ai/v1/models/${encoded}`;
+    headers = { authorization: `Bearer ${apiKey}` };
+  } else if (provider === "mistral") {
+    url = `https://api.mistral.ai/v1/models/${encoded}`;
+    headers = { authorization: `Bearer ${apiKey}` };
+  } else {
+    url = `https://api.openai.com/v1/models/${encoded}`;
+    headers = { authorization: `Bearer ${apiKey}` };
+  }
+
+  try {
+    const res = await fetchFn(url, { method: "GET", headers });
+    if (res.ok) return { valid: true };
+    if (res.status === 404 || res.status === 400) {
+      return { valid: false, reason: `Model "${clean}" was not found for ${PROVIDERS[provider].label}.` };
+    }
+    if (res.status === 401 || res.status === 403) {
+      return { valid: false, reason: "Your saved API key was rejected or cannot access this model." };
+    }
+    return { valid: false, reason: `Provider returned HTTP ${res.status} — try again.`, transient: true };
+  } catch {
+    return { valid: false, reason: "Could not reach provider to verify model.", transient: true };
+  }
 }
