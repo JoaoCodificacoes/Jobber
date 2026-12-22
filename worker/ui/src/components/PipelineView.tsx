@@ -33,13 +33,13 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
         className={[
-          "p-card cobalt-grad cursor-pointer p-4 space-y-2.5",
+          "p-card offer-card cursor-pointer p-4 space-y-2.5",
           isDragging ? "dragging" : "",
         ].join(" ")}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-6 h-6 rounded-md bg-white/20 flex items-center justify-center text-xs font-bold shrink-0">
+            <div className="ui-sq-6 rounded-md bg-[var(--offer-badge-bg)] flex items-center justify-center text-xs font-bold shrink-0">
               {companyInitial(role.company)}
             </div>
             <span className="text-xs font-semibold truncate">{role.company}</span>
@@ -53,7 +53,7 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
         </div>
         <div className="text-sm font-semibold leading-snug">{role.title}</div>
         <div className="text-xs opacity-80 truncate">{role.city}</div>
-        <div className="flex items-center justify-between pt-1 text-xs opacity-80 border-t border-white/20">
+        <div className="flex items-center justify-between pt-1 text-xs opacity-80 border-t border-[var(--offer-border)]">
           <span>
             {role.steps.length ? `${doneCount}/${role.steps.length} steps` : "Offer"}
           </span>
@@ -76,40 +76,40 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="squircle w-6 h-6 flex items-center justify-center text-[11px] font-semibold shrink-0">
+          <div className="squircle ui-sq-6 flex items-center justify-center text-xs-tight font-semibold shrink-0">
             {companyInitial(role.company)}
           </div>
-          <span className="text-xs font-semibold text-[#3A3A40] truncate">
+          <span className="text-xs font-semibold text-ink-2 truncate">
             {role.company}
           </span>
         </div>
         {tc > 0 ? (
-          <span className="mono text-xs font-semibold text-[#0B0B0C] shrink-0">
+          <span className="mono text-xs font-semibold text-ink shrink-0">
             {role.comp.currency}
             {tc}k
           </span>
         ) : role.fit != null ? (
-          <span className="mono text-[11px] font-medium text-[#6A6A74] shrink-0">
+          <span className="mono text-xs-tight font-medium text-ink-muted shrink-0">
             Fit {role.fit}
           </span>
         ) : null}
       </div>
-      <div className="text-sm font-medium text-[#0B0B0C] leading-snug">
+      <div className="text-sm font-medium text-ink leading-snug">
         {role.title}
       </div>
-      <div className="text-xs text-[#6A6A74] truncate">{role.city}</div>
+      <div className="text-xs text-ink-muted truncate">{role.city}</div>
       {nextStep && (
-        <div className="text-xs text-[#3A3A40] bg-[#F4F4F6] rounded-xl px-2.5 py-1.5 truncate">
+        <div className="text-xs text-ink-2 bg-well rounded-xl px-2.5 py-1.5 truncate">
           Next: {nextStep.text}
         </div>
       )}
-      <div className="flex items-center justify-between pt-1 text-xs text-[#8A8A8E]">
+      <div className="flex items-center justify-between pt-1 text-xs text-ink-faint">
         <span>
           {role.steps.length ? `${doneCount}/${role.steps.length} steps` : "No steps"}
         </span>
         <div className="flex items-center gap-2">
           {role.cvReady && (
-            <span className="mono text-[10px] font-semibold text-[#0B0B0C]">CV</span>
+            <span className="mono text-2xs font-semibold text-ink">CV</span>
           )}
           {role.notes ? <span className="italic">Notes</span> : null}
         </div>
@@ -216,13 +216,13 @@ export const PipelineView: React.FC = () => {
   const mobileItems = rolesByStage.get(activeMobileStage) ?? [];
 
   return (
-    <section className="view-in flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-7 py-6 space-y-5">
+    <section className="view-in w-full max-w-[1440px] mx-auto px-4 sm:px-7 py-6 space-y-5">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 w-full sm:w-auto">
           <div className="lj-card !rounded-2xl px-3.5 py-2 flex items-center gap-2 flex-1 sm:w-64">
             <svg
-              className="w-4 h-4 text-[#8A8A8E] shrink-0"
+              className="ui-icon-md text-ink-faint shrink-0"
               fill="none"
               stroke="currentColor"
               strokeWidth={2}
@@ -236,7 +236,7 @@ export const PipelineView: React.FC = () => {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter pipeline or notes…"
-              className="w-full bg-transparent text-sm text-[#0B0B0C] placeholder-[#8A8A8E] outline-none"
+              className="w-full bg-transparent text-sm text-ink placeholder:text-ink-faint outline-none"
             />
           </div>
         </div>
@@ -245,7 +245,7 @@ export const PipelineView: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowStageForm((v) => !v)}
-            className="press lj-card !rounded-full h-9 px-4 text-xs font-semibold text-[#0B0B0C]"
+            className="press lj-card !rounded-full h-9 px-4 text-xs font-semibold text-ink"
           >
             + Stage
           </button>
@@ -271,7 +271,7 @@ export const PipelineView: React.FC = () => {
             value={newStageName}
             onChange={(e) => setNewStageName(e.target.value)}
             placeholder="Stage name (e.g. Take-Home, System Design, Negotiating)…"
-            className="flex-1 min-w-0 bg-[#F4F4F6] rounded-xl px-3.5 py-2 text-sm outline-none"
+            className="flex-1 min-w-0 bg-well rounded-xl px-3.5 py-2 text-sm outline-none"
           />
           <div className="flex gap-2">
             <button
@@ -286,7 +286,7 @@ export const PipelineView: React.FC = () => {
                 setShowStageForm(false);
                 setNewStageName("");
               }}
-              className="press h-9 px-3 rounded-xl bg-[#F4F4F6] text-[#5C5C66] text-xs font-medium"
+              className="press h-9 px-3 rounded-xl bg-well text-ink-3 text-xs font-medium"
             >
               Cancel
             </button>
@@ -307,8 +307,8 @@ export const PipelineView: React.FC = () => {
               className={[
                 "press px-3.5 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5",
                 active
-                  ? "bg-[#0B0B0C] text-white"
-                  : "lj-card !rounded-full text-[#5C5C66]",
+                  ? "bg-primary text-primary-ink"
+                  : "lj-card !rounded-full text-ink-3",
               ].join(" ")}
             >
               <span>{st.name}</span>
@@ -342,7 +342,7 @@ export const PipelineView: React.FC = () => {
             />
           ))
         ) : (
-          <div className="py-10 text-center text-sm text-[#6A6A74] lj-card">
+          <div className="py-10 text-center text-sm text-ink-muted lj-card">
             No roles in this stage.
           </div>
         )}
@@ -363,7 +363,7 @@ export const PipelineView: React.FC = () => {
                   key={st.id}
                   className="flex-1 min-w-[240px] max-w-[340px]"
                 >
-                  <div className="pointer-events-auto flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#F4F4F6]/85 backdrop-blur-xl shadow-[0_1px_2px_rgba(17,17,26,0.06)] ring-1 ring-[#11111A]/[0.06]">
+                  <div className="pointer-events-auto flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-well/85 backdrop-blur-xl shadow-[0_1px_2px_rgba(17,17,26,0.06)] ring-1 ring-line/[0.08]">
                     <input
                       aria-label={`Rename stage ${st.name}`}
                       defaultValue={st.name}
@@ -377,15 +377,15 @@ export const PipelineView: React.FC = () => {
                         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
                       }}
                       title="Click to rename stage"
-                      className="bg-transparent font-semibold text-sm tracking-[-0.01em] text-[#0B0B0C] focus:bg-white focus:px-2 py-0.5 rounded-lg outline-none w-full min-w-0"
+                      className="bg-transparent font-semibold text-sm tracking-[-0.01em] text-ink focus:bg-surface focus:px-2 py-0.5 rounded-lg outline-none w-full min-w-0"
                     />
                     <div className="flex items-center gap-1 shrink-0">
                       <span
                         className={[
                           "mono text-xs px-2 py-0.5 rounded-full",
                           isOffer
-                            ? "bg-[#EEF3FF] text-[#1747D6] font-semibold"
-                            : "bg-white text-[#5C5C66]",
+                            ? "bg-accent-soft text-accent-strong font-semibold"
+                            : "bg-surface text-ink-3",
                         ].join(" ")}
                       >
                         {items.length}
@@ -395,7 +395,7 @@ export const PipelineView: React.FC = () => {
                           type="button"
                           onClick={() => deleteStage(st.id)}
                           title="Remove empty stage"
-                          className="text-xs text-[#8A8A8E] hover:text-[#DC2626] px-1"
+                          className="text-xs text-ink-faint hover:text-danger px-1"
                         >
                           &times;
                         </button>
@@ -463,7 +463,7 @@ export const PipelineView: React.FC = () => {
                     />
                   ))
                 ) : (
-                  <div className="h-24 rounded-2xl border border-dashed border-[#11111A]/15 flex items-center justify-center text-xs text-[#8A8A8E]">
+                  <div className="h-24 rounded-2xl border border-dashed border-line/15 flex items-center justify-center text-xs text-ink-faint">
                     Drop role here
                   </div>
                 )}
@@ -480,7 +480,7 @@ export const PipelineView: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowClosed((v) => !v)}
-            className="text-xs font-medium text-[#6A6A74] hover:text-[#0B0B0C] flex items-center gap-1.5"
+            className="text-xs font-medium text-ink-muted hover:text-ink flex items-center gap-1.5"
           >
             <span>{showClosed ? "Hide" : "Show"} closed roles</span>
             <span className="mono opacity-75">({closedRoles.length})</span>
@@ -494,15 +494,15 @@ export const PipelineView: React.FC = () => {
                   className="lj-card cursor-pointer p-4 flex items-center justify-between gap-3 opacity-80 hover:opacity-100"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[#5C5C66] truncate">
+                    <div className="text-xs font-semibold text-ink-3 truncate">
                       {r.company}
                     </div>
-                    <div className="text-sm font-medium text-[#0B0B0C] truncate">
+                    <div className="text-sm font-medium text-ink truncate">
                       {r.title}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="mono text-[11px] px-2.5 py-0.5 rounded-full bg-[#F4F4F6] text-[#6A6A74]">
+                    <span className="mono text-xs-tight px-2.5 py-0.5 rounded-full bg-well text-ink-muted">
                       {r.backendStatus}
                     </span>
                     <button
@@ -513,7 +513,7 @@ export const PipelineView: React.FC = () => {
                         e.stopPropagation();
                         void removeRoleFromPipeline(r.uid);
                       }}
-                      className="press w-7 h-7 rounded-full bg-[#F2F2F4] hover:bg-[#FEE2E2] text-[#8A8A8E] hover:text-[#DC2626] text-sm font-semibold flex items-center justify-center"
+                      className="press ui-sq-7 rounded-full bg-well hover:bg-danger-soft-hover text-ink-faint hover:text-danger text-sm font-semibold flex items-center justify-center"
                     >
                       &times;
                     </button>

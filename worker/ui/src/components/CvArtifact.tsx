@@ -5,6 +5,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { applyOps, flatOrderFromOps, type EditOp } from "../lib/edit-ops";
+import { draftAiQuery, useJobberStore } from "../hooks/useJobberStore";
+import { ModelPicker } from "./ModelPicker";
+import type { AiSelection } from "../types";
 
 interface Coverage {
   score: number;
@@ -15,6 +18,7 @@ interface Coverage {
 interface Props {
   uid: string;
   regenerate: boolean;
+  ai?: AiSelection;
   onClose: () => void;
   onToast: (message: string) => void;
   onAuthLost: () => void;
@@ -60,7 +64,9 @@ function parseDraftHtml(html: string): Parsed {
 
 const CHIPS = ["shorter", "lead with payments", "put Java first"];
 
-export const CvArtifact: React.FC<Props> = ({ uid, regenerate, onClose, onToast, onAuthLost }) => {
+export const CvArtifact: React.FC<Props> = ({ uid, regenerate, ai, onClose, onToast, onAuthLost }) => {
+  const { state } = useJobberStore();
+  const initialAiRef = useRef<AiSelection>(ai ?? state.selectedAi);
   const [, setHtml] = useState<string>("");
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const [loading, setLoading] = useState(true);
@@ -88,7 +94,11 @@ export const CvArtifact: React.FC<Props> = ({ uid, regenerate, onClose, onToast,
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch(`/draft/${encodeURIComponent(uid)}`, { method: regenerate ? "POST" : "GET" }, onAuthLost);
+      const res = await apiFetch(
+        `/draft/${encodeURIComponent(uid)}${draftAiQuery(initialAiRef.current)}`,
+        { method: regenerate ? "POST" : "GET" },
+        onAuthLost
+      );
       const text = await res.text();
       setHtml(text);
       const p = parseDraftHtml(text);
@@ -173,7 +183,14 @@ export const CvArtifact: React.FC<Props> = ({ uid, regenerate, onClose, onToast,
           {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ block, instruction: text }),
+            body: JSON.stringify({
+              block,
+              instruction: text,
+              provider: state.selectedAi.provider,
+              ...(state.selectedAi.provider !== "free" && state.selectedAi.model
+                ? { model: state.selectedAi.model }
+                : {}),
+            }),
             signal: controller.signal,
           },
           onAuthLost
@@ -237,7 +254,7 @@ export const CvArtifact: React.FC<Props> = ({ uid, regenerate, onClose, onToast,
         abortRef.current = null;
       }
     },
-    [uid, streaming, summary, onAuthLost, onToast, flipBefore, flipAfter]
+    [uid, streaming, summary, state.selectedAi, onAuthLost, onToast, flipBefore, flipAfter]
   );
 
   const stop = useCallback(() => {
@@ -283,12 +300,12 @@ export const CvArtifact: React.FC<Props> = ({ uid, regenerate, onClose, onToast,
   const cursorVisible = streaming;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-stretch justify-center" role="dialog" aria-label="CV artifact">
-      <div className="w-full max-w-6xl h-full flex flex-col sm:flex-row bg-[#F7F7F8] overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-scrim/55 flex items-stretch justify-center" role="dialog" aria-label="CV artifact">
+      <div className="w-full max-w-6xl h-full flex flex-col sm:flex-row bg-surface-subtle overflow-hidden">
         {/* A4 page */}
         <div className="flex-1 overflow-auto p-4 sm:p-8 flex justify-center">
           {loading ? (
-            <p className="mono text-xs text-[#6A6A74] self-center">Building your CV draft…</p>
+            <p className="mono text-xs text-ink-muted self-center">Building your CV draft…</p>
           ) : (
             <div className="cv-page bg-white shadow-[0_2px_24px_rgba(0,0,0,0.14)] w-[210mm] min-h-[297mm] p-[12.7mm]">
               <style>{parsed?.head}</style>
@@ -356,54 +373,58 @@ export const CvArtifact: React.FC<Props> = ({ uid, regenerate, onClose, onToast,
         </div>
 
         {/* Sidecar: coverage chips, controls, instruction bar */}
-        <aside className="w-full sm:w-[22rem] border-l border-black/10 bg-white flex flex-col">
-          <div className="flex items-center justify-between px-4 h-14 border-b border-black/10">
-            <span className="mono text-xs text-[#6A6A74]">CV ARTIFACT</span>
-            <button className="mono text-xs text-[#0B7AE3]" onClick={onClose}>Close</button>
+        <aside className="w-full sm:w-[22rem] border-l border-line/10 bg-surface text-ink flex flex-col">
+          <div className="flex items-center justify-between px-4 h-14 border-b border-line/10">
+            <span className="mono text-xs text-ink-muted">CV ARTIFACT</span>
+            <button type="button" className="mono text-xs text-accent hover:underline" onClick={onClose}>Close</button>
           </div>
           <div className="flex-1 overflow-auto p-4 space-y-4">
             <div className="flex gap-2">
               <button
-                className="lj-pill text-xs px-3 py-1.5 rounded-full border border-black/10 disabled:opacity-40"
+                type="button"
+                className="lj-pill text-xs px-3 py-1.5 rounded-full border border-line/15 text-ink disabled:opacity-40"
                 disabled={!streaming}
                 onClick={stop}
               >Stop</button>
               <button
-                className="text-xs px-3 py-1.5 rounded-full bg-[#0B0B0C] text-white disabled:opacity-40"
+                type="button"
+                className="text-xs px-3 py-1.5 rounded-full bg-primary text-primary-ink disabled:opacity-40"
                 disabled={streaming || appliedOps.length === 0}
                 onClick={() => void accept()}
               >Accept</button>
               <button
-                className="text-xs px-3 py-1.5 rounded-full border border-black/10 disabled:opacity-40"
+                type="button"
+                className="text-xs px-3 py-1.5 rounded-full border border-line/15 text-ink disabled:opacity-40"
                 disabled={streaming || appliedOps.length === 0}
                 onClick={reject}
               >Reject</button>
             </div>
             {coverage && (
               <div>
-                <p className="mono text-[11px] text-[#6A6A74] mb-2">
+                <p className="mono text-xs-tight text-ink-muted mb-2">
                   ATS coverage {coverage.covered.length}/{coverage.covered.length + coverage.missing.length}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {coverage.covered.map((k) => (
-                    <span key={k} className="text-[11px] px-2 py-0.5 rounded-full bg-[#E3F5E8] text-[#0A6E2F]">✓ {k}</span>
+                    <span key={k} className="text-xs-tight px-2 py-0.5 rounded-full bg-success-soft text-success-ink">✓ {k}</span>
                   ))}
                   {coverage.missing.map((k) => (
-                    <span key={k} className="text-[11px] px-2 py-0.5 rounded-full bg-[#F9E5E5] text-[#8A1C1C]">✗ {k}</span>
+                    <span key={k} className="text-xs-tight px-2 py-0.5 rounded-full bg-danger-soft text-danger-strong">✗ {k}</span>
                   ))}
                 </div>
               </div>
             )}
             {factsRoot && (
-              <p className="mono text-[10px] text-[#8A8A8E] break-all">facts_root {factsRoot.slice(0, 16)}…</p>
+              <p className="mono text-2xs text-ink-faint break-all">facts_root {factsRoot.slice(0, 16)}…</p>
             )}
             <div>
-              <p className="mono text-[11px] text-[#6A6A74] mb-2">TRY</p>
+              <p className="mono text-xs-tight text-ink-muted mb-2">TRY</p>
               <div className="flex flex-wrap gap-1.5">
                 {CHIPS.map((c) => (
                   <button
                     key={c}
-                    className="text-[11px] px-2 py-1 rounded-full border border-black/10 hover:border-[#0B7AE3]"
+                    type="button"
+                    className="text-xs-tight px-2 py-1 rounded-full border border-line/15 text-ink-2 hover:border-accent"
                     disabled={streaming}
                     onClick={() => void runEdit(c.includes("java") || c.includes("first") ? "skills" : "summary", c)}
                   >{c}</button>
@@ -412,7 +433,7 @@ export const CvArtifact: React.FC<Props> = ({ uid, regenerate, onClose, onToast,
             </div>
           </div>
           <form
-            className="border-t border-black/10 p-3 flex gap-2"
+            className="border-t border-line/10 p-3 space-y-2"
             onSubmit={(e) => {
               e.preventDefault();
               const t = instruction.trim();
@@ -421,18 +442,24 @@ export const CvArtifact: React.FC<Props> = ({ uid, regenerate, onClose, onToast,
               void runEdit(t.includes("skill") || /put .* first/i.test(t) ? "skills" : "summary", t);
             }}
           >
-            <input
-              className="flex-1 text-sm px-3 py-2 rounded-xl border border-black/10 focus:outline-none focus:border-[#0B7AE3]"
-              placeholder="e.g. lead with payments…"
-              value={instruction}
-              disabled={streaming}
-              onChange={(e) => setInstruction(e.target.value)}
-            />
-            <button
-              className="px-4 py-2 rounded-xl bg-[#0B0B0C] text-white text-sm disabled:opacity-40"
-              disabled={streaming || !instruction.trim()}
-              type="submit"
-            >Send</button>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-2xs text-ink-muted">Edit model</span>
+              <ModelPicker size="xs" align="right" dropUp title="Model used for AI edits" />
+            </div>
+            <div className="flex gap-2">
+              <input
+                className="flex-1 min-w-0 text-sm px-3 py-2 rounded-xl bg-well text-ink placeholder:text-ink-faint border border-transparent focus:bg-surface focus:outline-none focus:border-primary"
+                placeholder="e.g. lead with payments…"
+                value={instruction}
+                disabled={streaming}
+                onChange={(e) => setInstruction(e.target.value)}
+              />
+              <button
+                className="px-4 py-2 rounded-xl bg-primary text-primary-ink text-sm font-medium disabled:opacity-40"
+                disabled={streaming || !instruction.trim()}
+                type="submit"
+              >Send</button>
+            </div>
           </form>
         </aside>
       </div>

@@ -115,16 +115,16 @@ export const DiscoverView: React.FC = () => {
   };
 
   return (
-    <section className="view-in flex-1 max-w-5xl w-full mx-auto px-4 sm:px-7 py-7 space-y-6">
+    <section className="view-in max-w-5xl w-full mx-auto px-4 sm:px-7 py-7 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.035em] leading-tight">
-          <span className="text-[#8A8A8E]">Software engineering</span>{" "}
-          <span className="text-[#0B0B0C]">across Europe.</span>
+          <span className="text-ink-faint">Software engineering</span>{" "}
+          <span className="text-ink">across Europe.</span>
         </h1>
         {searching && result === null ? (
           <SkeletonPill />
         ) : (
-          <span className="mono text-xs text-[#6A6A74]">
+          <span className="mono text-xs text-ink-muted">
             {`${result?.total ?? 0} role${result?.total === 1 ? "" : "s"} match${result?.total === 1 ? "" : "es"}`}
           </span>
         )}
@@ -134,7 +134,7 @@ export const DiscoverView: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="flex-1 min-w-[200px] lj-card !rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5">
           <svg
-            className="w-4 h-4 text-[#8A8A8E] shrink-0"
+            className="ui-icon-md text-ink-faint shrink-0"
             fill="none"
             stroke="currentColor"
             strokeWidth={2}
@@ -148,7 +148,7 @@ export const DiscoverView: React.FC = () => {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search role, company, Go, Rust, Paris…"
-            className="w-full bg-transparent text-sm text-[#0B0B0C] placeholder-[#8A8A8E] outline-none"
+            className="w-full bg-transparent text-sm text-ink placeholder:text-ink-faint outline-none"
           />
         </div>
 
@@ -159,7 +159,7 @@ export const DiscoverView: React.FC = () => {
             setCityFilter(e.target.value);
             setPage(1);
           }}
-          className="lj-card !rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#0B0B0C] outline-none cursor-pointer"
+          className="lj-card !rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-ink outline-none cursor-pointer"
         >
           <option value="ALL">All EU Hubs</option>
           {cities.map((c) => (
@@ -176,7 +176,7 @@ export const DiscoverView: React.FC = () => {
             setCatFilter(e.target.value);
             setPage(1);
           }}
-          className="lj-card !rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#0B0B0C] outline-none cursor-pointer"
+          className="lj-card !rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-ink outline-none cursor-pointer"
         >
           <option value="ALL">All Tracks</option>
           {categories.map((c) => (
@@ -200,10 +200,10 @@ export const DiscoverView: React.FC = () => {
           </>
         ) : !searching && roles.length === 0 ? (
           <div className="col-span-full lj-card p-10 text-center space-y-3">
-            <div className="text-base font-semibold text-[#0B0B0C]">
+            <div className="text-base font-semibold text-ink">
               All caught up on new roles.
             </div>
-            <p className="text-sm text-[#6A6A74]">
+            <p className="text-sm text-ink-muted">
               Every match has been triaged into your Pipeline or passed.
             </p>
             <button
@@ -231,14 +231,14 @@ export const DiscoverView: React.FC = () => {
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="squircle w-10 h-10 shrink-0 flex items-center justify-center font-semibold text-sm">
+                      <div className="squircle ui-sq-10 shrink-0 flex items-center justify-center font-semibold text-sm">
                         {companyInitial(r.company)}
                       </div>
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[#0B0B0C] truncate">
+                        <div className="text-sm font-semibold text-ink truncate">
                           {r.company}
                         </div>
-                        <div className="text-xs text-[#6A6A74] truncate">
+                        <div className="text-xs text-ink-muted truncate">
                           {r.city}
                           {age ? ` · ${age}` : ""}
                         </div>
@@ -246,18 +246,18 @@ export const DiscoverView: React.FC = () => {
                     </div>
 
                     {r.fit != null ? (
-                      <span className="mono text-xs font-semibold px-2.5 py-1 rounded-full bg-[#F4F4F6] text-[#0B0B0C] shrink-0">
+                      <span className="mono text-xs font-semibold px-2.5 py-1 rounded-full bg-well text-ink shrink-0">
                         Fit {r.fit}
                       </span>
                     ) : r.tier ? (
-                      <span className="mono text-xs font-semibold px-2.5 py-1 rounded-full bg-[#F4F4F6] text-[#5C5C66] shrink-0">
+                      <span className="mono text-xs font-semibold px-2.5 py-1 rounded-full bg-well text-ink-3 shrink-0">
                         Tier {r.tier}
                       </span>
                     ) : null}
                   </div>
 
                   <div>
-                    <h2 className="text-base font-semibold tracking-[-0.018em] text-[#0B0B0C] leading-snug">
+                    <h2 className="text-base font-semibold tracking-[-0.018em] text-ink leading-snug">
                       {r.title}
                     </h2>
                   </div>
@@ -266,24 +266,24 @@ export const DiscoverView: React.FC = () => {
                     {r.categories.slice(0, 4).map((c) => (
                       <span
                         key={c}
-                        className="mono text-[11px] px-2.5 py-0.5 rounded-full bg-[#F4F4F6] text-[#5C5C66]"
+                        className="mono text-xs-tight px-2.5 py-0.5 rounded-full bg-well text-ink-3"
                       >
                         {c}
                       </span>
                     ))}
                     {r.level && r.level !== "unknown" && (
-                      <span className="mono text-[11px] px-2.5 py-0.5 rounded-full bg-[#F4F4F6] text-[#8A8A8E]">
+                      <span className="mono text-xs-tight px-2.5 py-0.5 rounded-full bg-well text-ink-faint">
                         {r.level}
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 pt-3 border-t border-[#11111A]/[0.06]">
+                <div className="flex items-center gap-2 pt-3 border-t border-line/[0.08]">
                   <button
                     type="button"
                     onClick={(e) => handlePass(e, r)}
-                    className="press h-10 px-4 rounded-full bg-[#F4F4F6] hover:bg-[#E7E7EC] text-[#5C5C66] text-xs font-semibold"
+                    className="press h-10 px-4 rounded-full bg-well hover:bg-well-hover text-ink-3 text-xs font-semibold"
                   >
                     Pass
                   </button>
@@ -305,18 +305,18 @@ export const DiscoverView: React.FC = () => {
               type="button"
               disabled={page <= 1 || searching}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="press lj-card !rounded-full px-5 h-10 text-xs font-semibold text-[#0B0B0C] disabled:opacity-40"
+              className="press lj-card !rounded-full px-5 h-10 text-xs font-semibold text-ink disabled:opacity-40"
             >
               &larr; Prev
             </button>
-            <span className="mono text-xs text-[#6A6A74]">
+            <span className="mono text-xs text-ink-muted">
               Page {page} / {totalPages}
             </span>
             <button
               type="button"
               disabled={page >= totalPages || searching}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="press lj-card !rounded-full px-5 h-10 text-xs font-semibold text-[#0B0B0C] disabled:opacity-40"
+              className="press lj-card !rounded-full px-5 h-10 text-xs font-semibold text-ink disabled:opacity-40"
             >
               Next &rarr;
             </button>

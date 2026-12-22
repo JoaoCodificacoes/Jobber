@@ -5,8 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <title>Jobber</title>
-  <script type="module" crossorigin src="/assets/index-B7x6t395.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-C4Fu9TOq.css">
+  <script>
+    // Apply saved theme & font/icon scale before first paint to prevent FOUC.
+    (function () {
+      try {
+        var raw = localStorage.getItem("jobber_display_v1");
+        var p = raw ? JSON.parse(raw) : {};
+        var pref = typeof p.theme === "string" ? p.theme : "system";
+        var sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var resolved = pref === "system" ? (sysDark ? "dark" : "light") : pref;
+        var scheme = pref === "system" ? resolved : (p.scheme === "dark" || p.scheme === "light" ? p.scheme : (resolved === "dark" ? "dark" : "light"));
+        var root = document.documentElement;
+        root.dataset.theme = resolved;
+        root.style.colorScheme = scheme;
+        var scale = typeof p.scale === "number" && isFinite(p.scale) ? Math.min(1.25, Math.max(0.85, p.scale)) : 1;
+        root.style.setProperty("--text-scale", String(scale));
+        root.style.setProperty("--icon-scale", String(scale));
+        if (p.reducedMotion) root.dataset.reducedMotion = "true";
+      } catch (e) {}
+    })();
+  </script>
+  <script type="module" crossorigin src="/assets/index-B52mphQ_.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-xgpCQi21.css">
 </head>
 <body class="min-h-screen flex flex-col">
   <div id="root" class="min-h-screen flex flex-col"></div>
@@ -46,6 +66,6 @@
         function () { window.__clerkUiFailed = true; }
       );
     })();
-  </script>
+  </script>
 </body>
 </html>
