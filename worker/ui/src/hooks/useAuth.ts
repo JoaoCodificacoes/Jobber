@@ -8,28 +8,38 @@ export interface AuthState {
   coverReady: boolean;
   signingIn: boolean;
   error: string | null;
-  userLabel: string | null;
+  userName: string | null;
+  userEmail: string | null;
+  userAvatarUrl: string | null;
   triggerSignIn: () => Promise<void>;
   signOut: () => Promise<void>;
   handleAuthLost: () => void;
 }
 
+const COVER_RETURNING_KEY = "jobber-cover-returning";
+
 export function useAuth(): AuthState {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [coverOut, setCoverOut] = useState(false);
-  const [coverHidden, setCoverHidden] = useState(false);
+  const [coverHidden, setCoverHidden] = useState(
+    () => window.sessionStorage.getItem(COVER_RETURNING_KEY) === "1"
+  );
   const [coverReady, setCoverReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [userLabel, setUserLabel] = useState<string | null>(null);
+  const [userName, setUserName] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
 
   const authRef = useRef(false);
   const hideTimerRef = useRef<number | null>(null);
   const listeningRef = useRef(false);
+  const returningRef = useRef(coverHidden);
 
   const revealApp = useCallback(() => {
     if (authRef.current) return;
     authRef.current = true;
+    window.sessionStorage.setItem(COVER_RETURNING_KEY, "1");
     setError(null);
     setSigningIn(false);
     setIsAuthenticated(true);
@@ -38,6 +48,13 @@ export function useAuth(): AuthState {
     hideTimerRef.current = window.setTimeout(() => {
       setCoverHidden(true);
     }, 750);
+  }, []);
+
+  const restoreCover = useCallback(() => {
+    returningRef.current = false;
+    window.sessionStorage.removeItem(COVER_RETURNING_KEY);
+    setCoverHidden(false);
+    setCoverOut(false);
   }, []);
 
   const handleAuthLost = useCallback(() => {
@@ -76,12 +93,24 @@ export function useAuth(): AuthState {
     if (window.Clerk.session) {
       const jwt = await freshToken();
       if (jwt) {
-        const label =
-          window.Clerk.user?.username ??
-          window.Clerk.user?.firstName ??
-          window.Clerk.user?.primaryEmailAddress?.emailAddress ??
-          "Signed in";
-        setUserLabel(label);
+        const user = window.Clerk.user;
+        const full =
+          user?.fullName?.trim() ||
+          [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim();
+        const email = user?.primaryEmailAddress?.emailAddress ?? null;
+        const name = full || user?.username || email || "Account";
+        const googleAcct = user?.externalAccounts?.find((a) =>
+          String(a.provider ?? "").toLowerCase().includes("google")
+        );
+        // Only show a real avatar (Clerk's imageUrl falls back to a synthetic initials
+        // image when hasImage is false, which we intentionally suppress).
+        const avatar =
+          (user?.hasImage && user?.imageUrl) ||
+          googleAcct?.imageUrl ||
+          null;
+        setUserName(name);
+        setUserEmail(email);
+        setUserAvatarUrl(avatar);
         return true;
       }
     }
@@ -107,6 +136,7 @@ export function useAuth(): AuthState {
           return;
         }
         setCoverReady(true);
+        if (returningRef.current) restoreCover();
         if (listeningRef.current) {
           window.clearInterval(timer);
         }
@@ -117,6 +147,7 @@ export function useAuth(): AuthState {
             "The sign-in service failed to load. Check your connection or allow this site in your content blocker, then reload."
           );
           setCoverReady(true);
+          if (returningRef.current) restoreCover();
           window.clearInterval(timer);
           return;
         }
@@ -129,7 +160,7 @@ export function useAuth(): AuthState {
       window.clearInterval(timer);
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     };
-  }, [checkSession, revealApp]);
+  }, [checkSession, revealApp, restoreCover]);
 
   const triggerSignIn = useCallback(async () => {
     setError(null);
@@ -179,7 +210,9 @@ export function useAuth(): AuthState {
     coverReady,
     signingIn,
     error,
-    userLabel,
+    userName,
+    userEmail,
+    userAvatarUrl,
     triggerSignIn,
     signOut,
     handleAuthLost,

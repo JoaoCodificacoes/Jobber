@@ -36,7 +36,7 @@ flowchart TD
         DIG --> CHAT["Chat: digest, natural-language search, confirm-before-act"]
         CHAT --> CV["Default CV — cv-facts.json + HTML template (facts gated via facts.ts)"]
         CV --> PICK["Select company / job"]
-        PICK --> DRAFT["Draft CV — AI tailors facts to the job (Workers AI free default, BYOK OpenAI/Anthropic/Mistral optional)"]
+        PICK --> DRAFT["Draft CV — AI tailors facts to the job (Workers AI free default, BYOK OpenAI/Anthropic/Gemini/Grok/Mistral optional)"]
         DRAFT --> PDF["PDF on demand — Browser Rendering: HTML → ATS-safe single-column A4"]
         PDF --> APPLY["You press Submit — Jobber prefills/drafts, never auto-applies"]
         APPLY --> TRACK["Track apply — Applications status board in D1, per-profile scoped"]

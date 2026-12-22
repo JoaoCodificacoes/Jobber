@@ -186,3 +186,66 @@ describe("extractPdfCvText", () => {
     await expect(extractPdfCvText(big)).rejects.toThrow(/too large/);
   });
 });
+
+describe("countCvBulletLines", () => {
+  it("counts bullet lines across glyphs", async () => {
+    const { countCvBulletLines } = await import("../src/facts");
+    expect(countCvBulletLines("• one\n– two\n· three\n▪ four\n* five\n- six")).toBe(6);
+  });
+  it("counts mixed bullet and plain lines only for bullets", async () => {
+    const { countCvBulletLines } = await import("../src/facts");
+    expect(countCvBulletLines("Role at Company\n• did a thing\nplain text\n  - indented bullet")).toBe(2);
+  });
+  it("returns zero when there are none", async () => {
+    const { countCvBulletLines } = await import("../src/facts");
+    expect(countCvBulletLines("just prose\nmore prose")).toBe(0);
+  });
+});
+
+describe("extractCvFacts bullet-drop guard", () => {
+  const CV = "Ada Lovelace\nEngineer\n• bullet one\n• bullet two\n• bullet three";
+
+  it("retries once when the model drops bullets and uses the fuller output", async () => {
+    const { extractCvFacts } = await import("../src/facts");
+    let calls = 0;
+    const ai = {
+      async run() {
+        calls += 1;
+        const bullets = calls === 1 ? ["bullet one"] : ["bullet one", "bullet two", "bullet three"];
+        return { response: JSON.stringify({ name: "Ada", experience: [{ role: "Engineer", company: "X", bullets }] }) };
+      },
+    };
+    const facts = await extractCvFacts(ai as never, CV);
+    expect(calls).toBeLessThanOrEqual(2);
+    expect((facts!.experience as { bullets: string[] }[])[0].bullets).toHaveLength(3);
+  });
+
+  it("keeps the first output when the retry is not fuller", async () => {
+    const { extractCvFacts } = await import("../src/facts");
+    let calls = 0;
+    const ai = {
+      async run() {
+        calls += 1;
+        const bullets = calls === 1 ? ["bullet one", "bullet two"] : ["bullet one"];
+        return { response: JSON.stringify({ name: "Ada", experience: [{ role: "Engineer", company: "X", bullets }] }) };
+      },
+    };
+    const facts = await extractCvFacts(ai as never, CV);
+    expect(calls).toBe(2);
+    expect((facts!.experience as { bullets: string[] }[])[0].bullets).toHaveLength(2);
+  });
+
+  it("does not retry when every bullet is kept", async () => {
+    const { extractCvFacts } = await import("../src/facts");
+    let calls = 0;
+    const ai = {
+      async run() {
+        calls += 1;
+        return { response: JSON.stringify({ name: "Ada", experience: [{ role: "Engineer", company: "X", bullets: ["bullet one", "bullet two", "bullet three"] }] }) };
+      },
+    };
+    const facts = await extractCvFacts(ai as never, CV);
+    expect(calls).toBe(1);
+    expect((facts!.experience as { bullets: string[] }[])[0].bullets).toHaveLength(3);
+  });
+});

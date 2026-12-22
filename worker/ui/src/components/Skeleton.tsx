@@ -54,7 +54,7 @@ export const DiscoverCardSkeleton: React.FC = () => (
         <Skeleton className="h-5 w-16 !rounded-full" />
       </div>
     </div>
-    <div className="flex items-center gap-2 pt-3 border-t border-[#11111A]/[0.06]">
+    <div className="flex items-center gap-2 pt-3 border-t border-line/[0.06]">
       <Skeleton className="h-10 w-16 !rounded-full" />
       <Skeleton className="h-10 flex-1 !rounded-full" />
     </div>
@@ -68,7 +68,7 @@ export const PipelineCardSkeleton: React.FC<{ isOffer?: boolean }> = ({
     aria-hidden="true"
     className={[
       "p-card p-4 space-y-2",
-      isOffer ? "cobalt-grad" : "",
+      isOffer ? "offer-card" : "",
     ].join(" ")}
   >
     <div className="flex items-center justify-between gap-2">
@@ -113,7 +113,7 @@ export const SettingsProvidersSkeleton: React.FC = () => (
     {[0, 1].map((i) => (
       <div
         key={i}
-        className="flex items-center justify-between gap-3 rounded-2xl bg-[#F4F4F6] px-4 py-3"
+        className="flex items-center justify-between gap-3 rounded-2xl bg-well px-4 py-3"
       >
         <div className="space-y-1.5">
           <Skeleton className="h-3.5 w-28" />
@@ -151,7 +151,7 @@ export const SettingsProfileSkeleton: React.FC = () => (
 );
 
 export const ChatThinkingSkeleton: React.FC = () => (
-  <div className="bg-[#F4F4F6] rounded-2xl px-4 py-3.5 mr-12 space-y-2" aria-hidden="true">
+  <div className="bg-well rounded-2xl px-4 py-3.5 mr-12 space-y-2" aria-hidden="true">
     <div className="flex items-center gap-2">
       <Skeleton className="h-2.5 w-10" />
       <Skeleton className="h-3.5 w-16 !rounded-full" />

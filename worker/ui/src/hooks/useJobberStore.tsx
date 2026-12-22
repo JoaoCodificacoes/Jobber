@@ -8,6 +8,8 @@ import React, {
   useRef,
 } from "react";
 import type {
+  AiProvidersResponse,
+  AiSelection,
   ApiApplication,
   ApiDraft,
   ApiJob,
@@ -16,6 +18,7 @@ import type {
   ManualRole,
   PipelineStage,
   RoleLocalMeta,
+  SettingsTab,
   ToastState,
   UnifiedRole,
 } from "../types";
@@ -23,10 +26,12 @@ import { apiFetch, fetchDraftBlob } from "../lib/api";
 import { firstCity, parseCats } from "../lib/sanitize";
 import {
   backendStatusToStageId,
+  loadAiSelection,
   loadManualRoles,
   loadPassedSet,
   loadRoleMetaMap,
   loadStages,
+  saveAiSelection,
   saveManualRoles,
   savePassedSet,
   saveRoleMetaMap,
@@ -52,9 +57,14 @@ interface StoreState {
   passedUids: string[];
   manualRoles: ManualRole[];
   sheet: SheetMode;
+  settingsModal: "closed" | SettingsTab;
+  artifact: { uid: string; regenerate: boolean; ai?: AiSelection } | null;
   toast: ToastState | null;
   pipelinePulse: boolean;
   chatDraftPrompt: string | null;
+  aiProviders: AiProvidersResponse | null;
+  aiProvidersLoaded: boolean;
+  selectedAi: AiSelection;
 }
 
 type Action =
@@ -74,9 +84,13 @@ type Action =
   | { type: "SET_PASSED"; passedUids: string[] }
   | { type: "SET_MANUAL_ROLES"; manualRoles: ManualRole[] }
   | { type: "SET_SHEET"; sheet: SheetMode }
+  | { type: "SET_SETTINGS_MODAL"; tab: "closed" | SettingsTab }
+  | { type: "SET_ARTIFACT"; artifact: { uid: string; regenerate: boolean; ai?: AiSelection } | null }
   | { type: "SET_TOAST"; toast: ToastState | null }
   | { type: "SET_PIPELINE_PULSE"; active: boolean }
-  | { type: "SET_CHAT_PROMPT"; prompt: string | null };
+  | { type: "SET_CHAT_PROMPT"; prompt: string | null }
+  | { type: "SET_AI_PROVIDERS"; data: AiProvidersResponse | null }
+  | { type: "SET_SELECTED_AI"; selection: AiSelection };
 
 function reducer(state: StoreState, action: Action): StoreState {
   switch (action.type) {
@@ -107,12 +121,20 @@ function reducer(state: StoreState, action: Action): StoreState {
       return { ...state, manualRoles: action.manualRoles };
     case "SET_SHEET":
       return { ...state, sheet: action.sheet };
+    case "SET_SETTINGS_MODAL":
+      return { ...state, settingsModal: action.tab };
+    case "SET_ARTIFACT":
+      return { ...state, artifact: action.artifact };
     case "SET_TOAST":
       return { ...state, toast: action.toast };
     case "SET_PIPELINE_PULSE":
       return { ...state, pipelinePulse: action.active };
     case "SET_CHAT_PROMPT":
       return { ...state, chatDraftPrompt: action.prompt };
+    case "SET_AI_PROVIDERS":
+      return { ...state, aiProviders: action.data, aiProvidersLoaded: true };
+    case "SET_SELECTED_AI":
+      return { ...state, selectedAi: action.selection };
     default:
       return state;
   }
@@ -138,6 +160,10 @@ interface JobberStoreValue {
   openRoleSheet: (uid: string) => void;
   openAddRoleSheet: () => void;
   closeSheet: () => void;
+  openSettings: (tab?: SettingsTab) => void;
+  closeSettings: () => void;
+  refreshAiProviders: () => Promise<void>;
+  setSelectedAi: (selection: AiSelection) => void;
   showToast: (message: string, undo?: () => void) => void;
   dismissToast: () => void;
   markInterested: (role: UnifiedRole) => Promise<void>;
@@ -162,8 +188,9 @@ interface JobberStoreValue {
   addStage: (name: string) => void;
   renameStage: (id: string, name: string) => void;
   deleteStage: (id: string) => void;
-  downloadCvPdf: (uid: string, company: string) => Promise<void>;
-  openDraftHtml: (uid: string, regenerate?: boolean) => Promise<void>;
+  downloadCvPdf: (uid: string, company: string, ai?: AiSelection) => Promise<void>;
+  openDraftHtml: (uid: string, regenerate?: boolean, ai?: AiSelection) => void;
+  closeArtifact: () => void;
   startCvDraftInChat: (role: UnifiedRole) => void;
   consumeChatPrompt: () => void;
   onAuthLost: () => void;
@@ -174,7 +201,7 @@ const JobberStoreContext = createContext<JobberStoreValue | null>(null);
 function draftErrorMessage(err: unknown, action: string): string {
   const detail = err instanceof Error ? err.message : String(err);
   if (/no facts on file/i.test(detail)) {
-    return `Could not ${action}: no CV on file. Upload your CV in Settings → Your CV first.`;
+    return `Could not ${action}: no profile data on file. Add your details or CV in Profile first.`;
   }
   if (/job not found/i.test(detail)) {
     return `Could not ${action}: this role is not a scraped job (manual roles cannot be drafted).`;
@@ -187,10 +214,23 @@ function draftErrorMessage(err: unknown, action: string): string {
 
 const DEFAULT_COMP: CompBreakdown = { currency: "€", base: 0, equity: 0, bonus: 0 };
 
-const APP_VIEWS: AppView[] = ["jobs", "pipeline", "chat", "drafts", "settings"];
+const APP_VIEWS: AppView[] = ["jobs", "pipeline", "chat", "drafts", "profile"];
+const FREE_AI: AiSelection = { provider: "free", model: null };
+
+export function draftAiQuery(ai?: AiSelection | null): string {
+  const sel = ai ?? FREE_AI;
+  const qs = new URLSearchParams();
+  qs.set("provider", sel.provider || "free");
+  if (sel.provider !== "free" && sel.model?.trim()) {
+    qs.set("model", sel.model.trim());
+  }
+  return `?${qs.toString()}`;
+}
+
+const hashName = (): string => window.location.hash.replace(/^#/, "");
 
 const viewFromHash = (): AppView => {
-  const h = window.location.hash.replace(/^#/, "");
+  const h = hashName();
   return APP_VIEWS.includes(h as AppView) ? (h as AppView) : "jobs";
 };
 
@@ -199,6 +239,7 @@ export const JobberStoreProvider: React.FC<{
   onAuthLost: () => void;
   children: React.ReactNode;
 }> = ({ isAuthenticated, onAuthLost, children }) => {
+  const hasStoredAiRef = useRef<boolean>(loadAiSelection() !== null);
   const [state, dispatch] = useReducer(reducer, undefined, (): StoreState => ({
     view: viewFromHash(),
     jobs: [],
@@ -211,9 +252,14 @@ export const JobberStoreProvider: React.FC<{
     passedUids: loadPassedSet(),
     manualRoles: loadManualRoles(),
     sheet: { kind: "closed" },
+    settingsModal: hashName() === "settings" ? "display" : "closed",
+    artifact: null,
     toast: null,
     pipelinePulse: false,
     chatDraftPrompt: null,
+    aiProviders: null,
+    aiProvidersLoaded: false,
+    selectedAi: loadAiSelection() ?? FREE_AI,
   }));
 
   const toastTimerRef = useRef<number | null>(null);
@@ -314,14 +360,52 @@ export const JobberStoreProvider: React.FC<{
     });
   }, [onAuthLost]);
 
+  const setSelectedAi = useCallback((selection: AiSelection) => {
+    const clean: AiSelection = {
+      provider: selection.provider || "free",
+      model: selection.provider !== "free" && selection.model?.trim() ? selection.model.trim() : null,
+    };
+    hasStoredAiRef.current = true;
+    saveAiSelection(clean);
+    dispatch({ type: "SET_SELECTED_AI", selection: clean });
+  }, []);
+
+  const refreshAiProviders = useCallback(async () => {
+    try {
+      const res = await apiFetch("/ai/providers", {}, onAuthLost);
+      const data = (await res.json()) as AiProvidersResponse;
+      dispatch({ type: "SET_AI_PROVIDERS", data });
+      const configured = new Set(data.providers.filter((p) => p.configured).map((p) => p.provider));
+      const defaultRow = data.providers.find((p) => p.configured && p.isDefault);
+      const fallback: AiSelection = defaultRow ? { provider: defaultRow.provider, model: null } : FREE_AI;
+      const current = stateRef.current.selectedAi;
+      if (!hasStoredAiRef.current) {
+        if (current.provider !== fallback.provider || current.model !== fallback.model) {
+          dispatch({ type: "SET_SELECTED_AI", selection: fallback });
+        }
+      } else if (current.provider !== "free" && !configured.has(current.provider)) {
+        saveAiSelection(fallback);
+        dispatch({ type: "SET_SELECTED_AI", selection: fallback });
+      }
+    } catch {
+      dispatch({ type: "SET_AI_PROVIDERS", data: stateRef.current.aiProviders });
+    }
+  }, [onAuthLost]);
+
   useEffect(() => {
     if (isAuthenticated) {
       void reloadAll();
+      void refreshAiProviders();
     }
-  }, [isAuthenticated, reloadAll]);
+  }, [isAuthenticated, reloadAll, refreshAiProviders]);
 
   useEffect(() => {
     const onHashChange = () => {
+      const h = hashName();
+      if (h === "settings") {
+        dispatch({ type: "SET_SETTINGS_MODAL", tab: "display" });
+        return;
+      }
       const next = viewFromHash();
       if (next !== state.view) {
         dispatch({ type: "SET_VIEW", view: next });
@@ -908,12 +992,13 @@ export const JobberStoreProvider: React.FC<{
   }, []);
 
   const downloadCvPdf = useCallback(
-    async (uid: string, company: string) => {
+    async (uid: string, company: string, ai?: AiSelection) => {
       const filename = `CV_${company.replace(/[^a-zA-Z0-9_-]+/g, "_")}.pdf`;
+      const qs = draftAiQuery(ai ?? stateRef.current.selectedAi);
       try {
         showToast(`Preparing ${filename}…`);
         await fetchDraftBlob(
-          `/draft/${encodeURIComponent(uid)}.pdf`,
+          `/draft/${encodeURIComponent(uid)}.pdf${qs}`,
           { method: "GET", downloadFilename: filename },
           onAuthLost
         );
@@ -925,25 +1010,22 @@ export const JobberStoreProvider: React.FC<{
     [onAuthLost, showToast]
   );
 
+  // The artifact CV (D5 fix): drafts open embedded in the app UI, not in a
+  // popup tab. The /draft/:uid route remains as the print/non-JS fallback.
   const openDraftHtml = useCallback(
-    async (uid: string, regenerate = false) => {
-      // Open the preview window synchronously inside the caller's click
-      // gesture; window.open after an await gets popup-blocked.
-      const popup = window.open("", "_blank");
-      try {
-        await fetchDraftBlob(
-          `/draft/${encodeURIComponent(uid)}`,
-          { method: regenerate ? "POST" : "GET", popup },
-          onAuthLost
-        );
-        void reloadAll();
-      } catch (err) {
-        if (popup) popup.close();
-        showToast(draftErrorMessage(err, "build the draft"));
-      }
+    (uid: string, regenerate = false, ai?: AiSelection) => {
+      dispatch({
+        type: "SET_ARTIFACT",
+        artifact: { uid, regenerate, ai: ai ?? stateRef.current.selectedAi },
+      });
+      void reloadAll();
     },
-    [onAuthLost, reloadAll, showToast]
+    [reloadAll]
   );
+
+  const closeArtifact = useCallback(() => {
+    dispatch({ type: "SET_ARTIFACT", artifact: null });
+  }, []);
 
   const startCvDraftInChat = useCallback(
     (role: UnifiedRole) => {
@@ -982,6 +1064,16 @@ export const JobberStoreProvider: React.FC<{
     openRoleSheet: (uid) => dispatch({ type: "SET_SHEET", sheet: { kind: "role", uid } }),
     openAddRoleSheet: () => dispatch({ type: "SET_SHEET", sheet: { kind: "addRole" } }),
     closeSheet: () => dispatch({ type: "SET_SHEET", sheet: { kind: "closed" } }),
+    openSettings: (tab: SettingsTab = "display") =>
+      dispatch({ type: "SET_SETTINGS_MODAL", tab }),
+    closeSettings: () => {
+      if (hashName() === "settings") {
+        window.history.replaceState(null, "", `#${stateRef.current.view}`);
+      }
+      dispatch({ type: "SET_SETTINGS_MODAL", tab: "closed" });
+    },
+    refreshAiProviders,
+    setSelectedAi,
     showToast,
     dismissToast,
     markInterested,
@@ -1001,6 +1093,7 @@ export const JobberStoreProvider: React.FC<{
     deleteStage,
     downloadCvPdf,
     openDraftHtml,
+    closeArtifact,
     startCvDraftInChat,
     consumeChatPrompt,
     onAuthLost,

@@ -65,6 +65,8 @@ CREATE TABLE IF NOT EXISTS scores (
   quality        INTEGER NOT NULL,     -- worth applying to at all (pay, company strength)
   quality_flags  TEXT NOT NULL DEFAULT '[]',  -- e.g. ["pay-below-floor","acquired"]
   extracted_json TEXT NOT NULL,         -- includes pay_hint{currency,range,basis}
+  match_json     TEXT,                   -- requirements/evidence table (auditable; NULL = legacy)
+  fit_breakdown  TEXT,                   -- human-readable covered/missing/weights summary
   model          TEXT NOT NULL,
   scored_at       INTEGER NOT NULL,
   PRIMARY KEY (job_hash, profile_id)
@@ -79,7 +81,11 @@ CREATE TABLE IF NOT EXISTS drafts (
   pdf_r2_key    TEXT,
   answers_json  TEXT,
   created_at    INTEGER NOT NULL,
-  job_uid       TEXT                              -- jobs.uid (stable key)
+  job_uid       TEXT,                             -- jobs.uid (stable key)
+  tailoring_json TEXT,                            -- {skills_order, skills_promotions, selected_bullets, coverage, summary}
+  facts_root    TEXT,                            -- sha-256 of facts_json at draft time (audit anchor)
+  edit_ops      TEXT,                            -- accepted op log (JSON)
+  base_html     TEXT                             -- pre-edit snapshot (revert/diff forever)
 );
 CREATE INDEX IF NOT EXISTS idx_drafts_job_uid ON drafts(profile_id, job_uid);
 CREATE INDEX IF NOT EXISTS idx_drafts_profile_created ON drafts(profile_id, created_at);
