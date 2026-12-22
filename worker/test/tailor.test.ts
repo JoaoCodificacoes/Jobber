@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bulletCost, buildBullets, selectBullets, type Bullet } from "../src/tailor.js";
-import { cleanSummary, normalizeFactsToSections, parseTailorResponse } from "../src/draft.js";
+import { cleanSummary, parseTailorResponse } from "../src/draft.js";
+import { factsToDoc, renderDocHtml, tailorDoc } from "../src/cv/doc.js";
 
 const FACTS = {
   name: "Ada",
@@ -19,18 +20,17 @@ const FACTS = {
 
 describe("renderer (Phase 0)", () => {
   it("experience sub-line is Company | Location — never a stack dump", () => {
-    const sections = normalizeFactsToSections(FACTS);
-    const exp = sections.find((s) => s.heading === "Experience")!;
-    expect(exp.entries[0].sub).toBe("Viator, a Tripadvisor Company");
-    expect(exp.entries[0].subRight).toBe("Lisbon, PT");
-    expect(exp.entries[0].sub ?? "").not.toContain("Java");
-    expect(exp.entries[0].sub ?? "").not.toContain("Kubernetes");
+    const exp = factsToDoc(FACTS).sections.find((s) => s.kind === "experience")!;
+    expect(exp.entries![0].sub).toBe("Viator, a Tripadvisor Company");
+    expect(exp.entries![0].subRight).toBe("Lisbon, PT");
+    expect(exp.entries![0].sub ?? "").not.toContain("Java");
+    expect(exp.entries![0].sub ?? "").not.toContain("Kubernetes");
   });
 
-  it("projects keep the stack join on the sub-line", () => {
-    const sections = normalizeFactsToSections(FACTS);
-    const projects = sections.find((s) => s.heading === "Projects")!;
-    expect(projects.entries[0].sub).toBe("Go");
+  it("projects print the stack after the name (Jake's \\resumeProjectHeading)", () => {
+    const projects = factsToDoc(FACTS).sections.find((s) => s.kind === "projects")!;
+    expect(projects.entries![0].titleNote).toBe("Go");
+    expect(renderDocHtml(factsToDoc(FACTS))).toContain('<span class="jr-title">Sidecar</span> | <span class="jr-note">Go</span>');
   });
 
   it("cleanSummary strips and flags [UNSUPPORTED], or reports unsupported: false", () => {
@@ -102,23 +102,28 @@ describe("bullet selection optimizer (Phase 2)", () => {
   });
 });
 
-describe("renderCvHtml (D2/D3 acceptance)", () => {
-  it("never ships [UNSUPPORTED] as literal text — it becomes a visible badge", async () => {
-    const { renderCvHtml, cleanSummary } = await import("../src/draft.js");
+describe("draft document (D2/D3 acceptance)", () => {
+  it("never ships [UNSUPPORTED] or review notes in the printable CV", () => {
     const cleaned = cleanSummary("Led payments teams. [UNSUPPORTED] Kafka experience.");
     expect(cleaned.unsupported).toBe(true);
-    const html = renderCvHtml(FACTS, { company: "Stripe", title: "Engineer", location: "Lisbon" }, cleaned.summary, { provider: "test", unsupported: cleaned.unsupported });
+    const html = renderDocHtml(tailorDoc(factsToDoc(FACTS), { summary: cleaned.summary }));
     expect(html).not.toContain("[UNSUPPORTED]");
-    expect(html).toContain("Some claims could not be sourced from your facts");
+    expect(html).not.toMatch(/DRAFT|review every line|could not be sourced/i);
+    expect(html).toContain("Led payments teams.");
   });
 
-  it("renders Company | Location on the sub-line, not a stack dump", async () => {
-    const { renderCvHtml } = await import("../src/draft.js");
-    const html = renderCvHtml(FACTS, { company: "Stripe", title: "Engineer", location: "Lisbon" }, "Summary.");
-    expect(html).toContain("Viator, a Tripadvisor Company");
-    expect(html).toContain("Lisbon, PT");
-    const sub = html.match(/<div class="row hd-sub"><span>([^<]*)<\/span><span>([^<]*)<\/span><\/div>/);
+  it("renders Company | Location on the italic sub-line, not a stack dump", () => {
+    const html = renderDocHtml(factsToDoc(FACTS));
+    const sub = html.match(/<div class="jr-row jr-sub"><span>([^<]*)<\/span><span>([^<]*)<\/span><\/div>/);
     expect(sub?.[1]).toBe("Viator, a Tripadvisor Company");
     expect(sub?.[2]).toBe("Lisbon, PT");
+  });
+
+  it("bullet selection keeps a role's lead bullet when none was selected", () => {
+    const doc = tailorDoc(factsToDoc(FACTS), { selectedBullets: new Set(["CLI tool in Go"]) });
+    const exp = doc.sections.find((s) => s.kind === "experience")!;
+    expect(exp.entries![0].bullets).toEqual(["Built a payments ledger in Java"]);
+    const proj = doc.sections.find((s) => s.kind === "projects")!;
+    expect(proj.entries![0].bullets).toEqual(["CLI tool in Go"]);
   });
 });

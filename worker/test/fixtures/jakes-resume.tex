@@ -1,0 +1,127 @@
+% Test fixture: Jake's Resume template (MIT, https://github.com/jakegut/resume)
+% filled in for a fictional person. Built with pdflatex -> jakes-resume.pdf.
+\documentclass[letterpaper,11pt]{article}
+\usepackage{latexsym}
+\usepackage[empty]{fullpage}
+\usepackage{titlesec}
+\usepackage{marvosym}
+\usepackage[usenames,dvipsnames]{color}
+\usepackage{verbatim}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+\usepackage[english]{babel}
+\usepackage{tabularx}
+\input{glyphtounicode}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+\addtolength{\oddsidemargin}{-0.5in}
+\addtolength{\evensidemargin}{-0.5in}
+\addtolength{\textwidth}{1in}
+\addtolength{\topmargin}{-.5in}
+\addtolength{\textheight}{1.0in}
+\urlstyle{same}
+\raggedbottom
+\raggedright
+\setlength{\tabcolsep}{0in}
+\titleformat{\section}{\vspace{-4pt}\scshape\raggedright\large}{}{0em}{}[\color{black}\titlerule \vspace{-5pt}]
+\pdfgentounicode=1
+\newcommand{\resumeItem}[1]{\item\small{{#1 \vspace{-2pt}}}}
+\newcommand{\resumeSubheading}[4]{
+  \vspace{-2pt}\item
+    \begin{tabular*}{0.97\textwidth}[t]{l@{\extracolsep{\fill}}r}
+      \textbf{#1} & #2 \\
+      \textit{\small#3} & \textit{\small #4} \\
+    \end{tabular*}\vspace{-7pt}
+}
+\newcommand{\resumeProjectHeading}[2]{
+    \item
+    \begin{tabular*}{0.97\textwidth}{l@{\extracolsep{\fill}}r}
+      \small#1 & #2 \\
+    \end{tabular*}\vspace{-7pt}
+}
+\renewcommand\labelitemii{$\vcenter{\hbox{\tiny$\bullet$}}$}
+\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
+\newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
+\newcommand{\resumeItemListStart}{\begin{itemize}}
+\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5pt}}
+\begin{document}
+\begin{center}
+    \textbf{\Huge \scshape Marta Silva} \\ \vspace{1pt}
+    \small +351 912 345 678 $|$ \href{mailto:marta@example.com}{\underline{marta@example.com}} $|$
+    \href{https://linkedin.com/in/marta-silva-dev}{\underline{LinkedIn}} $|$
+    \href{https://github.com/martasilva}{\underline{github.com/martasilva}}
+\end{center}
+\section{Education}
+  \resumeSubHeadingListStart
+    \resumeSubheading
+      {Instituto Superior T\'ecnico}{Lisbon, Portugal}
+      {MSc in Computer Science and Engineering}{Sep. 2019 -- Jul. 2021}
+      \resumeItemListStart
+        \resumeItem{Thesis: Low-latency consensus for geo-replicated key-value stores (grade 19/20)}
+      \resumeItemListEnd
+    \resumeSubheading
+      {Universidade do Porto}{Porto, Portugal}
+      {BSc in Informatics Engineering}{Sep. 2016 -- Jul. 2019}
+  \resumeSubHeadingListEnd
+\section{Experience}
+  \resumeSubHeadingListStart
+    \resumeSubheading
+      {Senior Backend Engineer}{Mar. 2023 -- Present}
+      {Feedzai}{Lisbon, Portugal}
+      \resumeItemListStart
+        \resumeItem{Led the migration of the fraud scoring pipeline from batch Spark jobs to Kafka Streams, cutting p99 decision latency from 900 ms to 120 ms across 40+ bank clients}
+        \resumeItem{Designed an idempotent event-sourcing layer in Java 21 and PostgreSQL handling 18k transactions per second at peak}
+        \resumeItem{Mentored 4 engineers and ran the backend guild's monthly design reviews}
+        \resumeItem{Reduced cloud spend by 31\% by right-sizing Kubernetes node pools and introducing autoscaling on queue depth}
+      \resumeItemListEnd
+    \resumeSubheading
+      {Software Engineer}{Aug. 2021 -- Feb. 2023}
+      {OutSystems}{Braga, Portugal}
+      \resumeItemListStart
+        \resumeItem{Built the deployment orchestrator for the low-code platform in C\# and .NET 6, used by 2,000+ enterprise customers}
+        \resumeItem{Introduced contract testing with Pact, eliminating a class of cross-service regressions}
+        \resumeItem{On-call for the platform runtime; authored 12 runbooks}
+      \resumeItemListEnd
+    \resumeSubheading
+      {Software Engineering Intern}{Jun. 2020 -- Sep. 2020}
+      {Talkdesk}{Porto, Portugal}
+      \resumeItemListStart
+        \resumeItem{Prototyped real-time call transcription search with Elasticsearch}
+      \resumeItemListEnd
+  \resumeSubHeadingListEnd
+\section{Projects}
+    \resumeSubHeadingListStart
+      \resumeProjectHeading
+          {\textbf{Raftlite} $|$ \emph{Go, gRPC, Jepsen}}{2021 -- Present}
+          \resumeItemListStart
+            \resumeItem{Educational Raft implementation with linearizability tests; 1.2k GitHub stars}
+            \resumeItem{Fault-injection harness reproducing 6 published consensus bugs}
+          \resumeItemListEnd
+      \resumeProjectHeading
+          {\textbf{tinyledger} $|$ \emph{Rust, SQLite}}{2022}
+          \resumeItemListStart
+            \resumeItem{Double-entry bookkeeping CLI with property-based tests}
+          \resumeItemListEnd
+    \resumeSubHeadingListEnd
+\section{Certifications \& Awards}
+ \begin{itemize}[leftmargin=0.15in, label={}]
+    \small{\item{
+     AWS Certified Solutions Architect -- Associate (2022) \\
+     1st place, Feedzai Internal Hackathon (2024) \\
+     Languages: Portuguese (native), English (C2), Spanish (B1)
+    }}
+ \end{itemize}
+\section{Technical Skills}
+ \begin{itemize}[leftmargin=0.15in, label={}]
+    \small{\item{
+     \textbf{Languages}{: Java, Go, Rust, C\#, Python, SQL} \\
+     \textbf{Frameworks}{: Spring Boot, Kafka Streams, .NET, gRPC} \\
+     \textbf{Developer Tools}{: Kubernetes, Terraform, Docker, PostgreSQL, Elasticsearch, Git} \\
+     \textbf{Practices}{: Event sourcing, Contract testing, Chaos engineering}
+    }}
+ \end{itemize}
+\end{document}

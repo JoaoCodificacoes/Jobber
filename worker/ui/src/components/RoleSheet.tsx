@@ -21,7 +21,6 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
     removeRoleStep,
     updateRoleNotesLocal,
     saveRoleNotes,
-    downloadCvPdf,
     openDraftHtml,
     showToast,
   } = useJobberStore();
@@ -90,14 +89,12 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
     }
   };
 
-  const handleDownloadPdf = async () => {
+  // Both open the CV editor: an existing draft as stored, or a new one built
+  // on open. View, edit and download the PDF from there.
+  const handleOpenCv = () => {
     setDownloading(true);
     try {
-      if (role.cvReady) {
-        await downloadCvPdf(role.uid, role.company);
-      } else {
-        await openDraftHtml(role.uid, true);
-      }
+      openDraftHtml(role.uid, false);
     } finally {
       setDownloading(false);
     }
@@ -382,19 +379,19 @@ export const RoleSheet: React.FC<RoleSheetProps> = ({ role }) => {
             <button
               type="button"
               disabled={downloading}
-              onClick={() => void handleDownloadPdf()}
-              className="press h-10 px-4 rounded-full bg-well hover:bg-well-hover text-ink text-xs font-semibold whitespace-nowrap"
+              onClick={handleOpenCv}
+              className="press h-10 px-4 rounded-full bg-[#F2F2F4] hover:bg-[#E5E5E9] text-[#0B0B0C] text-xs font-semibold whitespace-nowrap"
             >
-              {downloading ? "Downloading…" : "Download CV PDF"}
+              Open CV
             </button>
           ) : (
             <button
               type="button"
               disabled={downloading}
-              onClick={() => void handleDownloadPdf()}
-              className="press h-10 px-4 rounded-full bg-well hover:bg-well-hover text-ink text-xs font-semibold whitespace-nowrap"
+              onClick={handleOpenCv}
+              className="press h-10 px-4 rounded-full bg-[#F2F2F4] hover:bg-[#E5E5E9] text-[#0B0B0C] text-xs font-semibold whitespace-nowrap"
             >
-              {downloading ? "Building…" : "Build CV"}
+              Build CV
             </button>
           ))}
 

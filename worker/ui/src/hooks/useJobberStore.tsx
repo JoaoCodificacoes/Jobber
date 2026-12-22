@@ -1,3 +1,4 @@
+import type { CvTarget } from "../components/cv/CvEditor";
 import React, {
   createContext,
   useCallback,
@@ -57,8 +58,8 @@ interface StoreState {
   passedUids: string[];
   manualRoles: ManualRole[];
   sheet: SheetMode;
+  artifact: CvTarget | null;
   settingsModal: "closed" | SettingsTab;
-  artifact: { uid: string; regenerate: boolean; ai?: AiSelection } | null;
   toast: ToastState | null;
   pipelinePulse: boolean;
   chatDraftPrompt: string | null;
@@ -84,8 +85,8 @@ type Action =
   | { type: "SET_PASSED"; passedUids: string[] }
   | { type: "SET_MANUAL_ROLES"; manualRoles: ManualRole[] }
   | { type: "SET_SHEET"; sheet: SheetMode }
+  | { type: "SET_ARTIFACT"; artifact: CvTarget | null }
   | { type: "SET_SETTINGS_MODAL"; tab: "closed" | SettingsTab }
-  | { type: "SET_ARTIFACT"; artifact: { uid: string; regenerate: boolean; ai?: AiSelection } | null }
   | { type: "SET_TOAST"; toast: ToastState | null }
   | { type: "SET_PIPELINE_PULSE"; active: boolean }
   | { type: "SET_CHAT_PROMPT"; prompt: string | null }
@@ -189,7 +190,8 @@ interface JobberStoreValue {
   renameStage: (id: string, name: string) => void;
   deleteStage: (id: string) => void;
   downloadCvPdf: (uid: string, company: string, ai?: AiSelection) => Promise<void>;
-  openDraftHtml: (uid: string, regenerate?: boolean, ai?: AiSelection) => void;
+  openDraftHtml: (uid: string, regenerate?: boolean) => void;
+  openBaseCv: () => void;
   closeArtifact: () => void;
   startCvDraftInChat: (role: UnifiedRole) => void;
   consumeChatPrompt: () => void;
@@ -200,7 +202,7 @@ const JobberStoreContext = createContext<JobberStoreValue | null>(null);
 
 function draftErrorMessage(err: unknown, action: string): string {
   const detail = err instanceof Error ? err.message : String(err);
-  if (/no facts on file/i.test(detail)) {
+  if (/no (facts|CV) on file/i.test(detail)) {
     return `Could not ${action}: no profile data on file. Add your details or CV in Profile first.`;
   }
   if (/job not found/i.test(detail)) {
@@ -1010,22 +1012,22 @@ export const JobberStoreProvider: React.FC<{
     [onAuthLost, showToast]
   );
 
-  // The artifact CV (D5 fix): drafts open embedded in the app UI, not in a
-  // popup tab. The /draft/:uid route remains as the print/non-JS fallback.
-  const openDraftHtml = useCallback(
-    (uid: string, regenerate = false, ai?: AiSelection) => {
-      dispatch({
-        type: "SET_ARTIFACT",
-        artifact: { uid, regenerate, ai: ai ?? stateRef.current.selectedAi },
-      });
-      void reloadAll();
-    },
-    [reloadAll]
-  );
+  // CVs open in the in-app editor (components/cv/CvEditor.tsx), never in a
+  // separate HTML tab: view, edit (by hand or with AI) and download the PDF.
+  const openDraftHtml = useCallback((uid: string, regenerate = false, ai = stateRef.current.selectedAi) => {
+    dispatch({ type: "SET_ARTIFACT", artifact: { kind: "draft", uid, regenerate, ai } });
+    void reloadAll();
+  }, [reloadAll]);
+
+  const openBaseCv = useCallback(() => {
+    dispatch({ type: "SET_ARTIFACT", artifact: { kind: "base" } });
+  }, []);
 
   const closeArtifact = useCallback(() => {
     dispatch({ type: "SET_ARTIFACT", artifact: null });
-  }, []);
+    // A newly built/edited draft shows up in Drafts and moves the role to "drafted".
+    void reloadAll();
+  }, [reloadAll]);
 
   const startCvDraftInChat = useCallback(
     (role: UnifiedRole) => {
@@ -1093,6 +1095,7 @@ export const JobberStoreProvider: React.FC<{
     deleteStage,
     downloadCvPdf,
     openDraftHtml,
+    openBaseCv,
     closeArtifact,
     startCvDraftInChat,
     consumeChatPrompt,
