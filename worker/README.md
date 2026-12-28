@@ -13,23 +13,61 @@ using the `CLOUDFLARE_API_TOKEN` repo secret. Manual: `npm run deploy` (needs a 
 
 - `DIGEST_TOKEN` — set with `npx wrangler secret put DIGEST_TOKEN`; the
   `GET /digest?token=...` route 404s until it exists.
-- `MCP_TOKEN` — set with `npx wrangler secret put MCP_TOKEN` (use a long
-  random value, e.g. `openssl rand -hex 32`). Dedicated bearer secret for
-  `POST /mcp` only; see below.
+- `MCP_TOKEN` — optional fallback only (see below); set with
+  `npx wrangler secret put MCP_TOKEN` (use a long random value, e.g.
+  `openssl rand -hex 32`). Not needed for the normal OAuth connection.
 
 ## MCP endpoint (`POST /mcp`)
 
 Model Context Protocol over Streamable HTTP (hand-rolled JSON-RPC 2.0 in
 `src/mcp.ts`, protocol versions `2025-03-26` / `2024-11-05`, stateless —
-no SSE stream, `GET` returns 405). Point any MCP client at
-`https://<worker-origin>/mcp` with header `Authorization: Bearer <MCP_TOKEN>`.
+no SSE stream, authenticated `GET` returns 405).
 
-Auth is deliberately narrow: `MCP_TOKEN` authenticates as the owner profile
-(profile 1), is **not** admin, and is not accepted on any other route. The
-legacy `DIGEST_TOKEN` is **not** accepted on `/mcp` (it is broader). A Clerk
-JWT also works and resolves to that user's own profile. Unauthenticated
-requests get 404, like every other route. Read tool calls count against
-`RL_READ` (120/min); write tool calls against `RL_STRICT` (10/min).
+### Connecting (OAuth, the normal way — no pasted token)
+
+Point any MCP client at `https://<worker-origin>/mcp` and let it run the
+OAuth flow: unauthenticated requests get `401` with a `WWW-Authenticate`
+challenge pointing at `/.well-known/oauth-protected-resource/mcp` (RFC 9728),
+which names Clerk as the authorization server. The user signs in with Clerk,
+approves consent, and the client sends the resulting access token. The
+worker accepts it only if its `aud` is exactly the `/mcp` URL and its scope
+includes `profile` (advertised scopes: `profile`, `email`, `offline_access`);
+it then resolves to that user's own profile.
+
+One-time Clerk Dashboard setup:
+
+1. **Agents → MCP servers → Add MCP server**, MCP URL =
+   `https://jobber-pipeline.joao-david-ferreira14.workers.dev/mcp`
+   (the exact canonical URL — Clerk issues tokens with it as `aud`, and the
+   worker checks it byte-for-byte; use the same URL in the MCP client).
+   Adding the first MCP server turns on audience (`aud`) claims.
+2. Select **Allow public clients to connect** (turns on Client ID Metadata
+   Documents / CIMD), or under **OAuth applications → Settings → Client
+   onboarding** enable CIMD and/or Dynamic Client Registration (DCR), so MCP
+   clients can register themselves. Set default scopes to
+   `profile email offline_access` if asked.
+3. If the instance already had MCP servers, check **OAuth applications →
+   Settings → Include Audience** is on.
+4. Deploy, then optionally verify with `clerk agents mcp check <mcp-url>`
+   (add `--instance prod` for a production instance).
+
+Note: the Clerk instance is currently a development instance
+(`*.clerk.accounts.dev`); the same steps apply when moving to production,
+with the production instance's MCP server registration.
+
+### Auth details / fallbacks
+
+Auth is deliberately narrow, checked in this order: Clerk OAuth access token
+(audience + scope checked, above) → Clerk session JWT (no `aud`/`scope`
+claims; a JWT carrying either is treated as an OAuth token and must pass
+that check) → `MCP_TOKEN` bearer fallback, which authenticates as the owner
+profile (profile 1), is **not** admin, and is not accepted on any other
+route. The legacy `DIGEST_TOKEN` is **not** accepted on `/mcp` (it is
+broader). Unauthenticated/invalid requests get the 401 OAuth challenge
+(unlike other routes, which 404). `/.well-known/oauth-authorization-server`
+passes through Clerk's metadata for clients that look on this host. Read
+tool calls count against `RL_READ` (120/min); write tool calls against
+`RL_STRICT` (10/min).
 
 Tools:
 

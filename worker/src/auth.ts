@@ -2,7 +2,9 @@
 // The JWKS comes from the instance's Frontend API host, derived from the
 // publishable key (public by design; lives in wrangler [vars]).
 
-export type AuthResult = { ok: true; userId: string } | { ok: false };
+export type AuthResult =
+  | { ok: true; userId: string; aud?: string[]; scopes?: string[] }
+  | { ok: false };
 
 function b64urlToBytes(input: string): Uint8Array {
   const pad = input.length % 4 === 0 ? "" : "=".repeat(4 - (input.length % 4));
@@ -24,6 +26,10 @@ interface JwtPayload {
   nbf?: number;
   iss?: string;
   azp?: string;
+  // OAuth access tokens (e.g. Clerk as MCP authorization server) carry an
+  // audience and granted scopes; Clerk session JWTs carry neither.
+  aud?: string | string[];
+  scope?: string | string[];
 }
 
 interface Jwks {
@@ -113,8 +119,11 @@ export async function verifyClerkJwt(
     return { ok: false };
   }
   // azp (authorized party): when an allowlist is configured, a present azp must be on it.
+  // Session JWTs only: OAuth access tokens carry `aud` instead (their azp, if
+  // any, is the OAuth client, not a page origin) and are audience-checked by
+  // the caller (see verifyClerkOAuthToken).
   const parties = (authorizedParties ?? "").split(",").map((p) => p.trim()).filter(Boolean);
-  if (parties.length > 0 && payload.azp !== undefined && !parties.includes(payload.azp)) {
+  if (payload.aud === undefined && parties.length > 0 && payload.azp !== undefined && !parties.includes(payload.azp)) {
     return { ok: false };
   }
 
@@ -136,7 +145,40 @@ export async function verifyClerkJwt(
   const data = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
   const signature = b64urlToBytes(parts[2]);
   const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", cryptoKey, signature, data);
-  return valid ? { ok: true, userId: payload.sub } : { ok: false };
+  if (!valid) return { ok: false };
+  const aud =
+    payload.aud === undefined ? undefined : Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  const scopes =
+    payload.scope === undefined
+      ? undefined
+      : Array.isArray(payload.scope)
+        ? payload.scope
+        : payload.scope.split(/\s+/).filter(Boolean);
+  return { ok: true, userId: payload.sub, aud, scopes };
+}
+
+/**
+ * Verify a Clerk OAuth access token for one specific resource (the MCP
+ * endpoint URL). On top of verifyClerkJwt (signature, iss, exp, nbf) this
+ * requires: an `aud` claim that includes `resource` exactly — a token minted
+ * for any other audience (or with no audience, e.g. a session JWT) is
+ * rejected — and every scope in `requiredScopes` present in the `scope`
+ * claim. Clerk turns on `aud` when the first MCP server is registered in the
+ * Dashboard (Agents -> MCP servers); the client must send that same URL as
+ * the OAuth `resource` parameter.
+ */
+export async function verifyClerkOAuthToken(
+  token: string,
+  fapiHost: string,
+  resource: string,
+  requiredScopes: readonly string[]
+): Promise<AuthResult> {
+  const verified = await verifyClerkJwt(token, fapiHost);
+  if (!verified.ok) return verified;
+  if (!verified.aud || !verified.aud.includes(resource)) return { ok: false };
+  const scopes = verified.scopes ?? [];
+  if (!requiredScopes.every((s) => scopes.includes(s))) return { ok: false };
+  return verified;
 }
 
 // Who authenticated. authorize() only proves identity; mapping a principal to

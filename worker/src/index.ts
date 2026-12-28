@@ -34,7 +34,7 @@ import { loadProfileConfig, mergeIntoStoredJson, resolveProfile, skipLevels, val
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
 import { detectCompanyDeep, parseChatIntent, STATUSES, type DetectedCompany } from "./chat.js";
-import { handleMcp } from "./mcp.js";
+import { handleMcp, handleMcpAuthServerMetadata, handleMcpResourceMetadata } from "./mcp.js";
 import { extractPdfCvText, factKeywords, loadFacts, parseCv, saveCv, type ParseReport } from "./facts.js";
 import { factsToDoc } from "./cv/doc.js";
 import { handleCv, handleDraft, type CvDeps } from "./cv/service.js";
@@ -679,8 +679,21 @@ export default {
       return new Response(`window.JOBBER_CONFIG = ${JSON.stringify({ clerkPublishableKey: pk, clerkFapiHost: host })};`,
         { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" } });
     }
-    // ---- MCP endpoint (src/mcp.ts): dedicated MCP_TOKEN or Clerk JWT;
-    // write tools are confirm-before-act, enforced server-side there. ----
+    // ---- MCP OAuth discovery (src/mcp.ts): RFC 9728 protected-resource
+    // metadata naming Clerk as authorization server, plus an
+    // authorization-server metadata passthrough for clients that look here.
+    if (
+      url.pathname === "/.well-known/oauth-protected-resource/mcp" ||
+      url.pathname === "/.well-known/oauth-protected-resource"
+    ) {
+      return handleMcpResourceMetadata(request, env);
+    }
+    if (url.pathname === "/.well-known/oauth-authorization-server") {
+      return await handleMcpAuthServerMetadata(request, env);
+    }
+    // ---- MCP endpoint (src/mcp.ts): Clerk OAuth (normal MCP connection),
+    // Clerk session JWT, or dedicated MCP_TOKEN fallback; write tools are
+    // confirm-before-act, enforced server-side there. ----
     if (url.pathname === "/mcp") {
       return await handleMcp(request, env, {
         recordRun: (kind, notes) => recordRun(env.DB, kind, { notes }),
