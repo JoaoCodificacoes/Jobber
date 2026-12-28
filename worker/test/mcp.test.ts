@@ -1,5 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { handleMcp, type McpDeps } from "../src/mcp.js";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { _resetJwksCache } from "../src/auth.js";
+import {
+  handleMcp,
+  handleMcpAuthServerMetadata,
+  handleMcpResourceMetadata,
+  type McpDeps,
+} from "../src/mcp.js";
 import type { Env } from "../src/types.js";
 import { FakeD1 } from "./fake-d1.js";
 
@@ -80,17 +86,27 @@ describe("MCP endpoint", () => {
     deps = makeDeps();
   });
 
-  it("rejects unauthenticated, wrong-token and DIGEST_TOKEN requests with 404", async () => {
+  it("rejects unauthenticated, wrong-token and DIGEST_TOKEN requests with a 401 OAuth challenge", async () => {
     for (const token of [null, "wrong", "test-digest-token"]) {
       const res = await handleMcp(rpc(call("search_jobs"), token), env, deps);
-      expect(res.status).toBe(404);
+      expect(res.status).toBe(401);
+      const challenge = res.headers.get("www-authenticate") ?? "";
+      expect(challenge).toContain(
+        'Bearer resource_metadata="https://jobber.example/.well-known/oauth-protected-resource/mcp"'
+      );
+      expect(challenge).toContain('scope="profile offline_access"');
+      // error="invalid_token" only when a token was presented (RFC 6750).
+      expect(challenge.includes('error="invalid_token"')).toBe(token !== null);
     }
+    // GET without a token also challenges (discovery probe); with one, 405.
+    const get = await handleMcp(new Request("https://jobber.example/mcp"), env, deps);
+    expect(get.status).toBe(401);
   });
 
   it("does not accept MCP_TOKEN when the secret is unset", async () => {
     const noSecret = { DB: db.asD1() } as unknown as Env;
     const res = await handleMcp(rpc(call("search_jobs")), noSecret, deps);
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(401);
   });
 
   it("initialize negotiates the protocol version and tools/list exposes all tools", async () => {
@@ -255,5 +271,135 @@ describe("MCP endpoint", () => {
     await handleMcp(rpc(call("track_application", { job_uid: "greenhouse:acme|1" })), env, deps);
     const kinds = (deps.rateLimit as any).mock.calls.map((c: any[]) => c[0]);
     expect(kinds).toEqual(["read", "write"]);
+  });
+});
+
+// ---- Clerk OAuth (normal MCP connection) ----
+
+const CLERK_HOST = "example.clerk.accounts.dev";
+const RESOURCE = "https://jobber.example/mcp";
+const enc = new TextEncoder();
+const b64u = (b: ArrayBuffer | Uint8Array | string) => {
+  const u = typeof b === "string" ? enc.encode(b) : new Uint8Array(b);
+  let s = "";
+  for (const c of u) s += String.fromCharCode(c);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+
+describe("MCP OAuth via Clerk", () => {
+  let db: FakeD1;
+  let env: Env;
+  let deps: McpDeps;
+  let pair: CryptoKeyPair;
+
+  async function sign(claims: Record<string, unknown>): Promise<string> {
+    const h = b64u(JSON.stringify({ alg: "RS256", kid: "k1" }));
+    const p = b64u(JSON.stringify(claims));
+    const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, enc.encode(`${h}.${p}`));
+    return `${h}.${p}.${b64u(sig)}`;
+  }
+  const oauthClaims = (over: Record<string, unknown> = {}) => ({
+    sub: "user_oauth",
+    iss: `https://${CLERK_HOST}`,
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    aud: RESOURCE,
+    scope: "profile email offline_access",
+    ...over,
+  });
+
+  beforeAll(async () => {
+    pair = (await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true,
+      ["sign", "verify"]
+    )) as CryptoKeyPair;
+  });
+
+  beforeEach(async () => {
+    db = FakeD1.withSchema();
+    seed(db);
+    env = { ...makeEnv(db), CLERK_FAPI_HOST: CLERK_HOST } as Env;
+    deps = makeDeps();
+    _resetJwksCache();
+    const jwk = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey;
+    vi.stubGlobal("fetch", async (input: unknown) => {
+      const url = String(input);
+      if (url.endsWith("/.well-known/jwks.json")) {
+        return new Response(
+          JSON.stringify({ keys: [{ kid: "k1", kty: "RSA", n: jwk.n, e: jwk.e, alg: "RS256", use: "sig" }] }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/.well-known/oauth-authorization-server")) {
+        return new Response(
+          JSON.stringify({ issuer: `https://${CLERK_HOST}`, authorization_endpoint: `https://${CLERK_HOST}/oauth/authorize` }),
+          { status: 200 }
+        );
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("serves RFC 9728 protected-resource metadata naming Clerk", async () => {
+    for (const path of ["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"]) {
+      const res = handleMcpResourceMetadata(new Request(`https://jobber.example${path}`), env);
+      expect(res.status).toBe(200);
+      const body = await json(res);
+      expect(body.resource).toBe(RESOURCE);
+      expect(body.authorization_servers).toEqual([`https://${CLERK_HOST}`]);
+      expect(body.scopes_supported).toEqual(["profile", "email", "offline_access"]);
+      expect(body.bearer_methods_supported).toEqual(["header"]);
+    }
+    const noClerk = handleMcpResourceMetadata(
+      new Request("https://jobber.example/.well-known/oauth-protected-resource/mcp"),
+      makeEnv(db)
+    );
+    expect(noClerk.status).toBe(404);
+  });
+
+  it("passes through Clerk authorization-server metadata", async () => {
+    const res = await handleMcpAuthServerMetadata(
+      new Request("https://jobber.example/.well-known/oauth-authorization-server"),
+      env
+    );
+    expect(res.status).toBe(200);
+    expect((await json(res)).issuer).toBe(`https://${CLERK_HOST}`);
+  });
+
+  it("accepts an OAuth access token with correct aud and scope", async () => {
+    const token = await sign(oauthClaims());
+    const res = await json(await handleMcp(rpc(call("get_profile"), token), env, deps));
+    expect(res.result.isError).toBe(false);
+    // Resolved to that Clerk user's own (auto-provisioned) profile, not owner 1.
+    expect(res.result.structuredContent.profile_id).not.toBe(1);
+  });
+
+  it("accepts aud as an array containing the resource", async () => {
+    const token = await sign(oauthClaims({ aud: ["https://other.example/mcp", RESOURCE] }));
+    const res = await handleMcp(rpc(call("get_profile"), token), env, deps);
+    expect(res.status).toBe(200);
+  });
+
+  it("rejects OAuth tokens with wrong/missing aud, missing scope, or expired", async () => {
+    const bad = [
+      oauthClaims({ aud: "https://other.example/mcp" }),
+      oauthClaims({ aud: undefined }),
+      oauthClaims({ scope: "email offline_access" }),
+      oauthClaims({ scope: undefined }),
+      oauthClaims({ exp: Math.floor(Date.now() / 1000) - 10 }),
+      oauthClaims({ iss: "https://evil.example" }),
+    ];
+    for (const claims of bad) {
+      const res = await handleMcp(rpc(call("get_profile"), await sign(claims)), env, deps);
+      expect(res.status).toBe(401);
+      expect(res.headers.get("www-authenticate")).toContain('error="invalid_token"');
+    }
+  });
+
+  it("still accepts a Clerk session JWT (no aud/scope)", async () => {
+    const { aud: _a, scope: _s, ...session } = oauthClaims();
+    const res = await handleMcp(rpc(call("get_profile"), await sign(session)), env, deps);
+    expect(res.status).toBe(200);
   });
 });
