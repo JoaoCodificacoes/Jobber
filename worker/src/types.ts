@@ -31,6 +31,7 @@ export interface Env {
   SELF: Fetcher;                 // service binding to this worker (queue -> fetch-context browser scrapes)
   WORKER_ORIGIN: string;         // [var] public origin of this worker (Clerk allowed origins)
   DIGEST_TOKEN?: string;
+  MCP_TOKEN?: string;            // dedicated /mcp bearer secret: owner profile, non-admin, invalid elsewhere (src/mcp.ts)
   CLERK_SECRET_KEY?: string;
   CLERK_FAPI_HOST?: string;      // [var] - public by design
   CLERK_AUTHORIZED_PARTIES?: string; // [var] comma-separated allowed JWT azp origins

@@ -33,7 +33,8 @@ import { MAX_SCORES_PER_BATCH, MODEL, scoreJob, type ProfileConfig } from "./ai.
 import { loadProfileConfig, mergeIntoStoredJson, resolveProfile, skipLevels, validateProfileInput, type ResolvedProfile } from "./profile.js";
 import puppeteer from "@cloudflare/puppeteer";
 import { authorize, verifyClerkToken } from "./auth.js";
-import { detectCompanyDeep, parseChatIntent, STATUSES } from "./chat.js";
+import { detectCompanyDeep, parseChatIntent, STATUSES, type DetectedCompany } from "./chat.js";
+import { handleMcp } from "./mcp.js";
 import { extractPdfCvText, factKeywords, loadFacts, parseCv, saveCv, type ParseReport } from "./facts.js";
 import { factsToDoc } from "./cv/doc.js";
 import { handleCv, handleDraft, type CvDeps } from "./cv/service.js";
@@ -507,6 +508,41 @@ async function gate(
   return profile;
 }
 
+// Upsert a detected company board and scrape it once, immediately, in this
+// fetch context (browser boards OK). Shared by POST /companies/add and the
+// MCP add_company tool; callers own auth, rate limiting and confirmation.
+async function addCompanyBoard(
+  env: Env,
+  detected: DetectedCompany,
+  name: string,
+  runKind: string
+): Promise<{ companyId: number; existed: boolean; note: string; error?: string }> {
+  const existing = await env.DB.prepare(
+    "SELECT id FROM companies WHERE board_type = ? AND slug = ?"
+  ).bind(detected.boardType, detected.slug).first<{ id: number }>();
+  let companyId: number;
+  let existed = false;
+  if (existing) {
+    companyId = existing.id;
+    existed = true;
+    await env.DB.prepare("UPDATE companies SET active = 1 WHERE id = ?").bind(companyId).run();
+  } else {
+    const ins = await env.DB.prepare(
+      "INSERT INTO companies (name, board_type, slug, config_json, active) VALUES (?, ?, ?, ?, 1)"
+    ).bind(name, detected.boardType, detected.slug, JSON.stringify(detected.config)).run();
+    companyId = Number(ins.meta.last_row_id);
+  }
+  let note: string;
+  try {
+    note = await processCompany(env, companyId, true);
+  } catch (err) {
+    await recordRun(env.DB, runKind, { companies: 1, notes: `${name}: scrape failed: ${String(err).slice(0, 200)}` });
+    return { companyId, existed, note: "", error: String(err).slice(0, 300) };
+  }
+  await recordRun(env.DB, runKind, { companies: 1, notes: `${name}: ${note}` });
+  return { companyId, existed, note };
+}
+
 const QUEUE_SEND_BATCH_LIMIT = 100;
 
 // Shared by the cron handler and POST /admin/scrape-round (manual trigger):
@@ -642,6 +678,45 @@ export default {
       if (!host) { try { host = atob(pk.split("_").slice(2).join("_")).replace(/\$$/, ""); } catch { /* ignore */ } }
       return new Response(`window.JOBBER_CONFIG = ${JSON.stringify({ clerkPublishableKey: pk, clerkFapiHost: host })};`,
         { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" } });
+    }
+    // ---- MCP endpoint (src/mcp.ts): dedicated MCP_TOKEN or Clerk JWT;
+    // write tools are confirm-before-act, enforced server-side there. ----
+    if (url.pathname === "/mcp") {
+      return await handleMcp(request, env, {
+        recordRun: (kind, notes) => recordRun(env.DB, kind, { notes }),
+        rateLimit: (kind, req, me) =>
+          enforceRateLimit(kind === "write" ? env.RL_STRICT : env.RL_READ, req, me),
+        detectCompany: (u) => detectCompanyDeep(u),
+        addCompany: (detected, name) => addCompanyBoard(env, detected, name, "mcp-add-company"),
+        createDraft: async (me, jobUid) => {
+          // Reuse the draft handler as a POST (regenerate); the MCP layer
+          // already applied RL_STRICT, so strictLimit is a no-op here.
+          // Return a summary only — never the CV document.
+          const res = await handleDraft(
+            new Request("https://internal/mcp/create-draft", { method: "POST" }),
+            env,
+            me,
+            jobUid,
+            "",
+            new URL("https://internal/mcp/create-draft"),
+            { ...cvDeps(env), strictLimit: () => Promise.resolve(null) }
+          );
+          const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+          if (!res.ok || !payload) {
+            throw new Error(
+              typeof payload?.error === "string" ? payload.error : `draft generation failed (HTTP ${res.status})`
+            );
+          }
+          return {
+            uid: payload.uid,
+            job: payload.job,
+            coverage: payload.coverage ?? null,
+            unsupported: payload.unsupported ?? false,
+            provider: payload.provider ?? null,
+            created_at: payload.created_at ?? null,
+          };
+        },
+      });
     }
     // ---- CV document + tailored drafts (auth-gated; see src/cv/service.ts) ----
     const cvMatch = url.pathname.match(/^\/(cv|facts)(\.pdf|\/ai)?$/);
@@ -1157,30 +1232,11 @@ export default {
         return json({ error: "no scrapeable board found — paste a careers/board URL (Greenhouse, Ashby, Lever, SmartRecruiters, Workday, or Amazon/Microsoft/Netflix/Google/Apple/Meta/JetBrains careers sites)" }, 422);
       }
       const name = (typeof body.name === "string" && body.name.trim() ? body.name.trim() : detected.name).slice(0, 80);
-      const existing = await env.DB.prepare(
-        "SELECT id FROM companies WHERE board_type = ? AND slug = ?"
-      ).bind(detected.boardType, detected.slug).first<{ id: number }>();
-      let companyId: number;
-      let existed = false;
-      if (existing) {
-        companyId = existing.id;
-        existed = true;
-        await env.DB.prepare("UPDATE companies SET active = 1 WHERE id = ?").bind(companyId).run();
-      } else {
-        const ins = await env.DB.prepare(
-          "INSERT INTO companies (name, board_type, slug, config_json, active) VALUES (?, ?, ?, ?, 1)"
-        ).bind(name, detected.boardType, detected.slug, JSON.stringify(detected.config)).run();
-        companyId = Number(ins.meta.last_row_id);
+      const added = await addCompanyBoard(env, detected, name, "chat-add-company");
+      if (added.error) {
+        return json({ ok: false, companyId: added.companyId, existed: added.existed, error: added.error }, 500);
       }
-      let note = "";
-      try {
-        note = await processCompany(env, companyId, true);
-      } catch (err) {
-        await recordRun(env.DB, "chat-add-company", { companies: 1, notes: `${name}: scrape failed: ${String(err).slice(0, 200)}` });
-        return json({ ok: false, companyId, existed, error: String(err).slice(0, 300) }, 500);
-      }
-      await recordRun(env.DB, "chat-add-company", { companies: 1, notes: `${name}: ${note}` });
-      return json({ ok: true, companyId, existed, company: { name, boardType: detected.boardType, slug: detected.slug }, note });
+      return json({ ok: true, companyId: added.companyId, existed: added.existed, company: { name, boardType: detected.boardType, slug: detected.slug }, note: added.note });
     }
 
     // ---- Chat endpoint (DESIGN.md §4): parse intent, answer with data,
