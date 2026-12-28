@@ -2,13 +2,24 @@
 // hand-rolled JSON-RPC 2.0 — no new dependencies, matching the codebase's
 // no-deps style (auth.ts does the same for Clerk JWTs).
 //
-// Auth: a dedicated MCP_TOKEN secret (Bearer) authenticates as the owner
-// profile (profileId 1) but is NOT admin and is not accepted on any other
-// route. The legacy DIGEST_TOKEN is deliberately NOT accepted here (it is
-// broader: admin + every route), and MCP_TOKEN is not accepted elsewhere
-// (authorize() in auth.ts knows nothing about it). A Clerk JWT also works,
-// resolved to that user's own profile exactly like the UI routes.
-// Unauthenticated -> 404, matching gate() in index.ts (routes stay invisible).
+// Auth, in order:
+// 1. Clerk OAuth access token (the normal MCP connection: login + consent,
+//    no pasted token). Clerk is the authorization server; discovery is via
+//    /.well-known/oauth-protected-resource/mcp (RFC 9728) and the 401
+//    WWW-Authenticate challenge below. The token's `aud` must be this
+//    endpoint's canonical URL and its scope must include "profile"; it then
+//    resolves to that user's own profile exactly like the UI routes.
+// 2. Clerk session JWT (no aud/scope claims), same profile resolution.
+//    A JWT that DOES carry an aud is treated as an OAuth token and must
+//    pass the audience/scope check — never falls through to this path.
+// 3. Dedicated MCP_TOKEN secret (Bearer) as fallback: owner profile
+//    (profileId 1), NOT admin, not accepted on any other route.
+// The legacy DIGEST_TOKEN is deliberately NOT accepted here (it is broader:
+// admin + every route), and MCP_TOKEN is not accepted elsewhere
+// (authorize() in auth.ts knows nothing about it).
+// Unauthenticated/invalid -> 401 + WWW-Authenticate challenge so MCP clients
+// can discover OAuth (unlike gate() in index.ts, which 404s; nothing else
+// depends on /mcp being invisible).
 //
 // Confirm-before-act, enforced server-side: every write tool takes
 // `confirm: boolean`. When confirm is not exactly true the tool performs NO
@@ -17,7 +28,7 @@
 // would change and re-call with confirm: true. This mirrors the chat UI,
 // which only ever proposes track/draft/add-company actions.
 
-import { timingSafeEqualStr, verifyClerkJwt } from "./auth.js";
+import { timingSafeEqualStr, verifyClerkJwt, verifyClerkOAuthToken } from "./auth.js";
 import { STATUSES, type DetectedCompany, type TrackStatus } from "./chat.js";
 import { isSoftwareEngineeringRole } from "./categories.js";
 import { resolveJobKey } from "./jobs.js";
@@ -27,6 +38,106 @@ import type { Env } from "./types.js";
 
 export const MCP_PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"] as const;
 const LATEST_PROTOCOL = MCP_PROTOCOL_VERSIONS[0];
+
+/** Scopes advertised in protected-resource metadata. */
+export const MCP_SCOPES_SUPPORTED = ["profile", "email", "offline_access"] as const;
+/** Scopes an OAuth access token must carry to call tools. */
+export const MCP_REQUIRED_SCOPES = ["profile"] as const;
+/** Scopes named in the 401 challenge (offline_access so clients get a refresh token). */
+const MCP_CHALLENGE_SCOPES = "profile offline_access";
+
+/** Canonical MCP resource URL for this request's origin (no hardcoded host). */
+export function mcpResourceUrl(request: Request): string {
+  return new URL("/mcp", request.url).toString();
+}
+
+/** RFC 9728 metadata URL for this request's origin. */
+export function mcpResourceMetadataUrl(request: Request): string {
+  return new URL("/.well-known/oauth-protected-resource/mcp", request.url).toString();
+}
+
+const CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, mcp-session-id",
+  "access-control-expose-headers": "WWW-Authenticate",
+} as const;
+
+/**
+ * RFC 9728 protected-resource metadata, served at
+ * /.well-known/oauth-protected-resource/mcp (and the bare
+ * /.well-known/oauth-protected-resource for clients that try that first).
+ * Names Clerk as the authorization server so MCP clients can run the normal
+ * OAuth login + consent flow. Public by design; 404 only when Clerk is not
+ * configured at all (then there is no authorization server to name).
+ */
+export function handleMcpResourceMetadata(request: Request, env: Env): Response {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD, OPTIONS" } });
+  }
+  if (!env.CLERK_FAPI_HOST) return new Response("not found", { status: 404 });
+  const body = {
+    resource: mcpResourceUrl(request),
+    authorization_servers: [`https://${env.CLERK_FAPI_HOST}`],
+    scopes_supported: [...MCP_SCOPES_SUPPORTED],
+    bearer_methods_supported: ["header"],
+    resource_name: "Jobber",
+  };
+  return new Response(request.method === "HEAD" ? null : JSON.stringify(body), {
+    headers: { "content-type": "application/json", "cache-control": "public, max-age=3600", ...CORS_HEADERS },
+  });
+}
+
+/**
+ * Passthrough of Clerk's authorization-server metadata at
+ * /.well-known/oauth-authorization-server on this host, for clients that
+ * look for it on the resource host instead of following the RFC 9728
+ * pointer. Fixed upstream (the configured Clerk FAPI host, no user input),
+ * so this cannot be turned into an open proxy.
+ */
+export async function handleMcpAuthServerMetadata(request: Request, env: Env): Promise<Response> {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD, OPTIONS" } });
+  }
+  if (!env.CLERK_FAPI_HOST) return new Response("not found", { status: 404 });
+  let upstream: Response;
+  try {
+    upstream = await fetch(`https://${env.CLERK_FAPI_HOST}/.well-known/oauth-authorization-server`);
+  } catch {
+    return new Response(JSON.stringify({ error: "authorization server metadata unavailable" }), {
+      status: 502,
+      headers: { "content-type": "application/json", "cache-control": "no-store", ...CORS_HEADERS },
+    });
+  }
+  if (!upstream.ok) {
+    return new Response(JSON.stringify({ error: "authorization server metadata unavailable" }), {
+      status: 502,
+      headers: { "content-type": "application/json", "cache-control": "no-store", ...CORS_HEADERS },
+    });
+  }
+  const body = await upstream.text();
+  return new Response(request.method === "HEAD" ? null : body, {
+    headers: { "content-type": "application/json", "cache-control": "public, max-age=3600", ...CORS_HEADERS },
+  });
+}
+
+/** 401 challenge that starts MCP OAuth discovery (RFC 9728 §5.1). */
+function mcpUnauthorized(request: Request, tokenPresented: boolean): Response {
+  const challenge =
+    `Bearer resource_metadata="${mcpResourceMetadataUrl(request)}", scope="${MCP_CHALLENGE_SCOPES}"` +
+    (tokenPresented ? `, error="invalid_token"` : "");
+  return new Response(JSON.stringify({ error: tokenPresented ? "invalid_token" : "unauthorized" }), {
+    status: 401,
+    headers: {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      "www-authenticate": challenge,
+      ...CORS_HEADERS,
+    },
+  });
+}
 
 export interface McpDeps {
   recordRun(kind: string, notes: string): Promise<void>;
@@ -215,10 +326,11 @@ const asRecord = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
 /**
- * MCP auth. Bearer MCP_TOKEN -> owner profile, non-admin. Clerk JWT -> that
- * user's profile (same resolution as the UI). DIGEST_TOKEN is rejected here
- * on purpose; MCP_TOKEN is rejected everywhere else because authorize()
- * never sees it.
+ * MCP auth. Clerk OAuth access token (aud = this endpoint, scope includes
+ * "profile") -> that user's profile. Clerk session JWT (no aud) -> same
+ * resolution as the UI. Bearer MCP_TOKEN -> owner profile, non-admin
+ * (fallback). DIGEST_TOKEN is rejected here on purpose; MCP_TOKEN is
+ * rejected everywhere else because authorize() never sees it.
  */
 export async function authorizeMcp(request: Request, env: Env): Promise<ResolvedProfile | null> {
   const header = request.headers.get("authorization") ?? "";
@@ -228,8 +340,22 @@ export async function authorizeMcp(request: Request, env: Env): Promise<Resolved
     return { profileId: OWNER_PROFILE_ID, userId: null, isAdmin: false };
   }
   if (env.CLERK_FAPI_HOST) {
-    const clerk = await verifyClerkJwt(token, env.CLERK_FAPI_HOST, env.CLERK_AUTHORIZED_PARTIES);
-    if (clerk.ok) return resolveProfile(env, { via: "clerk", userId: clerk.userId });
+    // OAuth first: a token minted for another audience must be rejected
+    // outright, so only fall through to the session-JWT path when the token
+    // carries no aud claim at all (verifyClerkJwt surfaces it).
+    const oauth = await verifyClerkOAuthToken(
+      token,
+      env.CLERK_FAPI_HOST,
+      mcpResourceUrl(request),
+      MCP_REQUIRED_SCOPES
+    );
+    if (oauth.ok) return resolveProfile(env, { via: "clerk", userId: oauth.userId });
+    const session = await verifyClerkJwt(token, env.CLERK_FAPI_HOST, env.CLERK_AUTHORIZED_PARTIES);
+    // Session JWTs carry neither aud nor scope; anything with either claim
+    // is an OAuth token and must have passed the check above.
+    if (session.ok && session.aud === undefined && session.scopes === undefined) {
+      return resolveProfile(env, { via: "clerk", userId: session.userId });
+    }
   }
   return null;
 }
@@ -517,11 +643,15 @@ async function callTool(
  * stream (GET -> 405). Notifications get 202 with no body.
  */
 export async function handleMcp(request: Request, env: Env, deps: McpDeps): Promise<Response> {
-  if (request.method !== "POST") {
-    return new Response("method not allowed", { status: 405, headers: { allow: "POST" } });
-  }
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
   const me = await authorizeMcp(request, env);
-  if (!me) return new Response("not found", { status: 404 });
+  if (!me) {
+    const header = request.headers.get("authorization") ?? "";
+    return mcpUnauthorized(request, header.startsWith("Bearer ") && header.length > 7);
+  }
+  if (request.method !== "POST") {
+    return new Response("method not allowed", { status: 405, headers: { allow: "POST, OPTIONS" } });
+  }
 
   const body: unknown = await request.json().catch(() => null);
   if (body === null) return rpcError(null, -32700, "parse error", 400);
